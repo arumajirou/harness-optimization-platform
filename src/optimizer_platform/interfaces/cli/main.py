@@ -14,9 +14,14 @@ from optimizer_platform.bootstrap.fake_experiment import (
     run_fake_experiment,
 )
 from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
+from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionNotStarted
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
+from optimizer_platform.integrations.models.local_server import (
+    LocalModelServer,
+    ModelServerConfig,
+    ModelServerRunner,
+)
 from optimizer_platform.modules.evaluation.domain import GatePolicy
 from optimizer_platform.modules.registry.domain import HarnessVersion
 
@@ -65,8 +70,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     run_p = exp_sub.add_parser("run", help="run or resume an experiment")
     run_p.add_argument("--id", required=True)
+    run_p.add_argument(
+        "--model-server", type=Path, help="JSON config; start this local model server first if it is down"
+    )
     status_p = exp_sub.add_parser("status", help="show experiment, trials, and budget")
     status_p.add_argument("--id", required=True)
+
+    server = sub.add_parser("model-server", help="local model server startup recovery")
+    server_sub = server.add_subparsers(dest="server_command", required=True)
+    ensure = server_sub.add_parser("ensure", help="start the server if it is down and wait until healthy")
+    ensure.add_argument("--config", type=Path, required=True)
+
+    watch = server_sub.add_parser("watch", help="supervise services: restart on abnormal exit only")
+    watch.add_argument("--config", type=Path, required=True)
+    watch.add_argument("--once", action="store_true", help="run one pass and exit")
+    watch.add_argument("--interval", type=float, default=30.0, help="seconds between passes")
+    for name, text in (("watch-stop", "record an intentional stop; no restart follows"),
+                       ("watch-resume", "clear the intentional stop and the restart budget")):
+        item = server_sub.add_parser(name, help=text)
+        item.add_argument("--config", type=Path, required=True)
+        item.add_argument("--name", required=True)
 
     dep = sub.add_parser("deployment", help="active/previous references and CAS promotion")
     dep_sub = dep.add_subparsers(dest="dep_command", required=True)
@@ -170,11 +193,15 @@ def _optimizer_for(spec: dict[str, Any]):
     return None
 
 
-def _run(store: SqliteStore, experiment_id: str) -> dict[str, Any]:
+def _run(store: SqliteStore, experiment_id: str, model_server: Path | None = None) -> dict[str, Any]:
     spec = store.get_experiment(experiment_id)
     if spec is None:
         raise KeyError(f"unknown experiment {experiment_id}")
-    result = build_experiment_runner(store, experiment_id, optimizer=_optimizer_for(spec)).run(experiment_id)
+    application = build_experiment_runner(store, experiment_id, optimizer=_optimizer_for(spec))
+    if model_server is not None:
+        server = LocalModelServer(ModelServerConfig.load(model_server))
+        application.runner = ModelServerRunner(application.runner, server)
+    result = application.run(experiment_id)
     return {
         "gate": result.gate_status,
         "reasons": list(result.reasons),
@@ -270,6 +297,40 @@ def _fake_demo(db: Path) -> tuple[int, dict[str, Any]]:
         store.close()
 
 
+def _ensure_model_server(config_path: Path) -> int:
+    try:
+        status = LocalModelServer(ModelServerConfig.load(config_path)).ensure_ready()
+    except ExecutionNotStarted as exc:
+        _print({"state": "start_failed", "error": str(exc)})
+        return 1
+    except (OSError, ValueError) as exc:
+        _print({"state": "invalid_config", "error": str(exc)})
+        return 2
+    _print({"state": status.state, "attempts": status.attempts, "pid": status.pid})
+    return 0
+
+
+def _watch(args: argparse.Namespace) -> int:
+    import time
+
+    from optimizer_platform.integrations.models.service_watchdog import ServiceWatchdog, load_watch_config
+
+    state_dir, targets = load_watch_config(args.config)
+    dog = ServiceWatchdog(state_dir, targets)
+    if args.server_command in {"watch-stop", "watch-resume"}:
+        if args.server_command == "watch-stop":
+            dog.intentional_stop(args.name)
+        else:
+            dog.resume(args.name)
+        _print({"name": args.name, "action": args.server_command})
+        return 0
+    while True:
+        _print({"pass": dog.check_once()})
+        if args.once:
+            return 0
+        time.sleep(args.interval)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "fake-run":
@@ -296,6 +357,11 @@ def main(argv: list[str] | None = None) -> int:
         _print(payload)
         return code
 
+    if args.command == "model-server":
+        if args.server_command == "ensure":
+            return _ensure_model_server(args.config)
+        return _watch(args)
+
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = SqliteStore(args.db)
     try:
@@ -305,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
                 _print({"created": args.id})
                 return 0
             if args.exp_command == "run":
-                payload = _run(store, args.id)
+                payload = _run(store, args.id, args.model_server)
                 _print(payload)
                 return 0 if payload["gate"] == "PASS" else 1
             if args.exp_command == "status":

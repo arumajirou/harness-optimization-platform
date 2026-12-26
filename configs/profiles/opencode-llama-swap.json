@@ -1,0 +1,13 @@
+{
+  "command": [
+    "systemctl",
+    "--user",
+    "start",
+    "opencode-llama-swap.service"
+  ],
+  "health_url": "http://127.0.0.1:19091/health",
+  "log_path": "var/runs/model-server/opencode-llama-swap.log",
+  "startup_timeout": 60,
+  "max_start_attempts": 3,
+  "backoff_seconds": 2
+}

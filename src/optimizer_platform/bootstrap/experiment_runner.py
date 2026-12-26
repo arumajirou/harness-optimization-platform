@@ -11,6 +11,7 @@ from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.execution import (
     NOT_APPLICABLE,
     CostBreakdown,
+    ExecutionNotStarted,
     ExecutionRequest,
     ExecutionResult,
 )
@@ -27,6 +28,7 @@ from optimizer_platform.modules.evaluation.domain import GatePolicy, PairedEvalu
 from optimizer_platform.modules.optimization.domain import compose_candidate
 
 SAMPLE_COUNT = 10
+MAX_START_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -321,6 +323,19 @@ class ExperimentRunner:
         self._event(spec["experiment_id"], "reconciliation_required", {"trial_id": trial_id, "reasons": reasons})
         return RunResult("INCONCLUSIVE", reasons, False, candidate_hash, report=report)
 
+    def _prepare(self) -> None:
+        """Let the runner bring up its backend before anything is reserved."""
+
+        prepare = getattr(self.runner, "prepare", None)
+        if callable(prepare):
+            prepare()
+
+    def _not_started(
+        self, experiment_id: str, candidate: CandidateVersion, error: ExecutionNotStarted, resumed: bool
+    ) -> RunResult:
+        self._event(experiment_id, "execution_start_failed", {"error": str(error)})
+        return RunResult("INCONCLUSIVE", ("execution_not_started",), resumed, candidate.hash)
+
     def _expected_generation(self) -> int:
         deployment_method = getattr(self.registry, "deployment", None)
         if deployment_method is not None:
@@ -367,6 +382,20 @@ class ExperimentRunner:
         self._event(experiment_id, "promotion", {"candidate_hash": candidate.hash})
         return True
 
+    def _dispatch(self, experiment_id: str, request: ExecutionRequest) -> ExecutionResult:
+        """Dispatch once, retrying only when the adapter proves nothing started."""
+
+        start_attempt = 1
+        while True:
+            try:
+                return self.runner.run(request)
+            except ExecutionNotStarted as exc:
+                self._event(experiment_id, "execution_start_failed", {"error": str(exc)})
+                if start_attempt == MAX_START_ATTEMPTS:
+                    raise
+                start_attempt += 1
+                self._prepare()
+
     def run(self, experiment_id: str) -> RunResult:
         spec = self.store.get_experiment(experiment_id)
         if spec is None:
@@ -381,6 +410,12 @@ class ExperimentRunner:
             for trial in self.store.list_trials(experiment_id)
             if trial["attempt"] == attempt and trial["task_revision"] == task_revision
         ]
+        restarting = bool(existing_trials) and existing_trials[-1]["status"] == "START_FAILED"
+        if restarting or not existing_trials:
+            try:
+                self._prepare()
+            except ExecutionNotStarted as exc:
+                return self._not_started(experiment_id, candidate, exc, restarting)
         proposal = None
         existing = None
         if spec.get("optimizer_enabled", False):
@@ -547,7 +582,10 @@ class ExperimentRunner:
         environment_revision = spec.get("environment_revision", "fake-env")
         trial_id = f"{experiment_id}-{candidate.hash[:12]}-t{attempt}"
         reserve_trial = getattr(self.store, "reserve_trial", None)
-        if callable(reserve_trial):
+        if restarting:
+            trial_id = existing["trial_id"]
+            reservation_id = self.store.restart_trial(trial_id, reservation_amount)  # type: ignore[attr-defined]
+        elif callable(reserve_trial):
             reservation_id = reserve_trial(
                 experiment_id=experiment_id,
                 amount_micro_usd=reservation_amount,
@@ -590,7 +628,16 @@ class ExperimentRunner:
             attempt=attempt,
         )
         try:
-            result = self.runner.run(request)
+            result = self._dispatch(experiment_id, request)
+        except ExecutionNotStarted:
+            record_start_failure = getattr(self.store, "record_start_failure", None)
+            if not callable(record_start_failure):
+                return self._uncertain(
+                    spec, candidate.hash, trial_id, reservation_id, None, "EXECUTION_UNCERTAIN",
+                    ("execution_not_started", "budget_reconciliation_required"),
+                )
+            record_start_failure(trial_id)
+            return RunResult("INCONCLUSIVE", ("execution_not_started",), restarting, candidate.hash)
         except Exception:
             return self._uncertain(
                 spec, candidate.hash, trial_id, reservation_id, None, "EXECUTION_UNCERTAIN",
@@ -666,7 +713,7 @@ class ExperimentRunner:
         return RunResult(
             report.gate_status,
             report.reasons,
-            False,
+            restarting,
             candidate.hash,
             promoted=promoted,
             report=report,
