@@ -18,6 +18,10 @@
 
 ## 実装の入口
 
+一括実装時は[実行・完了ポリシー](docs/implementation/EXECUTION_POLICY.md)、テスト停止時は[シェル性能診断](docs/operations/SHELL_PERFORMANCE.md)を使用してください。実装の宣言やセッション正常終了だけを完了判定にしません。
+
+GitHub Issues・Projects・Actions・Rulesetsを使う実装手順は[GitHub実装運用ガイド](docs/operations/GITHUB_IMPLEMENTATION_GUIDE.md)を参照してください。設定候補と導入順を説明しており、設定済みという意味ではありません。
+
 ローカルLLMへAGENTS.mdと上記資料を渡し、fake backendのE2Eから実装してください。Harness²、GEPA、DART、Optuna等はアダプター接続の候補で、統合済みではありません。
 
 src/optimizer_platform/modulesは業務境界、integrationsは外部OSS、infrastructureは保存先、interfacesはCLI/API、bootstrapは組み立てを担当します。varは実行時に作成しGit管理しません。
