@@ -39,6 +39,35 @@ $CLI --db "$DB" experiment run --id e1
 
 最後の再開は、rollback 済み候補を再昇格せず、試行と課金を重複させないことを確認するコマンドです。unknown cost の例は、新規 experiment を `--cost-unknown` で作成し、`experiment run` が `INCONCLUSIVE`/終了コード 1 になることを確認します。
 
+## ローカルLLMサーバーの起動失敗からの復旧
+
+`examples/local_model_server/flaky_server.py` はモデルを読み込まない代役で、指定回数だけ起動に失敗します。次の例は、起動失敗、未実行のままの保留、再実行による復旧を再現します。
+
+```bash
+export PYTHONPATH=src
+WORK="$(mktemp -d)"
+cat > "$WORK/server.json" <<JSON
+{"command": ["python3", "examples/local_model_server/flaky_server.py", "--port", "18999",
+             "--state", "$WORK/launches", "--fail-times", "3"],
+ "health_url": "http://127.0.0.1:18999/health", "log_path": "$WORK/server.log",
+ "startup_timeout": 10, "max_start_attempts": 2, "backoff_seconds": 0.1}
+JSON
+CLI="python3 -m optimizer_platform.interfaces.cli.main --db $WORK/demo.sqlite"
+$CLI experiment create --id e1
+$CLI experiment run --id e1 --model-server "$WORK/server.json"  # 2回失敗: execution_not_started、終了コード 1
+$CLI experiment run --id e1 --model-server "$WORK/server.json"  # 4回目の起動で復旧: PASS、終了コード 0
+$CLI model-server ensure --config "$WORK/server.json"           # already_running
+kill "$(cat "$WORK/server.log.pid")"                            # この例で起動した代役だけを停止
+```
+
+実サーバーでは `configs/profiles/local_model_server.example.json` を複製し、起動コマンドと health URL を設定します。
+
+- 接続拒否のときだけ起動します。応答はあるが未準備のサーバーは待つだけで、二重起動しません。
+- 起動回数は `max_start_attempts` で制限します。停止するのは、自分が起動して準備完了にならなかったプロセスだけです。
+- 起動したサーバーは CLI 終了後も動き続けます。PID は `<log_path>.pid`、出力は `log_path` に残ります。
+- 起動コマンドは呼び出し元の環境変数を引き継ぎます。設定ファイルに秘密情報を書かないでください。
+- adapter は、要求が受理も課金もされていないと保証できる場合だけ `ExecutionNotStarted` を送出します。この場合は予約を解放し、試行を `START_FAILED` として同じ冪等キーで再実行できます。送信後の切断や timeout は従来どおり `EXECUTION_UNCERTAIN` で保留します。
+
 ## 検証済みの安全境界
 
 - candidate は完全構成の canonical SHA-256 で識別し、nested config を不変に保つ。
@@ -53,4 +82,5 @@ $CLI --db "$DB" experiment run --id e1
 - fake adapter だけで、隔離 sandbox、real/local/API model、Docker、Harness²、Strands Evals、GEPA などの実接続は未実装です。
 - Student-t は paired task differences の独立性を仮定します。多重比較補正と最終 test split の自動的な独立再確認は未実装です。
 - 連続スコアを許可する fake 契約では、per-successful-task cost の成功判定が score `>= 0.5` です。実運用では binary task outcomes を必須にする必要があります。
+- `model-server ensure` は常駐監視ではなく、呼び出した時点で復旧します。起動待ちの CLI 自体が強制終了された場合、起動途中のサーバーは残ることがあります。
 - external billing の照合 API、詳細な model/tool 呼出し provenance、artifact store は未実装です。reservation と trial の間でクラッシュした場合は open reservation の手動照合が必要なことがあります。

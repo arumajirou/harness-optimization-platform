@@ -1,0 +1,54 @@
+schema_version: 1
+verified_at: 2026-12-26
+harness: isolated context-compression audit
+real_candidate_execution: disabled
+fake_contract_test: PASS
+candidates:
+  - name: rtk
+    adapter: not_enabled
+    capability: tool_output
+    status: NOT_RUN
+    contract_test_result: NOT_RUN
+    reason: Offline build failed because cached codepage 0.1.2 does not satisfy locked 0.1.3; command wrapper and license review remain incomplete.
+  - name: headroom
+    adapter: not_enabled
+    capability: tool_output_and_messages
+    status: NOT_RUN
+    contract_test_result: NOT_RUN
+    reason: Offline `uv sync` failed because the `litellm==1.114.2` wheel is not cached; message fixture adaptation remains unexecuted.
+  - name: context-mode
+    adapter: not_enabled
+    capability: agent_tool_output_retention
+    status: INCONCLUSIVE
+    contract_test_result: NOT_RUN
+    reason: Host hook/MCP integration requires a separate fixture; global hooks are untouched.
+  - name: claude-mem
+    adapter: not_enabled
+    capability: session_memory
+    status: INCONCLUSIVE
+    contract_test_result: NOT_RUN
+    reason: Persistent memory is not comparable to the common tool-output fixture.
+  - name: billion-context
+    adapter: not_enabled
+    capability: model_mediated_compression
+    status: INCONCLUSIVE
+    contract_test_result: NOT_RUN
+    reason: Real-model integration and authorization are not established.
+  - name: tare
+    adapter: not_enabled
+    capability: tool_output
+    status: NOT_RUN
+    contract_test_result: NOT_RUN
+    reason: Offline Cargo build failed because `fastembed` is absent from the cached crates.io index; the isolated CLI contract test was not run.
+  - name: context-compress
+    adapter: not_enabled
+    capability: tool_output
+    status: NOT_RUN
+    contract_test_result: NOT_RUN
+    reason: Offline `npm ci` failed because `hono-4.12.32.tgz` is not cached; build and conservative offline filter verification were not run.
+  - name: lclm
+    adapter: not_enabled
+    capability: latent_model_compression
+    status: INCONCLUSIVE
+    contract_test_result: NOT_RUN
+    reason: License, checkpoints, GPU and external datasets are unresolved.

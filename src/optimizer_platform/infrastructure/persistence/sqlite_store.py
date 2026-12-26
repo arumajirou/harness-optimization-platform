@@ -535,6 +535,46 @@ class SqliteStore:
             )
             return reservation_id
 
+    def record_start_failure(self, trial_id: str) -> None:
+        """Atomically mark a never-started trial and release its reservation."""
+
+        with self._write():
+            row = self._conn.execute(
+                "SELECT reservation_id FROM trials WHERE trial_id = ? AND status = 'RUNNING'", (trial_id,)
+            ).fetchone()
+            if row is None or row[0] is None:
+                raise TrialError(f"trial {trial_id} is not running with a reservation")
+            released = self._conn.execute(
+                "DELETE FROM budget_reservations WHERE reservation_id = ? AND settled = 0", (row[0],)
+            )
+            if released.rowcount == 0:
+                raise BudgetError("unknown or already-settled reservation")
+            self._conn.execute(
+                "DELETE FROM budget_reservation_details WHERE reservation_id = ?", (row[0],)
+            )
+            self._conn.execute(
+                "UPDATE trials SET status = 'START_FAILED', reservation_id = NULL WHERE trial_id = ?",
+                (trial_id,),
+            )
+
+    def restart_trial(self, trial_id: str, amount_micro_usd: int) -> str:
+        """Atomically reserve budget again for a trial whose start failed."""
+
+        if isinstance(amount_micro_usd, bool) or not isinstance(amount_micro_usd, int) or amount_micro_usd <= 0:
+            raise BudgetError("reservation must be a positive integer")
+        with self._write():
+            row = self._conn.execute(
+                "SELECT experiment_id FROM trials WHERE trial_id = ? AND status = 'START_FAILED'", (trial_id,)
+            ).fetchone()
+            if row is None:
+                raise TrialError(f"trial {trial_id} is not waiting for a restart")
+            reservation_id = self._reserve_in_transaction(row[0], amount_micro_usd)
+            self._conn.execute(
+                "UPDATE trials SET status = 'RUNNING', reservation_id = ?, reserved_cost = ? WHERE trial_id = ?",
+                (reservation_id, amount_micro_usd, trial_id),
+            )
+            return reservation_id
+
     def add_reservation(self, experiment_id: str, amount_micro_usd: int) -> str:
         return self.reserve(experiment_id, amount_micro_usd)
 

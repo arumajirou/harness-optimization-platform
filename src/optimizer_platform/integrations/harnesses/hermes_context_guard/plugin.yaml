@@ -1,0 +1,5 @@
+name: hermes_context_guard
+version: 0.1.0
+description: Reduce recognised terminal output and keep the original on disk
+hooks:
+  - transform_terminal_output

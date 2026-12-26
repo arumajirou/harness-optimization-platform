@@ -1,0 +1,13 @@
+{
+  "state_dir": "var/runs/model-server/watch",
+  "targets": [
+    {
+      "name": "router",
+      "health_url": "http://127.0.0.1:19091/health",
+      "start_command": ["systemctl", "--user", "start", "opencode-llama-swap.service"],
+      "unit": "opencode-llama-swap.service",
+      "max_restarts": 5,
+      "base_backoff_seconds": 10
+    }
+  ]
+}
