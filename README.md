@@ -1,8 +1,24 @@
 # Harness Optimization Platform
 
-品質を維持してコストを削減する、ハーネス・LLM統合自動最適化プラットフォームの設計資料です。現在は資料とディレクトリ骨格のみで、実装はまだありません。
+品質を維持してコストを削減する、ハーネス・LLM統合自動最適化プラットフォームです。現在の実装は fake backend の MVP で、共通 port、不変候補、SQLite 永続化、paired 非劣性ゲート、予算 accounting、復旧、rollback、CLI を含みます。
 
-ローカルLLMと外部APIを混在させ、ソフトウェア開発タスクで評価します。モデル、思考予算、プロンプト、再試行、ツール、コンテキスト、ハーネス構成を探索し、品質ゲートを通過した候補を自動適用します。
+ローカルLLMと外部APIを混在させる統合を目指しますが、実 API 呼出し、モデル download、GPU 利用、Harness²・Strands Evals・GEPA などの外部 OSS 接続はこの変更では行いません。モデル、思考予算、プロンプト、再試行、ツール、コンテキスト、ハーネス構成を fake adapter で探索し、品質ゲートを通過した候補だけを CAS で適用します。
+
+## fake MVP の再現
+
+```bash
+# 一時 SQLite を使う再現例（外部サービス不要）
+PYTHONPATH=src python3 examples/fake_experiment/run.py
+
+# CLI の全シナリオを新規の一時 DB で実行
+DB="$(mktemp /mnt/e/huggingface/tmp/opencode/optimizer-demo.XXXXXX)"
+PYTHONPATH=src python3 -m optimizer_platform.interfaces.cli.main --db "$DB" fake-demo
+
+# 単体・統合・fake E2E
+PYTHONPATH=src python3 -m pytest tests -q
+```
+
+昇格は paired task outcomes と費用の両方を満たす場合だけです。不明費用や証拠不足は `INCONCLUSIVE` になり、failed/uncertain の実行を PASS に換算しません。詳しい検証手順と残存制限は [VALIDATION.md](docs/implementation/VALIDATION.md) を参照してください。
 
 ## 資料の読む順番
 
