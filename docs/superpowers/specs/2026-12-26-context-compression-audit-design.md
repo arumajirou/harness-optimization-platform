@@ -1,7 +1,7 @@
 # コンテキスト圧縮候補の分離検証ハーネス設計
 
-日付: 2026-12-26  
-対象: `harness-optimization-platform`  
+日付: 2026-12-26
+対象: `harness-optimization-platform`
 選択した方式: 分離検証ハーネスの実装（本番アダプターやglobal設定の変更は行わない）
 
 ## 意図

@@ -1,7 +1,7 @@
 # GitHubプロジェクト管理の段階導入設計
 
-日付: 2026-12-26  
-対象リポジトリ: `arumajirou/harness-optimization-platform`  
+日付: 2026-12-26
+対象リポジトリ: `arumajirou/harness-optimization-platform`
 対象ブランチ: `main`（現在 `a454a5f`）
 
 ## 意図
