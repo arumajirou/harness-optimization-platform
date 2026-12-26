@@ -85,6 +85,15 @@ class CostBreakdown:
         return cls(target_agent=total_micro_usd)
 
 
+class ExecutionNotStarted(Exception):
+    """The adapter guarantees that the external execution never began.
+
+    Raise this only when no request can have been accepted or billed (for
+    example, connection refused).  A lost response or a timeout after sending
+    is uncertain and must not use this type.
+    """
+
+
 @dataclass(frozen=True)
 class ExecutionRequest:
     config_hash: str

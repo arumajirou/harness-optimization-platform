@@ -1,0 +1,8 @@
+{
+  "command": ["/path/to/your/llm-server", "--host", "127.0.0.1", "--port", "8080"],
+  "health_url": "http://127.0.0.1:8080/health",
+  "log_path": "var/runs/model-server/server.log",
+  "startup_timeout": 180,
+  "max_start_attempts": 3,
+  "backoff_seconds": 2
+}
