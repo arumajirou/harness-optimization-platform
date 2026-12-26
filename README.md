@@ -18,6 +18,8 @@
 
 ## 実装の入口
 
+既存OSSと本リポジトリを組み合わせる全体構成は[統合プラットフォーム設計](docs/architecture/INTEGRATED_PLATFORM.md)を参照してください。複数OSSの責務・費用・候補管理をControl Planeで統一します。
+
 一括実装時は[実行・完了ポリシー](docs/implementation/EXECUTION_POLICY.md)、テスト停止時は[シェル性能診断](docs/operations/SHELL_PERFORMANCE.md)を使用してください。実装の宣言やセッション正常終了だけを完了判定にしません。
 
 GitHub Issues・Projects・Actions・Rulesetsを使う実装手順は[GitHub実装運用ガイド](docs/operations/GITHUB_IMPLEMENTATION_GUIDE.md)を参照してください。設定候補と導入順を説明しており、設定済みという意味ではありません。

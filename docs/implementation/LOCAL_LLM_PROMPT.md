@@ -1,5 +1,7 @@
 # ローカルLLMへ渡す作業指示
 
+[統合プラットフォーム設計](../architecture/INTEGRATED_PLATFORM.md)を読み、今回のリポジトリが実験・総予算・品質判定・昇格・復旧を所有する構造を維持する。Strands Evals、Harness²、AutoHarness、AHO、GEPA、Opik等は差し替え可能な接続候補とし、最初から全依存を導入しない。既存fake MVPを検証してから外部接続を段階追加する。
+
 リポジトリルートのREADMEから全仕様を読んで、独立した自動最適化プラットフォームを実装してください。
 
 [一括実装・完了判定](EXECUTION_POLICY.md)と[シェル診断](../operations/SHELL_PERFORMANCE.md)に従う。依頼は一括で受け、内部は小さなTDDスライスとして連続実行する。既存の実装を確認し、未完了部分から再開する。研究資料全体の再調査は実装開始の必須条件にしない。

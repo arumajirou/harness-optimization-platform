@@ -6,6 +6,8 @@
 
 ## 実装スライス
 
+[統合プラットフォーム設計](../architecture/INTEGRATED_PLATFORM.md)に従い、以下のfake MVPを共通Control Planeの土台として完成させる。外部OSSごとの実験・候補・予算を独立管理へ分散させず、共通契約へ接続する。個別adapterの採用は契約試験後に決める。
+
 1. モデル、不変条件、hash、設定検証。TDD 1–3を満たす。
 2. fake runner、SQLite保存、予算、再開。TDD 4/10/11を満たす。
 3. evaluator、品質・費用gate、registry、rollback。TDD 5–9を満たす。
