@@ -34,6 +34,8 @@ PYTHONPATH=src python3 -m pytest tests -q
 
 ## 実装の入口
 
+実装要件の詳細: [ハーネス最適化16要素](docs/architecture/HARNESS_OPTIMIZATION.md)、[7つのOSSの接続計画](docs/integrations/OSS_IMPLEMENTATION_PLAN.md)、[統合契約のTDD](docs/implementation/TDD.md)。候補選定・設計・実接続検証の状態を区別してください。
+
 既存OSSと本リポジトリを組み合わせる全体構成は[統合プラットフォーム設計](docs/architecture/INTEGRATED_PLATFORM.md)を参照してください。複数OSSの責務・費用・候補管理をControl Planeで統一します。
 
 一括実装時は[実行・完了ポリシー](docs/implementation/EXECUTION_POLICY.md)、テスト停止時は[シェル性能診断](docs/operations/SHELL_PERFORMANCE.md)を使用してください。実装の宣言やセッション正常終了だけを完了判定にしません。
