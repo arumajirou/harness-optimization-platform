@@ -9,11 +9,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from optimizer_platform.contracts.billing import BillingReport
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.execution import ExecutionRequest, ExecutionResult
+from optimizer_platform.contracts.provenance import CallRecord
+from optimizer_platform.contracts.sandbox import SandboxRequest, SandboxResult
+from optimizer_platform.contracts.telemetry import TelemetryResult
+from optimizer_platform.contracts.training import TrainingRequest, TrainingResult
+from optimizer_platform.contracts.verification import VerificationRequest, VerificationResult
 
 
 @dataclass(frozen=True)
@@ -24,9 +30,37 @@ class ModelResponse:
 
 
 @runtime_checkable
+class ArtifactStore(Protocol):
+    def put(self, payload: bytes) -> str: ...
+    def get(self, reference: str) -> bytes: ...
+
+
+@runtime_checkable
+class ProvenanceStore(Protocol):
+    def append(self, record: CallRecord) -> None: ...
+
+
+@runtime_checkable
+class BillingReconciliation(Protocol):
+    def reconcile(self, report: BillingReport) -> None: ...
+
+
+@runtime_checkable
 class ModelBackend(Protocol):
     def capabilities(self) -> AdapterCapabilities: ...
     def generate(self, prompt: str, model_ref: str) -> ModelResponse: ...
+
+
+@runtime_checkable
+class Sandbox(Protocol):
+    def capabilities(self) -> AdapterCapabilities: ...
+    def run(self, request: SandboxRequest) -> SandboxResult: ...
+
+
+@runtime_checkable
+class Verifier(Protocol):
+    def capabilities(self) -> AdapterCapabilities: ...
+    def verify(self, request: VerificationRequest) -> VerificationResult: ...
 
 
 @runtime_checkable
@@ -83,3 +117,15 @@ class ExperimentStore(Protocol):
     def insert_trial(self, *args: Any, **kwargs: Any) -> None: ...
     def finalize_trial(self, trial_id: str, status: str, actual_cost: int | None) -> None: ...
     def record_event(self, event: Event) -> None: ...
+
+
+@runtime_checkable
+class Telemetry(Protocol):
+    def capabilities(self) -> AdapterCapabilities: ...
+    def record(self, event: Event) -> TelemetryResult: ...
+
+
+@runtime_checkable
+class Training(Protocol):
+    def capabilities(self) -> AdapterCapabilities: ...
+    def start(self, request: TrainingRequest) -> TrainingResult: ...
