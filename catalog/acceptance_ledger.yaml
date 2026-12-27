@@ -520,10 +520,20 @@
 # --- P01–P15: 実運用準備の必須条件（FINAL_ACCEPTANCE.md; Task 10–15 が埋める） ---
 - id: P01
   category: P
-  status: NOT_RUN
-  evidence: []
+  status: PASS
+  evidence:
+    - pyproject.toml
+    - var/runs/full-completion-20261227/p01-clean-install.log
   recorded_at: "2026-12-27"
-  note: "pending full-completion Tasks 10–15; clean install/config validation/start-stop-update reproducibility per docs/implementation/FINAL_ACCEPTANCE.md"
+  note: |
+    P01 clean install reproduction verified 2026-12-27 (Task 10, HEAD f5bf87f).
+    Fixed-env venv recipe: python3 -m venv /mnt/e/huggingface/tmp/opencode/clean-install-p01-venv; then <venv>/bin/python -m pip install -e '.[dev]' from this worktree (exit 0).
+    Versions: python 3.14.4, pip 25.1.1; installed PyYAML 6.0.5, pytest 9.2.0, optimizer-platform 0.1.0 (editable from this worktree).
+    Install source: pyproject.toml sha256 0cea88b1fb1c8adcbb120a256bb58ff211ea2790c58dac5e8e9cf741facff671 (dependencies declares PyYAML>=6; dev extra = pytest). uv.lock present, not used by pip.
+    Config validation (clean venv): CLI --help, acceptance status, integrations status all exit 0, valid JSON (acceptance: 83 entries).
+    Start/stop/update (clean venv): fake-demo exit 0; lifecycle experiment create / deployment promote / experiment run / experiment status / deployment status / deployment rollback / re-run all exit 0; re-install exit 0 + CLI recheck exit 0. No resident process (A14 owned-process only), stops by each command exiting.
+    Clean venv full suite: 477 passed + 3 skipped, EXIT=0. The 3 skips are known optional-dependency skips (optuna/opik not installed by .[dev]): optuna_contract, opik_contract, test_optuna_executable_cli - NOT counted as PASS.
+    Reproduction log: var/runs/full-completion-20261227/p01-clean-install.log に記録（var/, Git 管理外）。
 - id: P02
   category: P
   status: NOT_RUN

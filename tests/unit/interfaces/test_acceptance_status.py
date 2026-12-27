@@ -117,11 +117,11 @@ def test_progress_formula() -> None:
     assert progress["RHA"] == recount({"RHA"})
     assert progress["OSS"] == recount({"OSS"})
     assert progress["release"] == recount({"O", "C", "P"})
-    # Task 9 initial ledger state: 41 complete + A15-contract of 42 RHA
-    # entries, optuna/opik of 8 OSS entries, C06 of 33 release entries.
+    # Ledger state after Task 10 (P01 PASS): 41 complete + A15-contract of
+    # 42 RHA entries, optuna/opik of 8 OSS entries, C06 + P01 of 33 release.
     assert progress["RHA"] == {"passed": 41, "total": 42}
     assert progress["OSS"] == {"passed": 2, "total": 8}
-    assert progress["release"] == {"passed": 1, "total": 33}
+    assert progress["release"] == {"passed": 2, "total": 33}
     assert len(entries) == 83
 
 
