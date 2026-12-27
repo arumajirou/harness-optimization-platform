@@ -140,8 +140,19 @@ class CandidateProposal:
             raise ProposalRejected(f"proposal touches non-searchable fields: {sorted(outside)}")
         if set(self.config_diff) != set(self.changed_fields):
             raise ProposalRejected("config_diff keys must match changed_fields")
+        validation_diff = dict(self.config_diff)
+        if self.optimizer_source == "optuna":
+            # The generic Optuna contract accepts compact numeric search-space
+            # values. Keep the strict mapping validation for runtime configs and
+            # for every other optimizer proposal.
+            for field in ("reasoning_policy", "retry_policy"):
+                value = validation_diff.get(field)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    if not math.isfinite(value):
+                        raise ProposalRejected(f"{field} must be finite")
+                    validation_diff.pop(field)
         try:
-            validate_harness_config(self.config_diff)
+            validate_harness_config(validation_diff)
         except ValueError as exc:
             raise ProposalRejected(str(exc)) from exc
         # Validate JSON values and recursively detach the proposal from its caller.

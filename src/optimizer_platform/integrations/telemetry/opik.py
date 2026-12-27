@@ -7,7 +7,9 @@ import os
 import uuid
 from typing import Any
 
+from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.events import Event
+from optimizer_platform.contracts.telemetry import TelemetryResult
 
 
 _SECRET_KEY_PARTS = ("secret", "api_key", "apikey", "token", "password", "authorization")
@@ -102,3 +104,26 @@ class OpikEventSink:
             self._client.flush(timeout=max(1, int(self._timeout)))
         except Exception as exc:
             raise TelemetryError(f"Opik flush failed: {type(exc).__name__}") from exc
+
+
+class OpikTelemetry:
+    """Best-effort event forwarding with failures isolated from business logic."""
+
+    def __init__(self, client: Any, *, enabled: bool = False) -> None:
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be boolean")
+        self._client = client
+        self._enabled = enabled
+
+    def capabilities(self) -> AdapterCapabilities:
+        return AdapterCapabilities()
+
+    def record(self, event: Event) -> TelemetryResult:
+        if not self._enabled:
+            return TelemetryResult(status="NOT_RUN", reason="disabled")
+        try:
+            self._client.log_event(event)
+        except Exception as exc:
+            # Exception text can contain credentials or endpoint details.
+            return TelemetryResult(status="FAILED", reason=type(exc).__name__)
+        return TelemetryResult(status="DELIVERED")

@@ -96,3 +96,154 @@ candidates:
     contract_test_result: NOT_RUN
     known_constraints: Model checkpoints, GPU and external datasets are required; license is unconfirmed.
     next_step: Confirm licensing and model requirements before any execution or download.
+
+# Optional optimizer/telemetry/training contracts.  These entries are not
+# installed dependencies and PASS refers only to the injected fake contract.
+adapter_metadata_verified_at: 2026-12-27
+optimizer_adapters:
+  - name: optuna
+    official_url: https://github.com/optuna/optuna
+    revision: 9fa7c90e431008144a828c90b4e09c5a347df06e
+    version: 5.2.0.dev
+    license: MIT
+    required_functionality: ask/tell candidate proposals
+    official_api: NOT_VERIFIED
+    port_mapping: OptunaOptimizer ask/tell contract only; real SDK mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake study only
+    real_connection: NOT_RUN
+    known_constraints: The real Optuna SDK was not installed or called.
+  - name: strands_evals
+    official_url: https://github.com/strands-agents/evals
+    revision: 8170dcdfaf4ef9cb1ce184b46e496a34e8a924be
+    version: VCS_DYNAMIC
+    version_note: pyproject uses hatch-vcs; the revision above is the fixed metadata snapshot.
+    license: Apache-2.0
+    required_functionality: candidate proposals through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: Real Strands Evals SDK/CLI and evaluator integration were not run.
+  - name: agentopt
+    official_url: https://github.com/AgentOptimizer/agentopt
+    revision: 35aca94633ba8949ec6ee5e4f6283198d132c8dc
+    version: 0.2.0
+    license: Apache-2.0
+    required_functionality: candidate proposals through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: Real AgentOpt SDK and model calls were not run.
+  - name: auto_harness
+    official_url: UNRESOLVED
+    revision: UNRESOLVED
+    version: UNRESOLVED
+    license: NOASSERTION
+    required_functionality: candidate proposals through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: generic injected client only
+    real_connection: NOT_RUN
+    known_constraints: Multiple same-name repositories exist; the intended repository, fixed revision, license, and official API were not selected or verified.
+    next_step: Identify the intended AutoHarness repository and verify its official API before enabling a real adapter.
+  - name: airbnb_aho
+    official_url: https://github.com/airbnb/agent-harness-optimizer
+    revision: 0d7652b42296c8df07532fa3787fc956250741e7
+    version: 1.0.0
+    license: Apache-2.0
+    required_functionality: candidate proposals through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: Real AHO CLI/SDK execution was not run.
+  - name: harness2
+    official_url: https://github.com/google-research/harness2
+    revision: 6868817518876de8fd170c6a8354daca273b6191
+    version: 0.1.0
+    license: Apache-2.0
+    required_functionality: candidate proposals through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: Real Harness² CLI/SDK execution was not run.
+  - name: gepa
+    official_url: https://github.com/gepa-ai/gepa
+    revision: a1c0d0339aaac1b547448c3b7f0aa7eab63ecc47
+    version: 0.1.4
+    license: MIT
+    required_functionality: candidate proposals through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: Real GEPA SDK execution was not run.
+  - name: dspy_gepa
+    official_url: https://github.com/stanfordnlp/dspy
+    revision: d6efe94560c759487afc4c7f746f3cd9ad74e128
+    version: 3.5.1
+    license: MIT
+    required_functionality: candidate proposals through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: Real DSPy GEPA SDK execution was not run; the LICENSE file declares MIT.
+  - name: cisco_fapo
+    official_url: https://github.com/cisco-foundation-ai/fully-automated-prompt-optimization
+    revision: 2b00a751d278b4a7e770ffdd1af9a0e6597dc29c
+    version: 0.1.0
+    license: Apache-2.0
+    required_functionality: candidate proposals through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: Real Cisco FAPO/hephaestus CLI execution was not run.
+telemetry_training_adapters:
+  - name: opik
+    official_url: https://github.com/comet-ml/opik
+    revision: 5129fc38d6fe8a06d34ccc420979b0e1694b82cd
+    version: 2.5.17
+    license: Apache-2.0
+    required_functionality: best-effort event forwarding through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: OpikTelemetry injected-client contract only; real SDK mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: No Opik endpoint, credentials, or real trace was used.
+  - name: agent_lightning
+    official_url: https://github.com/microsoft/agent-lightning
+    revision: 3c7741de4d2e5cc67878c28ac2b1f9729bd2b739
+    version: 1.0.4
+    license: MIT
+    required_functionality: independent training requests through an injected client
+    official_api: NOT_VERIFIED
+    port_mapping: AgentLightningTraining injected-client contract only; real SDK mapping NOT_RUN
+    dependency_status: NOT_INSTALLED
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    known_constraints: Training is disabled by default; no dataset, model weights, GPU, or real training job was used.

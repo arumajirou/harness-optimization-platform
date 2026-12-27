@@ -1,0 +1,8 @@
+{
+  "name": "opencode-read-cap",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": "./plugin.js"
+  }
+}

@@ -1,7 +1,9 @@
 """Bounded OpenAI-compatible chat-completions backend.
 
-External endpoints are denied by default.  Loopback mock/local servers are the
+External endpoints are denied by default. Loopback mock/local servers are the
 safe default; an external endpoint requires an explicit operator opt-in.
+The transport is injectable so contract tests never require a network or an
+external SDK. Token usage is not treated as a monetary cost.
 """
 
 from __future__ import annotations
@@ -37,40 +39,56 @@ class ModelBackendError(RuntimeError):
 class OpenAICompatibleModelBackend:
     def __init__(
         self,
+        base_url: str | None = None,
         *,
-        base_url: str,
         model_ref: str | None = None,
-        api_key_env: str | None = "OPENAI_API_KEY",
+        api_key_env: str | None = None,
         timeout: float = 10.0,
+        timeout_seconds: float | None = None,
         max_attempts: int = 1,
         allow_external: bool = False,
         reasoning_policy: Mapping[str, Any] | None = None,
         reasoning_supported: bool = False,
         input_price_micro_usd_per_token: int | None = None,
         output_price_micro_usd_per_token: int | None = None,
-        opener: Callable[..., Any] | None = None,
+        opener: Any = None,
+        cost_resolver: Callable[[Mapping[str, Any]], int | None] | None = None,
     ) -> None:
+        if base_url is None:
+            raise ValueError("base_url is required")
         parsed = urlparse(base_url)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            raise ValueError("base_url must be an HTTP(S) URL")
+            raise ValueError("base_url must be an absolute HTTP(S) URL")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("base_url must not contain credentials")
+        if parsed.query or parsed.fragment:
+            raise ValueError("base_url must not contain a query or fragment")
         if not allow_external and parsed.hostname not in _LOOPBACK_HOSTS:
             raise ValueError("external model endpoints require explicit allow_external opt-in")
-        if timeout <= 0:
+        selected_timeout = timeout_seconds if timeout_seconds is not None else timeout
+        if (
+            isinstance(selected_timeout, bool)
+            or not isinstance(selected_timeout, (int, float))
+            or selected_timeout <= 0
+        ):
             raise ValueError("timeout must be positive")
         if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
             raise ValueError("max_attempts must be a positive integer")
         if reasoning_policy and not reasoning_supported:
             raise UnsupportedCapability("reasoning settings are not supported by this backend")
+        if cost_resolver is not None and not callable(cost_resolver):
+            raise TypeError("cost_resolver must be callable")
         self._base_url = base_url.rstrip("/")
         self._model_ref = model_ref
         self._api_key_env = api_key_env
-        self._timeout = timeout
+        self._timeout = selected_timeout
         self._max_attempts = max_attempts
         self._reasoning_policy = dict(reasoning_policy or {})
         self._reasoning_supported = reasoning_supported
         self._input_price = input_price_micro_usd_per_token
         self._output_price = output_price_micro_usd_per_token
-        self._opener = opener or urllib.request.urlopen
+        self._opener = opener
+        self._cost_resolver = cost_resolver
 
     def capabilities(self) -> AdapterCapabilities:
         supported = {CAP_COST_REPORTING}
@@ -89,18 +107,26 @@ class OpenAICompatibleModelBackend:
         payload: dict[str, Any] = {
             "model": model_ref,
             "messages": [{"role": "user", "content": prompt}],
-            "stream": False,
         }
         if self._reasoning_policy:
             payload["reasoning"] = dict(self._reasoning_policy)
         return payload
 
+    @staticmethod
+    def _validate_cost(cost: Any) -> int | None:
+        if cost is not None and (
+            isinstance(cost, bool) or not isinstance(cost, int) or cost < 0
+        ):
+            raise ModelBackendError("provider returned invalid cost_micro_usd")
+        return cost
+
     def _cost(self, payload: dict[str, Any], usage: dict[str, Any]) -> tuple[int | None, str]:
+        if self._cost_resolver is not None:
+            cost = self._validate_cost(self._cost_resolver(payload))
+            return cost, "cost_resolver" if cost is not None else "unknown"
         reported = payload.get("cost_micro_usd")
         if reported is not None:
-            if isinstance(reported, bool) or not isinstance(reported, int) or reported < 0:
-                raise ModelBackendError("provider returned invalid cost_micro_usd")
-            return reported, "provider_reported_cost"
+            return self._validate_cost(reported), "provider_reported_cost"
         prompt_tokens = usage.get("prompt_tokens")
         completion_tokens = usage.get("completion_tokens")
         if (
@@ -132,17 +158,32 @@ class OpenAICompatibleModelBackend:
             else {}
         )
         cost, basis = self._cost(payload, usage)
+        response_model = payload.get("model", model_ref)
+        if not isinstance(response_model, str) or not response_model:
+            response_model = model_ref
         return ModelResponse(
             text=content,
-            model_ref=payload.get("model", model_ref),
+            model_ref=response_model,
             cost_micro_usd=cost,
             usage=usage or None,
             cost_basis=basis,
         )
 
+    def _open(self, request: urllib.request.Request):
+        if self._opener is None:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            return opener.open(request, timeout=self._timeout)
+        if hasattr(self._opener, "open"):
+            return self._opener.open(request, timeout=self._timeout)
+        if callable(self._opener):
+            return self._opener(request, timeout=self._timeout)
+        raise TypeError("opener must be callable or provide open()")
+
     def generate(self, prompt: str, model_ref: str | None = None) -> ModelResponse:
+        if not isinstance(prompt, str):
+            raise TypeError("prompt must be a string")
         selected_model = model_ref or self._model_ref
-        if not selected_model:
+        if not isinstance(selected_model, str) or not selected_model:
             raise ValueError("model_ref is required")
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         if self._api_key_env is not None:
@@ -158,7 +199,7 @@ class OpenAICompatibleModelBackend:
         )
         for attempt in range(self._max_attempts):
             try:
-                with self._opener(request, timeout=self._timeout) as response:
+                with self._open(request) as response:
                     return self._parse_response(response.read(), selected_model)
             except urllib.error.HTTPError as exc:
                 raise ModelBackendError(f"model HTTP {exc.code}; request state is unknown") from exc
@@ -174,4 +215,6 @@ class OpenAICompatibleModelBackend:
                 if attempt + 1 < self._max_attempts:
                     continue
                 raise ModelBackendError("model connection refused; no request was accepted", retryable=True) from exc
+            except OSError as exc:
+                raise ModelBackendError("model network error; request state is unknown") from exc
         raise AssertionError("unreachable")
