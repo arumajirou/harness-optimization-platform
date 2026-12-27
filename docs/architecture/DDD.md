@@ -1,5 +1,23 @@
 # ドメイン設計
 
+本書の追加仕様は[ハーネス最適化](HARNESS_OPTIMIZATION.md)と[OSS接続計画](../integrations/OSS_IMPLEMENTATION_PLAN.md)に対応する。設計要件と実装済み機能を混同しない。
+
+## OSS境界と所有権
+
+外部SDK/CLIはAnti-Corruption Layerで共通DTOへ変換する。上流のcandidate、score、run statusは証拠であり、本Registryの昇格権限ではない。各contextの内部DBやdomainを他contextと外部adapterが直接編集しない。
+
+OptimizationはProposalと探索履歴、Executionは実行intentと所有プロセス、Evaluationは信頼できるverifier証跡、Registryは不変候補とdeployment世代を所有する。Operationsは復旧を要求し、Registryを迂回しない。観測sinkは投影先であり、業務状態の正本ではない。
+
+## 追加集約と不変条件
+
+HarnessConfigはH01–H16のsurfaceと固定ポリシー参照を持ち、変更許可範囲はExperimentが所有する。AdapterDescriptorは能力・固定版・検証状態を表す。SDK固有の型を集約に保持しない。
+
+- 予約と実行intentを原子的に確立してから外部実行する。照合不能な結果は再送せず保留する。
+- baselineとcandidateはtask・環境・verifier版で対応づける。候補自身がbaseline証拠を書き換えてはならない。
+- 測定0、明示N/A、未計測、未配賦総額を区別し、省略からN/Aを推測しない。
+- 同一候補を複数探索器で変更した場合、完全構成を新しいhashで再評価する。
+- 外部呼出しのexactly-onceは保証しない。冪等キーと照合結果を証跡に残す。
+
 ## 境界づけられたコンテキスト
 
 | Context | 所有する概念 | 公開契約 |
