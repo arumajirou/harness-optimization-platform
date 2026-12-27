@@ -4,8 +4,8 @@ Verified on 2026-12-27. `I0` means official contract review only; `I1` means fak
 
 | Adapter | Fixed revision / license | Current stage | Evidence and remaining blocker |
 |---|---|---|---|
-| Optuna | `aee308aaee8ef65e32143158d1acdddaa85ff950` (`v5.1.0`) / MIT | **I4 offline mock E2E** | `tests/contract/integrations/optuna/test_optuna_offline.py` and `tests/e2e/test_optuna_executable_cli.py`: real Ask/Tell proposal, mock HTTP execution, independent gate, promotion, restart and rollback. No paid live call or model download. |
-| Opik | `5129fc38d6fe8a06d34ccc420979b0e1694b82cd` / Apache-2.0 | **I2 fixed SDK loopback offline** | `tests/contract/integrations/opik/test_opik_offline.py`: actual Opik 2.5.16 SDK to a loopback mock server, POST/PATCH, redaction and UUIDv7 mapping. Live server/credentials and I3/I4 are not verified. |
+| Optuna | `aee308aaee8ef65e32143158d1acdddaa85ff950` (`v5.1.0`) / MIT | **I4 offline mock E2E** | `tests/contract/integrations/optuna_contract/test_optuna_offline.py` and `tests/e2e/test_optuna_executable_cli.py`: real Ask/Tell proposal, mock HTTP execution, independent gate, promotion, restart and rollback. No paid live call or model download. |
+| Opik | `5129fc38d6fe8a06d34ccc420979b0e1694b82cd` / Apache-2.0 | **I2 fixed SDK loopback offline** | `tests/contract/integrations/opik_contract/test_opik_offline.py`: actual Opik 2.5.16 SDK to a loopback mock server, POST/PATCH, redaction and UUIDv7 mapping. Live server/credentials and I3/I4 are not verified. |
 | Strands Evals | `8170dcdfaf4ef9cb1ce184b46e496a34e8a924be` / Apache-2.0 | I0 | Official `strands_evals.optimization` API reviewed. Optuna was selected as the first path; no Strands adapter or optimization-extra test is claimed. |
 | Harness² | `6868817518876de8fd170c6a8354daca273b6191` / Apache-2.0 | I0 | Official `harness2-demo` and Propose–Probe–Compose contract reviewed. Executor/benchmark dependencies, fixed-version offline run and result mapping remain. |
 | AutoHarness | `7cfd52e12fe1d72a3e321da91a56433edfcb37c5` / MIT | I0 | Official `autoharness optimize` contract reviewed. Target workspace, benchmark command, credentials and fixed-version run remain. |
@@ -21,8 +21,8 @@ python3 -m venv /mnt/e/huggingface/tmp/opencode/optuna-venv
 /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pip install 'optuna==5.1.0' 'opik==2.5.16'
 
 PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest \
-  tests/contract/integrations/optuna \
-  tests/contract/integrations/opik \
+  tests/contract/integrations/optuna_contract \
+  tests/contract/integrations/opik_contract \
   tests/e2e/test_optuna_executable_cli.py -o addopts='' -q
 
 # Status visible to operators
