@@ -2,7 +2,7 @@
 
 ## 状態と根拠
 
-この計画は7プロジェクトの実装手順を規定する。公式READMEを参照した設計であり、SDK API、commit、機能適合を実行検証したものではない。7件とも実接続完了とは扱わない。公開README上の機能とローカルで確認した契約試験を分けて記録する。
+この計画は7プロジェクトの実装手順を規定する。公式READMEを参照した設計であり、SDK API、commit、機能適合を実行検証したものではない。7件とも実接続完了とは扱わない。公開README上の機能とローカルで確認した契約試験を分けて記録する。現在の実証状態は [OSS_ADAPTER_STATUS.md](OSS_ADAPTER_STATUS.md)、R/H/A/OSS matrixは [COMPLETION_MATRIX.md](../implementation/COMPLETION_MATRIX.md) を参照してください。
 
 | Adapter ID / 公式ソース | 主責務とport | 入出力変換 | 接続後の受入証拠 |
 |---|---|---|---|

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Mapping
 
 COST_CATEGORIES = (
     "target_agent",
@@ -94,6 +94,10 @@ class ExecutionNotStarted(Exception):
     """
 
 
+class ExecutionReconciliationRequired(RuntimeError):
+    """An intent exists but its outcome is unavailable; do not dispatch again."""
+
+
 @dataclass(frozen=True)
 class ExecutionRequest:
     config_hash: str
@@ -102,6 +106,31 @@ class ExecutionRequest:
     idempotency_key: str
     reservation_id: str | None = None
     attempt: int = 1
+    config: Mapping[str, Any] | None = None
+    task: Mapping[str, Any] | None = None
+    verifier_revision: str | None = None
+
+
+@dataclass(frozen=True)
+class ExecutionIntent:
+    experiment_id: str
+    trial_id: str
+    reservation_id: str
+    request: ExecutionRequest
+    dispatch_state: str = "PENDING"
+
+    def __post_init__(self) -> None:
+        if self.dispatch_state not in {
+            "PENDING",
+            "DISPATCHING",
+            "DISPATCHED",
+            "COMPLETED",
+            "UNCERTAIN",
+            "START_FAILED",
+        }:
+            raise ValueError("invalid execution intent state")
+        if self.request.reservation_id != self.reservation_id:
+            raise ValueError("execution intent reservation mismatch")
 
 
 @dataclass(frozen=True)
@@ -119,6 +148,8 @@ class ExecutionResult:
     reservation_id: str | None = None
     execution_state: str = "COMPLETED"  # COMPLETED | RUNNING | UNCERTAIN
     billing_state: str = "REPORTED"  # REPORTED | UNKNOWN | UNCERTAIN | SETTLED
+    verifier_revision: str | None = None
+    config: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "evidence_refs", tuple(self.evidence_refs))

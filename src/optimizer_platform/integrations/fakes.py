@@ -91,6 +91,9 @@ class _ControlledFakeOptimizer:
     def capabilities(self) -> AdapterCapabilities:
         return AdapterCapabilities(ALL_CAPABILITIES)
 
+    def editable_fields(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(key for option in self._options for key in option))
+
     def _validate_context(self, context: dict[str, Any]) -> None:
         forbidden = {"hidden_tests", "test_split", "evaluator_revision", "quality_floor", "operator_policy"}
         exposed = forbidden & set(context)

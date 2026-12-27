@@ -73,6 +73,11 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--model-server", type=Path, help="JSON config; start this local model server first if it is down"
     )
+    run_p.add_argument(
+        "--runtime-config",
+        type=Path,
+        help="validated executable runtime JSON (local or loopback model_backend)",
+    )
     status_p = exp_sub.add_parser("status", help="show experiment, trials, and budget")
     status_p.add_argument("--id", required=True)
 
@@ -109,6 +114,9 @@ def build_parser() -> argparse.ArgumentParser:
     cand_sub = cand.add_subparsers(dest="cand_command", required=True)
     show = cand_sub.add_parser("show", help="show a candidate version payload")
     show.add_argument("--hash", required=True)
+    integrations = sub.add_parser("integrations", help="OSS adapter capability and verification status")
+    integrations_sub = integrations.add_subparsers(dest="integrations_command", required=True)
+    integrations_sub.add_parser("status", help="show fixed-version adapter status")
     return parser
 
 
@@ -193,15 +201,28 @@ def _optimizer_for(spec: dict[str, Any]):
     return None
 
 
-def _run(store: SqliteStore, experiment_id: str, model_server: Path | None = None) -> dict[str, Any]:
-    spec = store.get_experiment(experiment_id)
-    if spec is None:
-        raise KeyError(f"unknown experiment {experiment_id}")
-    application = build_experiment_runner(store, experiment_id, optimizer=_optimizer_for(spec))
-    if model_server is not None:
-        server = LocalModelServer(ModelServerConfig.load(model_server))
-        application.runner = ModelServerRunner(application.runner, server)
-    result = application.run(experiment_id)
+def _run(
+    store: SqliteStore,
+    experiment_id: str,
+    model_server: Path | None = None,
+    runtime_config: Path | None = None,
+) -> dict[str, Any]:
+    if runtime_config is not None:
+        from optimizer_platform.bootstrap.runtime import build_executable_application, load_runtime_config
+
+        application = build_executable_application(
+            store, experiment_id, load_runtime_config(runtime_config)
+        )
+        result = application.run_executable(experiment_id)
+    else:
+        spec = store.get_experiment(experiment_id)
+        if spec is None:
+            raise KeyError(f"unknown experiment {experiment_id}")
+        application = build_experiment_runner(store, experiment_id, optimizer=_optimizer_for(spec))
+        if model_server is not None:
+            server = LocalModelServer(ModelServerConfig.load(model_server))
+            application.runner = ModelServerRunner(application.runner, server)
+        result = application.run(experiment_id)
     return {
         "gate": result.gate_status,
         "reasons": list(result.reasons),
@@ -362,6 +383,12 @@ def main(argv: list[str] | None = None) -> int:
             return _ensure_model_server(args.config)
         return _watch(args)
 
+    if args.command == "integrations":
+        from optimizer_platform.integrations.registry import integration_status
+
+        _print(integration_status())
+        return 0
+
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = SqliteStore(args.db)
     try:
@@ -371,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
                 _print({"created": args.id})
                 return 0
             if args.exp_command == "run":
-                payload = _run(store, args.id, args.model_server)
+                payload = _run(store, args.id, args.model_server, args.runtime_config)
                 _print(payload)
                 return 0 if payload["gate"] == "PASS" else 1
             if args.exp_command == "status":

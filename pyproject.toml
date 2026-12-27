@@ -11,6 +11,9 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+optuna = ["optuna==5.1.0"]
+opik = ["opik==2.5.16"]
+oss = ["optuna==5.1.0", "opik==2.5.16"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

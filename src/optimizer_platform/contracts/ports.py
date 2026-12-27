@@ -21,6 +21,8 @@ class ModelResponse:
     text: str
     model_ref: str
     cost_micro_usd: int | None = None
+    usage: dict[str, Any] | None = None
+    cost_basis: str | None = None
 
 
 @runtime_checkable
@@ -83,3 +85,22 @@ class ExperimentStore(Protocol):
     def insert_trial(self, *args: Any, **kwargs: Any) -> None: ...
     def finalize_trial(self, trial_id: str, status: str, actual_cost: int | None) -> None: ...
     def record_event(self, event: Event) -> None: ...
+
+
+@runtime_checkable
+class Sandbox(Protocol):
+    def execute(self, request: ExecutionRequest) -> ExecutionResult: ...
+
+
+@runtime_checkable
+class TelemetrySink(Protocol):
+    def append(self, event: Event) -> None: ...
+
+
+@runtime_checkable
+class TrainingPort(Protocol):
+    """Optional training boundary; never part of the MVP promotion path."""
+
+    def submit(self, config: dict[str, Any]) -> str: ...
+    def status(self, job_id: str) -> dict[str, Any]: ...
+    def checkpoint(self, job_id: str) -> str: ...
