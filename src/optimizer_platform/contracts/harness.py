@@ -7,6 +7,7 @@ policy.  SDK-specific types stay outside this module.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping
 
@@ -54,6 +55,54 @@ def _non_negative_number(value: Any, field_name: str) -> None:
         raise ValueError(f"{field_name} must be non-negative")
 
 
+def _argv(value: Any, field_name: str) -> None:
+    if (
+        not isinstance(value, (list, tuple))
+        or not value
+        or any(not isinstance(item, str) or not item for item in value)
+    ):
+        raise ValueError(f"{field_name} must be a non-empty argv array")
+
+
+def _command_mapping(value: Any, field_name: str) -> None:
+    mapping = _mapping(value, field_name)
+    for name, command in mapping.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"{field_name} names must be non-empty strings")
+        _argv(command, f"{field_name}.{name}")
+
+
+def _cost_mapping(value: Any, field_name: str) -> None:
+    mapping = _mapping(value, field_name)
+    for name, cost in mapping.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"{field_name} names must be non-empty strings")
+        if isinstance(cost, bool) or not isinstance(cost, int) or cost < 0:
+            raise ValueError(f"{field_name}.{name} must be a non-negative integer")
+
+
+_SKILL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_SKILL_VERSION = re.compile(
+    r"^(?:v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|[0-9a-fA-F]{40})$"
+)
+_MUTABLE_SKILL_VERSIONS = {"latest", "main", "master"}
+
+
+def validate_skill_reference(reference: Any) -> None:
+    """Require an immutable semantic version or full commit revision."""
+
+    if not isinstance(reference, str) or any(char.isspace() for char in reference):
+        raise ValueError("skill reference must include a fixed version")
+    name, separator, version = reference.rpartition("@")
+    if (
+        not separator
+        or not _SKILL_NAME.fullmatch(name)
+        or not _SKILL_VERSION.fullmatch(version)
+        or version.lower() in _MUTABLE_SKILL_VERSIONS
+    ):
+        raise ValueError("skill reference must include a fixed version")
+
+
 def validate_harness_config(config: Mapping[str, Any]) -> None:
     """Validate editable surfaces without weakening protected policy."""
 
@@ -86,6 +135,27 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("supervisor_worker.enabled must be boolean")
         if "roles" in value:
             _string_list(value["roles"], "supervisor_worker.roles")
+        if "commands" in value:
+            _command_mapping(value["commands"], "supervisor_worker.commands")
+            if value.get("enabled", False) and "supervisor" not in value["commands"]:
+                raise ValueError("supervisor_worker.commands requires a supervisor command")
+        if "role_costs" in value:
+            _cost_mapping(value["role_costs"], "supervisor_worker.role_costs")
+        if "role_categories" in value:
+            categories = _mapping(
+                value["role_categories"], "supervisor_worker.role_categories"
+            )
+            allowed = {
+                "target_agent",
+                "candidate_generation",
+                "reflection",
+                "judge",
+                "retries",
+                "local_compute",
+            }
+            for role, category in categories.items():
+                if not isinstance(role, str) or category not in allowed:
+                    raise ValueError("supervisor_worker.role_categories is invalid")
 
     planning = config.get("planning")
     if planning is not None:
@@ -94,6 +164,27 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("planning.enabled must be boolean")
         if "replan_on" in value:
             _string_list(value["replan_on"], "planning.replan_on")
+            if any(condition not in {"failed", "always"} for condition in value["replan_on"]):
+                raise ValueError("planning.replan_on only supports failed or always")
+        if "commands" in value:
+            _command_mapping(value["commands"], "planning.commands")
+            if value.get("enabled", False) and "planner" not in value["commands"]:
+                raise ValueError("planning.commands requires a planner command")
+        if "role_costs" in value:
+            _cost_mapping(value["role_costs"], "planning.role_costs")
+        if "role_categories" in value:
+            categories = _mapping(value["role_categories"], "planning.role_categories")
+            allowed = {
+                "target_agent",
+                "candidate_generation",
+                "reflection",
+                "judge",
+                "retries",
+                "local_compute",
+            }
+            for role, category in categories.items():
+                if not isinstance(role, str) or category not in allowed:
+                    raise ValueError("planning.role_categories is invalid")
 
     for field_name in ("tool_allowlist", "verification_order", "additional_verifiers"):
         if field_name in config:
@@ -159,9 +250,54 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("test split must never enter optimizer memory")
         if value.get("secret_protection", True) is not True:
             raise ValueError("memory secret protection cannot be disabled")
+        if "save" in value:
+            save = _mapping(value["save"], "memory_policy.save")
+            for child in ("key", "value"):
+                if not isinstance(save.get(child), str) or not save[child]:
+                    raise ValueError(f"memory_policy.save.{child} must be a non-empty string")
+            if "split" in save and (
+                not isinstance(save["split"], str) or not save["split"]
+            ):
+                raise ValueError("memory_policy.save.split must be a non-empty string")
+        if "search" in value and not isinstance(value["search"], str):
+            raise ValueError("memory_policy.search must be a string")
+        if "forget" in value:
+            _string_list(value["forget"], "memory_policy.forget")
 
     if "agent_count" in config:
         _positive_int(config["agent_count"], "agent_count")
+    if "agents" in config:
+        agents = config["agents"]
+        if not isinstance(agents, (list, tuple)) or not agents:
+            raise ValueError("agents must be a non-empty list")
+        roles: set[str] = set()
+        allowed_categories = {
+            "target_agent",
+            "candidate_generation",
+            "reflection",
+            "judge",
+            "retries",
+            "local_compute",
+        }
+        for index, agent in enumerate(agents):
+            value = _mapping(agent, f"agents[{index}]")
+            role = value.get("role")
+            if not isinstance(role, str) or not role or role in roles:
+                raise ValueError("agents roles must be unique non-empty strings")
+            roles.add(role)
+            _argv(value.get("command"), f"agents[{index}].command")
+            if "cost_micro_usd" in value and (
+                isinstance(value["cost_micro_usd"], bool)
+                or not isinstance(value["cost_micro_usd"], int)
+                or value["cost_micro_usd"] < 0
+            ):
+                raise ValueError("agents cost_micro_usd must be a non-negative integer")
+            if value.get("cost_category", "target_agent") not in allowed_categories:
+                raise ValueError("agents cost_category is invalid")
+            if "input" in value and not isinstance(value["input"], str):
+                raise ValueError("agents input must be a string")
+        if config.get("agent_count", 1) != len(agents):
+            raise ValueError("agent_count must equal the number of agents")
     if config.get("execution_mode", "sequential") not in {
         "sequential",
         "parallel",
@@ -193,8 +329,29 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("skill_policy.enabled must be boolean")
         if "skills" in value:
             _string_list(value["skills"], "skill_policy.skills")
+            for reference in value["skills"]:
+                validate_skill_reference(reference)
         if "trigger_conditions" in value:
             _mapping(value["trigger_conditions"], "skill_policy.trigger_conditions")
+        if "commands" in value:
+            _command_mapping(value["commands"], "skill_policy.commands")
+        if "role_costs" in value:
+            _cost_mapping(value["role_costs"], "skill_policy.role_costs")
+        if "role_categories" in value:
+            categories = _mapping(
+                value["role_categories"], "skill_policy.role_categories"
+            )
+            allowed = {
+                "target_agent",
+                "candidate_generation",
+                "reflection",
+                "judge",
+                "retries",
+                "local_compute",
+            }
+            for skill, category in categories.items():
+                if not isinstance(skill, str) or category not in allowed:
+                    raise ValueError("skill_policy.role_categories is invalid")
 
     audit = config.get("audit_policy")
     if audit is not None:

@@ -9,6 +9,7 @@ from optimizer_platform.bootstrap.runtime import RuntimeConfigError, build_execu
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
+from optimizer_platform.integrations.sandboxes.local_harness import LocalHarnessExecutor
 
 
 def _config(tmp_path) -> dict:
@@ -98,4 +99,69 @@ def test_runtime_config_builds_application_and_persists_execution_spec(tmp_path)
     assert spec["execution_mode"] == "executable"
     assert spec["tasks"][0]["task_id"] == "t1"
     assert spec["verifier_revision"] == "verifier-1"
+    store.close()
+
+
+def test_runtime_builds_extended_local_executor(tmp_path) -> None:
+    config = _config(tmp_path)
+    config["execution_mode"] = "parallel"
+    store = SqliteStore(tmp_path / "extended-runtime.sqlite")
+    store.create_experiment(
+        experiment_id="e",
+        baseline={"model_ref": "base"},
+        candidate={"model_ref": "candidate", "execution_mode": "parallel"},
+        budget_limit=10_000_000,
+        quality_floor=0.5,
+        tolerance=0.0,
+        min_samples=2,
+        baseline_quality=1.0,
+        candidate_quality=1.0,
+    )
+
+    application = build_executable_application(
+        store, "e", load_runtime_config(_write(tmp_path, config))
+    )
+
+    assert isinstance(application.runner, LocalHarnessExecutor)
+    assert isinstance(application.runner, LocalSandboxRunner)
+    store.close()
+
+
+def test_runtime_rejects_unapproved_nested_step_command(tmp_path) -> None:
+    config = _config(tmp_path)
+    main_command = config["tasks"][0]["command"]
+    rejected = [sys.executable, "-c", "pass"]
+    config["execution_mode"] = "dag"
+    config["tasks"][0]["steps"] = [
+        {"id": "a", "command": main_command},
+        {"id": "b", "command": rejected, "depends_on": ["a"]},
+    ]
+    path = _write(tmp_path, config)
+
+    with pytest.raises(RuntimeConfigError, match="allowlist|allowed"):
+        load_runtime_config(path)
+
+
+def test_runtime_accepts_steps_without_a_top_level_command(tmp_path) -> None:
+    config = _config(tmp_path)
+    main_command = config["tasks"][0].pop("command")
+    config["execution_mode"] = "dag"
+    config["tasks"][0]["steps"] = [{"id": "a", "command": main_command}]
+    path = _write(tmp_path, config)
+
+    loaded = load_runtime_config(path)
+    store = SqliteStore(tmp_path / "steps-runtime.sqlite")
+    store.create_experiment(
+        experiment_id="e",
+        baseline={"model_ref": "base"},
+        candidate={"model_ref": "candidate", "execution_mode": "dag"},
+        budget_limit=10_000_000,
+        quality_floor=0.5,
+        tolerance=0.0,
+        min_samples=2,
+        baseline_quality=1.0,
+        candidate_quality=1.0,
+    )
+    application = build_executable_application(store, "e", loaded)
+    assert isinstance(application.runner, LocalHarnessExecutor)
     store.close()
