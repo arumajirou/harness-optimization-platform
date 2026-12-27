@@ -135,18 +135,7 @@ class LocalSandboxRunner:
         profile = config.get("workspace_profile", "local")
         if profile not in self._profiles:
             raise UnsupportedCapability(f"workspace profile is not verified: {profile}")
-        if config.get("execution_mode", "sequential") != "sequential":
-            raise UnsupportedCapability("only sequential execution is verified")
-        if config.get("agent_count", 1) != 1:
-            raise UnsupportedCapability(
-                "multiple agents require a verified multi-agent executor"
-            )
-        for surface in ("supervisor_worker", "planning", "memory_policy", "skill_policy"):
-            value = config.get(surface)
-            if isinstance(value, Mapping) and value.get("enabled", False):
-                raise UnsupportedCapability(
-                    f"{surface} requires an unsupported executor capability"
-                )
+        self._validate_surfaces(config)
         controls = config.get("security_controls", [])
         if not isinstance(controls, (list, tuple)):
             raise UnsupportedCapability("security_controls must be a list")
@@ -162,6 +151,24 @@ class LocalSandboxRunner:
         diff = config.get("diff_policy")
         if isinstance(diff, Mapping) and diff.get("auto_fix", False):
             raise UnsupportedCapability("automatic diff correction is not verified")
+
+    def _validate_surfaces(self, config: Mapping[str, Any]) -> None:
+        """Reject orchestration surfaces in the low-level sequential runner."""
+
+        if "agents" in config:
+            raise UnsupportedCapability("agents require a verified multi-agent executor")
+        if config.get("execution_mode", "sequential") != "sequential":
+            raise UnsupportedCapability("only sequential execution is verified")
+        if config.get("agent_count", 1) != 1:
+            raise UnsupportedCapability(
+                "multiple agents require a verified multi-agent executor"
+            )
+        for surface in ("supervisor_worker", "planning", "memory_policy", "skill_policy"):
+            value = config.get(surface)
+            if isinstance(value, Mapping) and value.get("enabled", False):
+                raise UnsupportedCapability(
+                    f"{surface} requires an unsupported executor capability"
+                )
 
     def _cost(self, elapsed: float, retry_elapsed: float, attempts: int) -> CostBreakdown:
         if self._rate is None:

@@ -37,7 +37,7 @@ def _request(command: tuple[str, ...], config: dict) -> ExecutionRequest:
         {"agent_count": 2},
         {"execution_mode": "parallel"},
         {"workspace_profile": "docker"},
-        {"skill_policy": {"enabled": True, "skills": ["skill-1"]}},
+        {"skill_policy": {"enabled": True, "skills": ["skill-1@1.0.0"]}},
     ],
 )
 def test_unsupported_executor_surface_is_rejected_before_execution(tmp_path, config) -> None:

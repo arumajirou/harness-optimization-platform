@@ -15,6 +15,7 @@ from optimizer_platform.integrations.models.model_runner import ModelBackendRunn
 from optimizer_platform.integrations.models.openai_compatible import OpenAICompatibleModelBackend
 from optimizer_platform.integrations.optimizers.optuna_adapter import OptunaOptimizer
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
+from optimizer_platform.integrations.sandboxes.local_harness import LocalHarnessExecutor
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _SECRET_KEYS = {
@@ -39,6 +40,25 @@ def _argv(value: Any, label: str) -> tuple[str, ...]:
     ):
         raise RuntimeConfigError(f"{label} must be a non-empty argv array")
     return tuple(value)
+
+
+def _local_task_commands(task: Mapping[str, Any], label: str) -> list[tuple[str, ...]]:
+    commands: list[tuple[str, ...]] = []
+    if task.get("command") is not None:
+        commands.append(_argv(task["command"], f"{label} command"))
+    steps = task.get("steps")
+    if steps is not None:
+        if not isinstance(steps, (list, tuple)) or not steps:
+            raise RuntimeConfigError(f"{label} steps must be a non-empty list")
+        for index, step in enumerate(steps):
+            if not isinstance(step, Mapping):
+                raise RuntimeConfigError(f"{label} step {index} must be a mapping")
+            commands.append(
+                _argv(step.get("command"), f"{label} step {index} command")
+            )
+    elif task.get("command") is None:
+        raise RuntimeConfigError(f"{label} command is required")
+    return commands
 
 
 def _reject_secrets(value: Any, key: str = "") -> None:
@@ -94,7 +114,7 @@ def _validate_config(config: Mapping[str, Any]) -> None:
         if task["verifier_ref"] not in verifiers:
             raise RuntimeConfigError(f"unknown verifier {task['verifier_ref']}")
         if executor == "local":
-            _argv(task.get("command"), f"task {task['task_id']} command")
+            _local_task_commands(task, f"task {task['task_id']}")
         elif not isinstance(task.get("input", task.get("prompt", "")), str):
             raise RuntimeConfigError("model task input/prompt must be a string")
     if executor == "local":
@@ -103,8 +123,11 @@ def _validate_config(config: Mapping[str, Any]) -> None:
             raise RuntimeConfigError("allowed_commands is required for local executor")
         allowed = {_argv(command, "allowed command") for command in commands}
         for task in tasks:
-            if tuple(task["command"]) not in allowed:
-                raise RuntimeConfigError(f"task {task['task_id']} command is not allowed")
+            for command in _local_task_commands(task, f"task {task['task_id']}"):
+                if command not in allowed:
+                    raise RuntimeConfigError(
+                        f"task {task['task_id']} command is not in the operator allowlist"
+                    )
     else:
         model = config.get("model_backend")
         if not isinstance(model, Mapping) or not isinstance(model.get("base_url"), str):
@@ -191,7 +214,7 @@ def build_executable_application(
         for item in config["task_registry"]
     }
     if config["executor"] == "local":
-        runner = LocalSandboxRunner(
+        runner = LocalHarnessExecutor(
             workspace_root,
             allowed_commands={
                 _argv(command, "allowed command")
