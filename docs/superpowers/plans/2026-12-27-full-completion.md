@@ -26,7 +26,7 @@
 ## Review Focus
 
 - 文書修正が未完了項目を完了に見せないこと: ステータス変更は必ず再実行証拠（コマンド＋exit code＋日付）を引用する → Task 2/3 の検証と Task 9 ledger テストで固定。
-- チェッカーが空振りで通らないこと: 意図的に壊したリンクで検出される negative test → Task 1 のテストで固定。
+- チェッカーが空振りで通らないこと: 意図的に壊したリンクで検出される negative test → Task 2 のテストで固定。
 - ledger が証拠なし PASS を表示せず、skip を PASS に数えないこと → Task 9 のテストで固定。
 - 新テストが既存の境界拒否テストを弱めないこと: 各コードタスクで full suite（448+）green を gate とする → Task 6–8, 11 の検証ステップ。
 - soak・runbook 試行が既存 process や実 endpoint に触れないこと: loopback と所有プロセスのみ → Task 11/12 の制約と A14 テスト green で固定。
@@ -150,7 +150,7 @@ git commit -m "feat: add reproducible docs link/yaml checks"
 
 - [ ] **Step 2: H02/H03/H09/H10/H11/H14 のステータスを更新（不一致3）**
 
-「blocked / deferred」→「complete（local scope）」＋証拠: `local_harness.py:37` の `LocalHarnessExecutor`、肯定テスト（`test_local_extended_harness.py:73,112,164,242,286,320,387` ほか計24件、review 13件を含む）。base runner の拒否境界（`test_harness_capability_boundaries.py` 8件 green）は「LocalSandboxRunner 単体では引き続き拒否」として注記を残す。Docker/GPU 等の live 项目は NOT_RUN のまま。
+「blocked / deferred」→「complete（local scope）」＋証拠: `local_harness.py:37` の `LocalHarnessExecutor`、肯定テスト（`test_local_extended_harness.py:73,112,164,242,286,320,387` ほか計24件、review 13件を含む）。base runner の拒否境界（`test_harness_capability_boundaries.py` 8件 green）は「LocalSandboxRunner 単体では引き続き拒否」として注記を残す。Docker/GPU 等の live 項目は NOT_RUN のまま。
 
 - [ ] **Step 3: A04/A05 の引用パスを修正（不一致4）**
 
@@ -263,7 +263,7 @@ Expected: FAIL（インポートエラーまたはアサート失敗）
 
 - [ ] **Step 3: 実装が必要なら最小修正**
 
-Policy/fake に I/O が混入していなければテストのみで green になる。混入 발견時は I/O を呼ばない側へ最小修正（evaluator には触れない）。
+Policy/fake に I/O が混入していなければテストのみで green になる。混入が発見された場合は I/O を呼ばない側へ最小修正（evaluator には触れない）。
 
 - [ ] **Step 4: 成功と full suite を確認**
 
@@ -476,7 +476,7 @@ git commit -m "test: db backup/restore recovery; ledger P08"
 
 - [ ] **Step 2: `scripts/soak_fake.py` を実装**
 
-一時 DB に対し基準を満たすExperiment を作成・実行・照合し、JSON summary（task 数、terminal 数、budget 使用、違反列表）を出力。基準未達は exit 1。既存 CLI/Store API を使用（新規 store 機能は追加しない）。
+一時 DB に対し基準を満たすExperiment を作成・実行・照合し、JSON summary（task 数、terminal 数、budget 使用、違反一覧）を出力。基準未達は exit 1。既存 CLI/Store API を使用（新規 store 機能は追加しない）。
 
 - [ ] **Step 3: 実行（バックグラウンド＋ログ）**
 
@@ -591,11 +591,11 @@ git commit -m "docs(ledger): fill P15 and remaining conditions with honest statu
 
 **Interfaces:**
 - Consumes: ROADMAP §7 のゲート表、FINAL_ACCEPTANCE.md:78
-- Produces: ゲートごとの承認申請テンプレート（予算・データ境界・credential 参照名・資源上限・承認者・失効日）と「承認後の次計画」基准
+- Produces: ゲートごとの承認申請テンプレート（予算・データ境界・credential 参照名・資源上限・承認者・失効日）と「承認後の次計画」基準
 
 - [ ] **Step 1: `APPROVAL_GATES.md` を作成**
 
-ゲート: real API 呼出し（A15/I3/P03）、credential 使用、GPU（O06/Agent Lightning）、Docker（P04/H12 container）、モデル download、既存 process 操作、network 依存スキャン（P11）。各ゲートに: 必要条件、記入すべき境界項目、当前状態 NOT_RUN、承認後に書く別計画の trigger 基準（例: 「Optuna I3 smoke 計画: 承認＋固定版＋budget 確定時点」）。
+ゲート: real API 呼出し（A15/I3/P03）、credential 使用、GPU（O06/Agent Lightning）、Docker（P04/H12 container）、モデル download、既存 process 操作、network 依存スキャン（P11）。各ゲートに: 必要条件、記入すべき境界項目、現在状態 NOT_RUN、承認後に書く別計画の trigger 基準（例: 「Optuna I3 smoke 計画: 承認＋固定版＋budget 確定時点」）。
 
 - [ ] **Step 2: 検証とコミット**
 

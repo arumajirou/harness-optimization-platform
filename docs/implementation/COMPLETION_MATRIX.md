@@ -1,6 +1,10 @@
 # Requirement-to-evidence matrix
 
-Verified through 2026-12-27. `implemented` means code exists; `verified` means the cited test or execution passed. `blocked` and `deferred` items are not completed. Fake/mock evidence is distinguished from live upstream validation.
+Verified through 2026-12-27. `implemented` means code exists; `verified` means the cited test or execution passed; `complete (local scope)` means verified within the approved local acceptance scope only. `blocked` and `deferred` items are not completed. Fake/mock evidence is distinguished from live upstream validation.
+
+読み方: 本 matrix は 2026-12-27 再検証で更新。41項目（R/H/A）の現行詳細は `docs/integrations/REMAINING_STATUS.md`、OSS アダプター状況は `catalog/oss_adapters.yaml` と `docs/integrations/OSS_ADAPTER_STATUS.md`、機械可読集計は acceptance ledger（`docs/superpowers/plans/2026-12-27-full-completion.md` の Task 9 で新設**予定**）を正とする。
+
+基準差異の注記: 本 matrix の H01/H04/H08/H12/H13/H15/H16・R02/R10・A07/A14 の "partial" は **full scope 基準**、`docs/integrations/REMAINING_STATUS.md` の "complete" は **承認済み local 受入基準**（live/container 項目は Not_RUN と明記）による。両基準は併存し、矛盾しない。
 
 ## R requirements
 
@@ -77,7 +81,7 @@ The authoritative machine-readable status is `catalog/oss_adapters.yaml`; operat
 
 ## Final verification (2026-12-27)
 
-- System Python full suite: `445 passed + 3 skipped` (448 collected), exit 0 — re-run 2026-12-27 at fact-check HEAD `6a75561`: `PYTHONPATH=src python3 -m pytest tests -q` (log: `/mnt/e/huggingface/tmp/opencode/fc-pytest-system.log`). Optional Optuna/Opik environment full suite: `448 passed`, exit 0 — same re-run: `PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest tests -o addopts='' -q` (log: `/mnt/e/huggingface/tmp/opencode/fc-pytest-venv.log`). Historical (at `7c16a99`): `270 passed, 3 skipped` (system) and `273 passed` (venv).
+- System Python full suite: `445 passed + 3 skipped` (448 collected), exit 0 — re-run 2026-12-27 at fact-check HEAD `6a75561`: `PYTHONPATH=src python3 -m pytest tests -q` (log: `/mnt/e/huggingface/tmp/opencode/fc-pytest-system.log`; summary: `docs/integrations/REMAINING_STATUS.md` 「検証結果」節). Optional Optuna/Opik environment full suite: `448 passed`, exit 0 — same re-run: `PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest tests -o addopts='' -q` (log: `/mnt/e/huggingface/tmp/opencode/fc-pytest-venv.log`). Historical (at `7c16a99`): `270 passed, 3 skipped` (system) and `273 passed` (venv).
 - `compileall`, fake-demo, executable Optuna/loopback example, and Git diff checks passed (exit 0; same 2026-12-27 fact-check re-run).
 - Documentation checks: `python3 scripts/check_docs.py` (procedure: `docs/implementation/VALIDATION.md` 「文書検査」 section) — re-run 2026-12-27, exit 0: `links: 39 checked / 0 missing` (all tracked `.md` files; links inside code spans/fences are excluded), `yaml: 5/5 parsed`. Historical (procedure undocumented at the time): `35 checked / 0 missing`, YAML parsing `4 files`.
 - Targeted re-run 2026-12-27 for the H02/H03/H09/H10/H11/H14 and A04/A05 evidence above (exit 0): `tests/unit/integrations/test_local_extended_harness.py` 11 passed, `test_local_extended_harness_review.py` 24 passed, `test_harness_capability_boundaries.py` 8 passed, `test_cli_optimizer_adapter.py` 6 passed — 49 passed total.
