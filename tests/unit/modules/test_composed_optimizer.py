@@ -1,3 +1,5 @@
+import pytest
+
 from optimizer_platform.contracts.candidate import CandidateVersion
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import CostBreakdown, NOT_APPLICABLE
@@ -72,3 +74,24 @@ def test_composed_optimizer_merges_cost_categories_without_hiding_unknown():
     held = ComposedOptimizer([unknown]).ask(parent, {})
     assert held.cost_breakdown.has_unknown()
     assert held.cost_breakdown.total() is None
+
+
+def test_composed_optimizer_validates_budget_allocation_and_field_ownership() -> None:
+    first = FakeOptimizerA(options=[{"prompt_ref": "p2"}], feedback=[1])
+    second = FakeOptimizerB(options=[{"reasoning_policy": {"budget": 3}}], feedback=[1])
+    composed = ComposedOptimizer(
+        [first, second],
+        budget_allocations={"fake_optimizer_a": 100, "fake_optimizer_b": 200},
+        require_disjoint_fields=True,
+    )
+    assert composed.budget_allocations == {"fake_optimizer_a": 100, "fake_optimizer_b": 200}
+    assert composed.editable_fields == ("prompt_ref", "reasoning_policy")
+
+    with pytest.raises(ValueError, match="allocation"):
+        ComposedOptimizer([first], budget_allocations={"fake_optimizer_a": 0})
+    with pytest.raises(ValueError, match="overlap"):
+        ComposedOptimizer(
+            [first, FakeOptimizerB(options=[{"prompt_ref": "p3"}], feedback=[1])],
+            budget_allocations={"fake_optimizer_a": 100, "fake_optimizer_b": 100},
+            require_disjoint_fields=True,
+        )

@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Mapping
 
 from optimizer_platform.contracts.candidate import CandidateVersion
 from optimizer_platform.contracts.evaluation import EvaluationEvidence, EvaluationReport, PairedTaskOutcome
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.execution import (
+    COST_CATEGORIES,
     NOT_APPLICABLE,
     CostBreakdown,
     ExecutionNotStarted,
+    ExecutionReconciliationRequired,
     ExecutionRequest,
     ExecutionResult,
 )
@@ -115,6 +117,7 @@ class ExperimentRunner:
         environment_revision: str,
         idempotency_key: str,
         reservation_id: str | None = None,
+        verifier_revision: str | None = None,
     ) -> ExecutionResult:
         """Bind an adapter result to the durable request identity.
 
@@ -135,6 +138,13 @@ class ExperimentRunner:
                 raise ValueError(f"execution {field} mismatch")
         if reservation_id is not None and result.reservation_id and result.reservation_id != reservation_id:
             raise ValueError("execution reservation mismatch")
+        expected_verifier_revision = verifier_revision or result.verifier_revision
+        if (
+            expected_verifier_revision
+            and result.verifier_revision
+            and result.verifier_revision != expected_verifier_revision
+        ):
+            raise ValueError("execution verifier_revision mismatch")
 
         key = idempotency_key
         output = result.output
@@ -171,6 +181,8 @@ class ExperimentRunner:
             reservation_id=reservation_id or result.reservation_id,
             output=output,
             evidence_refs=evidence_refs,
+            config=candidate.to_payload(),
+            verifier_revision=expected_verifier_revision,
         )
 
     def _baseline_result(self, spec: dict[str, Any], baseline: CandidateVersion) -> ExecutionResult:
@@ -395,6 +407,466 @@ class ExperimentRunner:
                     raise
                 start_attempt += 1
                 self._prepare()
+
+    @staticmethod
+    def _merge_execution_costs(results: list[ExecutionResult]) -> CostBreakdown:
+        merged: dict[str, int | None | str] = {}
+        for category in COST_CATEGORIES:
+            values = [getattr(result.cost_breakdown, category) for result in results]
+            if any(value is None for value in values):
+                merged[category] = None
+            elif all(value == NOT_APPLICABLE for value in values):
+                merged[category] = NOT_APPLICABLE
+            else:
+                merged[category] = sum(0 if value == NOT_APPLICABLE else value for value in values)
+        return CostBreakdown(**merged)
+
+    def _combine_task_results(
+        self,
+        results: list[ExecutionResult],
+        request: ExecutionRequest,
+    ) -> ExecutionResult:
+        if not results:
+            raise ValueError("at least one task result is required")
+        if all(result.terminal_status == "SUCCEEDED" for result in results):
+            status = "SUCCEEDED"
+        elif any(result.terminal_status == "TIMED_OUT" for result in results):
+            status = "TIMED_OUT"
+        else:
+            status = "FAILED"
+        execution_state = (
+            "COMPLETED"
+            if all(result.execution_state == "COMPLETED" for result in results)
+            else "UNCERTAIN"
+        )
+        billing_state = (
+            "REPORTED"
+            if all(
+                result.billing_state == "REPORTED" and not result.cost_breakdown.has_unknown()
+                for result in results
+            )
+            else "UNKNOWN"
+        )
+        return ExecutionResult(
+            config_hash=request.config_hash,
+            task_revision=request.task_revision,
+            environment_revision=request.environment_revision,
+            terminal_status=status,
+            evidence_refs=tuple(
+                ref for result in results for ref in result.evidence_refs
+            ) or (request.idempotency_key,),
+            cost_breakdown=self._merge_execution_costs(results),
+            output=[result.output for result in results],
+            idempotency_key=request.idempotency_key,
+            reservation_id=request.reservation_id,
+            execution_state=execution_state,
+            billing_state=billing_state,
+            verifier_revision=request.verifier_revision,
+            config=dict(request.config) if request.config is not None else None,
+        )
+
+    @staticmethod
+    def _tasks_for_config(
+        config: Mapping[str, Any] | None,
+        tasks: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        decomposition = (config or {}).get("task_decomposition")
+        if decomposition is None:
+            return tasks
+        if not isinstance(decomposition, Mapping):
+            raise ValueError("task_decomposition must be a mapping")
+        maximum = decomposition.get("max_subtasks", len(tasks))
+        if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1:
+            raise ValueError("task_decomposition.max_subtasks must be positive")
+        selected = tasks[:maximum]
+        order = decomposition.get("order")
+        if order is not None:
+            if not isinstance(order, (list, tuple)) or sorted(order) != list(range(len(selected))):
+                raise ValueError("task_decomposition.order must be a permutation of selected tasks")
+            selected = [selected[index] for index in order]
+        return selected
+
+    def _mark_intent(self, idempotency_key: str, state: str) -> None:
+        method = getattr(self.store, "mark_execution_intent", None)
+        if callable(method):
+            try:
+                method(idempotency_key, state)
+            except Exception:
+                # Preserve the original execution/recovery error.
+                return
+
+    def _execute_tasks(
+        self,
+        experiment_id: str,
+        request: ExecutionRequest,
+        tasks: list[dict[str, Any]],
+        baseline: CandidateVersion,
+        candidate: CandidateVersion,
+    ) -> ExecutionResult:
+        tasks = self._tasks_for_config(request.config, tasks)
+        results: list[ExecutionResult] = []
+        for task in tasks:
+            task_id = task.get("task_id")
+            if not task_id:
+                raise ValueError("every executable task requires task_id")
+            subtask_request = replace(
+                request,
+                task=task,
+                idempotency_key=f"{request.idempotency_key}:{task_id}",
+            )
+            result = self._get_execution(experiment_id, subtask_request.idempotency_key)
+            get_intent = getattr(self.store, "get_execution_intent", None)
+            intent = get_intent(subtask_request.idempotency_key) if callable(get_intent) else None
+            if (
+                result is None
+                and intent is not None
+                and intent.dispatch_state != "START_FAILED"
+            ):
+                raise ExecutionReconciliationRequired(subtask_request.idempotency_key)
+            try:
+                if result is None:
+                    result = self._dispatch(experiment_id, subtask_request)
+                result = self._authoritative_result(
+                    result,
+                    baseline,
+                    candidate,
+                    task_revision=request.task_revision,
+                    environment_revision=request.environment_revision,
+                    idempotency_key=subtask_request.idempotency_key,
+                    reservation_id=request.reservation_id,
+                    verifier_revision=request.verifier_revision,
+                )
+                self._save_execution(experiment_id, result)
+            except ExecutionNotStarted:
+                self._mark_intent(subtask_request.idempotency_key, "START_FAILED")
+                raise
+            except Exception:
+                self._mark_intent(subtask_request.idempotency_key, "UNCERTAIN")
+                raise
+            results.append(result)
+        return self._combine_task_results(results, request)
+
+    def _executable_baseline(
+        self,
+        spec: dict[str, Any],
+        baseline: CandidateVersion,
+        tasks: list[dict[str, Any]],
+        task_revision: str,
+        environment_revision: str,
+        verifier_revision: str,
+    ) -> ExecutionResult:
+        experiment_id = spec["experiment_id"]
+        key = f"baseline:{baseline.hash}:{task_revision}:{environment_revision}"
+        persisted = self._get_execution(experiment_id, key)
+        if persisted is not None:
+            return self._authoritative_result(
+                persisted,
+                baseline,
+                baseline,
+                task_revision=task_revision,
+                environment_revision=environment_revision,
+                idempotency_key=key,
+                reservation_id=persisted.reservation_id,
+                verifier_revision=verifier_revision,
+            )
+        get_intent = getattr(self.store, "get_execution_intent", None)
+        intent = get_intent(key) if callable(get_intent) else None
+        if intent is not None and intent.dispatch_state != "START_FAILED":
+            raise ExecutionReconciliationRequired(key)
+        amount = spec.get("baseline_reservation_micro_usd", spec.get("reservation_micro_usd", 1_000_000))
+        reservation_id = self.store.reserve(experiment_id, amount)  # type: ignore[attr-defined]
+        request = ExecutionRequest(
+            config_hash=baseline.hash,
+            task_revision=task_revision,
+            environment_revision=environment_revision,
+            idempotency_key=key,
+            reservation_id=reservation_id,
+            config=baseline.to_payload(),
+            task=tasks[0],
+            verifier_revision=verifier_revision,
+        )
+        self.store.save_execution_intent(  # type: ignore[attr-defined]
+            experiment_id=experiment_id,
+            trial_id=f"baseline-{baseline.hash[:12]}",
+            reservation_id=reservation_id,
+            request=request,
+        )
+        try:
+            result = self._execute_tasks(experiment_id, request, tasks, baseline, baseline)
+            result = self._authoritative_result(
+                result,
+                baseline,
+                baseline,
+                task_revision=task_revision,
+                environment_revision=environment_revision,
+                idempotency_key=key,
+                reservation_id=reservation_id,
+                verifier_revision=verifier_revision,
+            )
+            self._save_execution(experiment_id, result)
+            if result.cost_micro_usd is not None and not result.requires_reconciliation:
+                self.budget.settle(reservation_id, result.cost_micro_usd)
+            else:
+                self.budget.hold_unknown(reservation_id)
+            return result
+        except ExecutionNotStarted:
+            self.store.release_reservation(reservation_id)  # type: ignore[attr-defined]
+            self.store.mark_execution_intent(key, "START_FAILED")  # type: ignore[attr-defined]
+            raise
+        except Exception:
+            self.store.mark_execution_intent(key, "UNCERTAIN")  # type: ignore[attr-defined]
+            raise
+
+    def _executable_tasks(self, spec: dict[str, Any]) -> list[dict[str, Any]]:
+        raw_tasks = spec.get("tasks")
+        if raw_tasks is None and isinstance(spec.get("task"), Mapping):
+            raw_tasks = [spec["task"]]
+        if not isinstance(raw_tasks, list) or not raw_tasks:
+            raise ValueError("executable experiment requires a non-empty tasks list")
+        tasks = [dict(task) for task in raw_tasks if isinstance(task, Mapping)]
+        if len(tasks) != len(raw_tasks):
+            raise ValueError("every task must be a mapping")
+        return tasks
+
+    def run_executable(self, experiment_id: str) -> RunResult:
+        """Run the real task -> verify -> evaluate -> promote application path."""
+
+        spec = self.store.get_experiment(experiment_id)
+        if spec is None:
+            raise KeyError(f"unknown experiment {experiment_id}")
+        spec = dict(spec, experiment_id=experiment_id)
+        baseline = self._candidate(spec, "baseline")
+        candidate = self._candidate(spec, "candidate")
+        tasks = self._executable_tasks(spec)
+        task_revision = spec.get("task_revision", tasks[0].get("revision", "r1"))
+        environment_revision = spec.get(
+            "environment_revision", tasks[0].get("environment_digest", "unknown-environment")
+        )
+        verifier_revision = spec.get("verifier_revision", spec.get("verifier_ref", "unknown-verifier"))
+        attempt = spec.get("attempt", 1)
+        key = f"{experiment_id}:{candidate.hash}:{task_revision}:{attempt}"
+        existing_trials = [
+            trial
+            for trial in self.store.list_trials(experiment_id)
+            if trial["attempt"] == attempt and trial["task_revision"] == task_revision
+        ]
+        proposal = None
+        restarting = False
+        if spec.get("optimizer_enabled", False):
+            if existing_trials:
+                candidate = self.registry.get(existing_trials[-1]["candidate_hash"])  # type: ignore[attr-defined]
+                if candidate is None:
+                    raise ValueError("missing persisted executable candidate")
+            else:
+                if self.optimizer is None:
+                    raise ValueError("optimizer_enabled requires an Optimizer port")
+                proposal = self.optimizer.ask(baseline, spec.get("optimizer_context", {}))
+                proposal.require_capabilities(self.runner.capabilities())
+                candidate = compose_candidate(baseline, proposal)
+                self.registry.register(candidate)  # type: ignore[attr-defined]
+                key = f"{experiment_id}:{candidate.hash}:{task_revision}:{attempt}"
+        try:
+            baseline_result = self._executable_baseline(
+                spec,
+                baseline,
+                tasks,
+                task_revision,
+                environment_revision,
+                verifier_revision,
+            )
+        except ExecutionNotStarted:
+            return RunResult("INCONCLUSIVE", ("execution_not_started",), False, candidate.hash)
+        except Exception:
+            return RunResult(
+                "INCONCLUSIVE",
+                ("baseline_execution_uncertain", "unknown_cost"),
+                False,
+                candidate.hash,
+            )
+        if (
+            not baseline_result.is_terminal()
+            or baseline_result.terminal_status != "SUCCEEDED"
+            or baseline_result.requires_reconciliation
+        ):
+            reason = (
+                "baseline_execution_not_successful"
+                if baseline_result.is_terminal()
+                else "baseline_reconciliation_required"
+            )
+            return RunResult("INCONCLUSIVE", (reason,), False, candidate.hash)
+
+        existing = self._trial_for_key(experiment_id, key)
+        if existing is None and existing_trials:
+            existing = existing_trials[-1]
+        if existing is not None and existing["status"] == "START_FAILED":
+            restarting = True
+        if existing is not None and not restarting:
+            if existing["status"] in {"SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED"}:
+                persisted = self._get_execution(experiment_id, key)
+                if persisted is None:
+                    return RunResult("INCONCLUSIVE", ("execution_evidence_missing",), True, candidate.hash)
+                try:
+                    persisted = self._authoritative_result(
+                        persisted,
+                        baseline,
+                        candidate,
+                        task_revision=task_revision,
+                        environment_revision=environment_revision,
+                        idempotency_key=key,
+                        reservation_id=existing.get("reservation_id") or persisted.reservation_id,
+                        verifier_revision=verifier_revision,
+                    )
+                except ValueError:
+                    return RunResult("INCONCLUSIVE", ("execution_identity_mismatch",), True, candidate.hash)
+                report = self._get_evaluation(experiment_id, candidate.hash)
+                if report is None:
+                    report = self.evaluator.evaluate(baseline_result, persisted, self._policy(spec))
+                    self._save_evaluation(experiment_id, candidate.hash, report)
+                promoted = False
+                if report.gate_status == "PASS" and self._promotion_needs_recovery(candidate):
+                    promoted = self._promote_if_pass(experiment_id, candidate, report)
+                return self._result_from_report(report, True, candidate, promoted=promoted)
+            if existing["status"] in {"RUNNING", "RESERVED", "EXECUTION_UNCERTAIN", "BILLING_UNCERTAIN"}:
+                persisted = self._get_execution(experiment_id, key)
+                if persisted is not None and persisted.is_terminal() and not persisted.requires_reconciliation:
+                    try:
+                        reservation_reference = self._reservation_reference(existing, persisted)
+                        snapshot = self.budget.snapshot(experiment_id)
+                        if reservation_reference in snapshot.get("open_reservations", ()):
+                            self.budget.settle(reservation_reference, persisted.cost_micro_usd)
+                        self.store.finalize_trial(  # type: ignore[attr-defined]
+                            existing["trial_id"], persisted.terminal_status, persisted.cost_micro_usd
+                        )
+                    except Exception:
+                        return RunResult("INCONCLUSIVE", ("budget_reconciliation_required",), True, candidate.hash)
+                    return self.run_executable(experiment_id)
+                return RunResult("INCONCLUSIVE", ("execution_reconciliation_required",), True, candidate.hash)
+
+        if existing is not None and restarting:
+            trial_id = existing["trial_id"]
+            reservation_id = self.store.restart_trial(  # type: ignore[attr-defined]
+                trial_id, spec.get("reservation_micro_usd", 1_000_000)
+            )
+        else:
+            trial_id = f"{experiment_id}-{candidate.hash[:12]}-t{attempt}"
+            reservation_id = None
+        request = ExecutionRequest(
+            config_hash=candidate.hash,
+            task_revision=task_revision,
+            environment_revision=environment_revision,
+            idempotency_key=key,
+            reservation_id=reservation_id,
+            attempt=attempt,
+            config=candidate.to_payload(),
+            task=tasks[0],
+            verifier_revision=verifier_revision,
+        )
+        if not restarting:
+            reserve_trial = getattr(self.store, "reserve_trial", None)
+            if not callable(reserve_trial):
+                raise ValueError("executable experiments require atomic SQLite reservations")
+            reservation_id = reserve_trial(
+                experiment_id=experiment_id,
+                amount_micro_usd=spec.get("reservation_micro_usd", 1_000_000),
+                trial_id=trial_id,
+                candidate_hash=candidate.hash,
+                task_revision=task_revision,
+                environment_revision=environment_revision,
+                attempt=attempt,
+                idempotency_key=key,
+                status="RUNNING",
+                request=request,
+            )
+            request = replace(request, reservation_id=reservation_id)
+        if proposal is not None and (
+            proposal.cost_breakdown is None or proposal.cost_breakdown.has_unknown()
+        ):
+            return self._uncertain(
+                spec,
+                candidate.hash,
+                trial_id,
+                reservation_id,
+                None,
+                "BILLING_UNCERTAIN",
+                ("unknown_cost",),
+            )
+        try:
+            result = self._execute_tasks(experiment_id, request, tasks, baseline, candidate)
+            result = self._authoritative_result(
+                result,
+                baseline,
+                candidate,
+                task_revision=task_revision,
+                environment_revision=environment_revision,
+                idempotency_key=key,
+                reservation_id=reservation_id,
+                verifier_revision=verifier_revision,
+            )
+            self._save_execution(experiment_id, result)
+        except ExecutionNotStarted:
+            self.store.record_start_failure(trial_id)  # type: ignore[attr-defined]
+            return RunResult("INCONCLUSIVE", ("execution_not_started",), restarting, candidate.hash)
+        except ValueError as exc:
+            reason = "verifier_revision_mismatch" if "verifier_revision" in str(exc) else "execution_identity_mismatch"
+            return self._uncertain(
+                spec,
+                candidate.hash,
+                trial_id,
+                reservation_id,
+                None,
+                "EXECUTION_UNCERTAIN",
+                (reason, "unknown_cost"),
+            )
+        except Exception:
+            return self._uncertain(
+                spec,
+                candidate.hash,
+                trial_id,
+                reservation_id,
+                None,
+                "EXECUTION_UNCERTAIN",
+                ("execution_uncertain", "unknown_cost"),
+            )
+        if not result.is_terminal() or result.requires_reconciliation:
+            return self._uncertain(
+                spec,
+                candidate.hash,
+                trial_id,
+                reservation_id,
+                result,
+                "EXECUTION_UNCERTAIN",
+                ("execution_uncertain", "unknown_cost"),
+            )
+        try:
+            self.budget.settle(reservation_id, result.cost_micro_usd)
+        except Exception:
+            return self._uncertain(
+                spec,
+                candidate.hash,
+                trial_id,
+                reservation_id,
+                result,
+                "BILLING_UNCERTAIN",
+                ("budget_settlement_failed", "unknown_cost"),
+            )
+        self.store.finalize_trial(trial_id, result.terminal_status, result.cost_micro_usd)  # type: ignore[attr-defined]
+        report = self.evaluator.evaluate(baseline_result, result, self._policy(spec))
+        self._save_evaluation(experiment_id, candidate.hash, report)
+        self._event(experiment_id, "trial_finished", {"trial_id": trial_id, "gate": report.gate_status})
+        if proposal is not None and self.optimizer is not None:
+            try:
+                self.optimizer.tell(proposal, report)
+            except Exception:
+                self._event(experiment_id, "optimizer_feedback_failed", {"proposal": proposal.optimizer_source})
+        promoted = self._promote_if_pass(experiment_id, candidate, report)
+        return RunResult(
+            report.gate_status,
+            report.reasons,
+            restarting,
+            candidate.hash,
+            promoted=promoted,
+            report=report,
+        )
 
     def run(self, experiment_id: str) -> RunResult:
         spec = self.store.get_experiment(experiment_id)

@@ -1,6 +1,6 @@
 # fake MVP の検証と再現手順
 
-この段階は、外部 API・モデル download・GPU・OSS adapter を使わない fake backend の検証です。実行結果と終了コードは `var/runs/unified-refactor-20261226/RUN_LOG.md` に記録します。
+この資料は fake backend に加え、allowlisted local execution、独立 verifier、loopback model backend、Optuna/Opikのfixed-version offline adapterの検証手順です。実行結果と終了コードは `var/runs/unified-platform-20261227/RUN_LOG.md` に記録します。R/H/A/OSSの完整な状態は [COMPLETION_MATRIX.md](COMPLETION_MATRIX.md) を参照してください。
 
 ## 全テスト
 
@@ -79,8 +79,27 @@ kill "$(cat "$WORK/server.log.pid")"                            # この例で�
 
 ## 残存制限
 
-- fake adapter だけで、隔離 sandbox、real/local/API model、Docker、Harness²、Strands Evals、GEPA などの実接続は未実装です。
+- allowlisted local sandbox、独立 verifier、loopback OpenAI-compatible model backend、Optuna/Opikのoffline adapterは実装・検証済みです。Docker/VM/GPU sandbox、Harness²、Strands Evals、AutoHarness、Airbnb AHO、Cisco FAPO、Agent Lightning、paid live API、live trainingは未実装・未検証です。
 - Student-t は paired task differences の独立性を仮定します。多重比較補正と最終 test split の自動的な独立再確認は未実装です。
 - 連続スコアを許可する fake 契約では、per-successful-task cost の成功判定が score `>= 0.5` です。実運用では binary task outcomes を必須にする必要があります。
 - `model-server ensure` は常駐監視ではなく、呼び出した時点で復旧します。起動待ちの CLI 自体が強制終了された場合、起動途中のサーバーは残ることがあります。
 - external billing の照合 API、詳細な model/tool 呼出し provenance、artifact store は未実装です。reservation と trial の間でクラッシュした場合は open reservation の手動照合が必要なことがあります。
+
+## 実行可能なlocal/mock E2E（2026-12-27）
+
+```bash
+# optional fixed-version environment
+python3 -m venv /mnt/e/huggingface/tmp/opencode/optuna-venv
+/mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pip install 'optuna==5.1.0' 'opik==2.5.16'
+
+# full suite with optional offline contracts
+PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest tests -o addopts='' -q
+
+# reproducible real adapter path: proposal -> mock HTTP -> independent gate -> promote -> restart -> rollback
+PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python examples/executable_experiment/run.py
+
+# adapter status
+PYTHONPATH=src python3 -m optimizer_platform.interfaces.cli.main integrations status
+```
+
+期待結果は全テスト合格、exampleの `first_exit` / `restart_exit` / `rollback_exit` が0、mock model callsが4です。これらはlive upstreamやA15の実接続証明ではありません。
