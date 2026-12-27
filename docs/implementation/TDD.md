@@ -1,5 +1,7 @@
 # TDD実装仕様
 
+全OSS統合と実運用releaseの完了条件は[FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md)のO01–O08/C01–C10/P01–P15を適用する。各必須条件へ失敗系を含むテストまたは実行証拠を対応づけ、skipを成功として数えない。
+
 各スライスは失敗するテストを先に追加し、最小実装、リファクタの順に進める。fake model、fake clock、in-memory registryで外部課金なしに検証する。
 
 | 順 | テスト名 | Given / When / Then |

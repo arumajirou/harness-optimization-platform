@@ -1,5 +1,7 @@
 # 確定事項と残る設定
 
+全統合releaseの目標に7つのOSS、Optuna、実モデル・隔離・復旧・運用検証を追加する。詳細な100%判定は[最終受入条件](../implementation/FINAL_ACCEPTANCE.md)による。資料の更新は機能完成を意味しない。
+
 - 既存OSSの能力と本リポジトリの機能を、一つの統合プラットフォームとして提供する。単一のControl Planeが責務を所有し、複数最適化器・ハーネスはadapter経由で選択・比較・段階合成する。詳細は[統合設計](../architecture/INTEGRATED_PLATFORM.md)。
 
 - 独立した共通自動最適化プラットフォームを作る。

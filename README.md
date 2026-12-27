@@ -34,6 +34,8 @@ PYTHONPATH=src python3 -m pytest tests -q
 
 ## 実装の入口
 
+全OSS統合と実運用準備の完了条件は[最終受入基準](docs/implementation/FINAL_ACCEPTANCE.md)を参照してください。未検証・skip・資源待ちは完了として数えません。
+
 既存OSSと本リポジトリを組み合わせる全体構成は[統合プラットフォーム設計](docs/architecture/INTEGRATED_PLATFORM.md)を参照してください。複数OSSの責務・費用・候補管理をControl Planeで統一します。
 
 一括実装時は[実行・完了ポリシー](docs/implementation/EXECUTION_POLICY.md)、テスト停止時は[シェル性能診断](docs/operations/SHELL_PERFORMANCE.md)を使用してください。実装の宣言やセッション正常終了だけを完了判定にしません。
