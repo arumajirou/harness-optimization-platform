@@ -142,19 +142,19 @@ optimizer_adapters:
     real_connection: NOT_RUN
     known_constraints: Real AgentOpt SDK and model calls were not run.
   - name: auto_harness
-    official_url: UNRESOLVED
-    revision: UNRESOLVED
-    version: UNRESOLVED
-    license: NOASSERTION
+    official_url: https://github.com/kayba-ai/autoharness
+    revision: 7cfd52e12fe1d72a3e321da91a56433edfcb37c5
+    version: 0.1.0
+    license: MIT
     required_functionality: candidate proposals through an injected client
-    official_api: NOT_VERIFIED
+    official_api: CLI commands autoharness guide / run-benchmark / generate-proposal / optimize / promote (names confirmed by static source read only; arguments, output, and runtime behavior NOT_VERIFIED)
     port_mapping: injected ClientOptimizer contract only; real SDK/CLI mapping NOT_RUN
     dependency_status: NOT_INSTALLED
     contract_test_result: PASS
     contract_scope: generic injected client only
     real_connection: NOT_RUN
-    known_constraints: Multiple same-name repositories exist; the intended repository, fixed revision, license, and official API were not selected or verified.
-    next_step: Identify the intended AutoHarness repository and verify its official API before enabling a real adapter.
+    known_constraints: Multiple same-name repositories exist; kayba-ai/autoharness was selected. Its CLI was not installed or run; optimize is an alias of run-campaign.
+    next_step: Verify the CLI arguments, output, and runtime behavior in an authorized isolated environment before enabling a real adapter.
   - name: airbnb_aho
     official_url: https://github.com/airbnb/agent-harness-optimizer
     revision: 0d7652b42296c8df07532fa3787fc956250741e7

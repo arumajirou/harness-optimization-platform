@@ -142,14 +142,20 @@ class CandidateProposal:
             raise ProposalRejected("config_diff keys must match changed_fields")
         validation_diff = dict(self.config_diff)
         if self.optimizer_source == "optuna":
-            # The generic Optuna contract accepts compact numeric search-space
-            # values. Keep the strict mapping validation for runtime configs and
-            # for every other optimizer proposal.
+            # Optuna's generic contract accepts compact numeric search-space
+            # values. Keep strict mapping validation for structured values.
             for field in ("reasoning_policy", "retry_policy"):
                 value = validation_diff.get(field)
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
                     if not math.isfinite(value):
                         raise ProposalRejected(f"{field} must be finite")
+                    validation_diff.pop(field)
+        else:
+            # Older non-Optuna optimizers use scalar legacy policy values.
+            for field in ("reasoning_policy", "retry_policy", "context_policy"):
+                if field in validation_diff and not isinstance(
+                    validation_diff[field], Mapping
+                ):
                     validation_diff.pop(field)
         try:
             validate_harness_config(validation_diff)

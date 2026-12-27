@@ -13,6 +13,10 @@ from optimizer_platform.bootstrap.fake_experiment import (
     build_experiment_runner,
     run_fake_experiment,
 )
+from optimizer_platform.bootstrap.runtime import (
+    build_executable_application,
+    load_runtime_config,
+)
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionNotStarted
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
@@ -76,7 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--runtime-config",
         type=Path,
-        help="validated executable runtime JSON (local or loopback model_backend)",
+        help="validated executable runtime JSON; uses local or loopback-only adapters",
     )
     status_p = exp_sub.add_parser("status", help="show experiment, trials, and budget")
     status_p.add_argument("--id", required=True)
@@ -207,18 +211,20 @@ def _run(
     model_server: Path | None = None,
     runtime_config: Path | None = None,
 ) -> dict[str, Any]:
+    spec = store.get_experiment(experiment_id)
+    if spec is None:
+        raise KeyError(f"unknown experiment {experiment_id}")
     if runtime_config is not None:
-        from optimizer_platform.bootstrap.runtime import build_executable_application, load_runtime_config
-
+        if model_server is not None:
+            raise ValueError("--runtime-config and --model-server are mutually exclusive")
         application = build_executable_application(
             store, experiment_id, load_runtime_config(runtime_config)
         )
         result = application.run_executable(experiment_id)
     else:
-        spec = store.get_experiment(experiment_id)
-        if spec is None:
-            raise KeyError(f"unknown experiment {experiment_id}")
-        application = build_experiment_runner(store, experiment_id, optimizer=_optimizer_for(spec))
+        application = build_experiment_runner(
+            store, experiment_id, optimizer=_optimizer_for(spec)
+        )
         if model_server is not None:
             server = LocalModelServer(ModelServerConfig.load(model_server))
             application.runner = ModelServerRunner(application.runner, server)

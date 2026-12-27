@@ -1,4 +1,9 @@
-"""Independent verifier adapter for executable task evidence."""
+"""Independent verifier adapter for executable task evidence.
+
+Verifier commands are registered by the operator and run with ``shell=False``
+in the workspace recorded by an execution.  Candidate output is never trusted
+as a substitute for a verifier verdict.
+"""
 
 from __future__ import annotations
 
@@ -16,7 +21,7 @@ from optimizer_platform.modules.evaluation.domain import GatePolicy, evaluate_ga
 
 
 class IndependentVerifier:
-    """Run operator-registered verifiers without trusting candidate commands."""
+    """Run registered verifiers and evaluate paired task outcomes."""
 
     def __init__(
         self,
@@ -26,12 +31,25 @@ class IndependentVerifier:
         workspace_root: str | Path,
         timeout_seconds: float = 10.0,
     ) -> None:
-        if timeout_seconds <= 0:
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or timeout_seconds <= 0
+        ):
             raise ValueError("verifier timeout must be positive")
-        self._verifiers = {name: tuple(command) for name, command in verifiers.items()}
-        self._task_registry = dict(task_registry)
+        self._verifiers: dict[str, tuple[str, ...]] = {}
+        for name, command in verifiers.items():
+            if not isinstance(name, str) or not name or not command:
+                raise ValueError("verifier names and commands must be non-empty")
+            if any(not isinstance(argument, str) or not argument for argument in command):
+                raise ValueError("verifier commands must contain non-empty strings")
+            self._verifiers[name] = tuple(command)
+        self._task_registry = {
+            (str(key[0]), str(key[1])): dict(value)
+            for key, value in task_registry.items()
+        }
         self._workspace_root = Path(workspace_root).resolve()
-        self._timeout = timeout_seconds
+        self._timeout = float(timeout_seconds)
 
     @staticmethod
     def _hold(
@@ -70,44 +88,59 @@ class IndependentVerifier:
             workspace.relative_to(self._workspace_root)
         except ValueError:
             return None
-        return workspace
+        return workspace if workspace.is_dir() else None
 
     def _verify(
         self,
         output: Mapping[str, Any],
-        expected: Mapping[str, Any],
-        verifier_ref: str | None = None,
+        verifier_ref: str,
     ) -> tuple[float | None, bool | None, str | None]:
         workspace = self._workspace(output.get("workspace"))
-        if workspace is None or not workspace.is_dir():
+        if workspace is None:
             return None, None, "workspace_identity_mismatch"
-        command = self._verifiers.get(verifier_ref or expected["verifier_ref"])
-        if not command:
+        command = self._verifiers.get(verifier_ref)
+        if command is None:
             return None, None, "unsupported_verifier"
         try:
             completed = subprocess.run(
                 command,
                 cwd=workspace,
-                env={"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"},
+                env={
+                    "PATH": os.environ.get("PATH", ""),
+                    "PYTHONHASHSEED": "0",
+                    "LANG": "C.UTF-8",
+                },
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=self._timeout,
                 check=False,
+                shell=False,
             )
         except subprocess.TimeoutExpired:
             return None, None, "verifier_timeout"
         except OSError:
             return None, None, "verifier_start_failed"
+        if completed.returncode != 0:
+            return 0.0, False, None
         try:
-            lines = [line for line in completed.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
+            lines = [
+                line
+                for line in completed.stdout.decode("utf-8", "replace").splitlines()
+                if line.strip()
+            ]
             data = json.loads(lines[-1]) if lines else None
+            if not isinstance(data, Mapping):
+                raise ValueError("verifier output must be an object")
             score = float(data["score"])
             success = data["success"]
-            if not math.isfinite(score) or not 0.0 <= score <= 1.0 or not isinstance(success, bool):
+            if (
+                not math.isfinite(score)
+                or not 0.0 <= score <= 1.0
+                or not isinstance(success, bool)
+            ):
                 raise ValueError("invalid verifier score")
         except (ValueError, KeyError, TypeError, json.JSONDecodeError):
             return None, None, "verifier_invalid_output"
-        if completed.returncode != 0:
-            return 0.0, False, None
         return score, success, None
 
     def evaluate(
@@ -118,7 +151,7 @@ class IndependentVerifier:
     ) -> EvaluationReport:
         reasons: list[str] = []
         for label, result in (("baseline", baseline), ("candidate", candidate)):
-            if not result.is_terminal() or result.terminal_status != "SUCCEEDED" or result.execution_state != "COMPLETED":
+            if not result.is_terminal() or result.terminal_status != "SUCCEEDED":
                 reasons.append(f"{label}_execution_not_successful")
             if result.billing_state in {"UNKNOWN", "UNCERTAIN"}:
                 reasons.append(f"{label}_billing_reconciliation_required")
@@ -126,7 +159,10 @@ class IndependentVerifier:
             reasons.append("evidence_identity_mismatch")
         if not baseline.task_revision or baseline.task_revision != candidate.task_revision:
             reasons.append("task_revision_mismatch")
-        if not baseline.environment_revision or baseline.environment_revision != candidate.environment_revision:
+        if (
+            not baseline.environment_revision
+            or baseline.environment_revision != candidate.environment_revision
+        ):
             reasons.append("environment_revision_mismatch")
         if baseline.verifier_revision != candidate.verifier_revision:
             reasons.append("verifier_revision_mismatch")
@@ -138,9 +174,12 @@ class IndependentVerifier:
         if not baseline_outputs or len(baseline_outputs) != len(candidate_outputs):
             return self._hold(["paired_evidence_required"], baseline, candidate)
 
-        baseline_by_id = {}
-        candidate_by_id = {}
-        for target, outputs in ((baseline_by_id, baseline_outputs), (candidate_by_id, candidate_outputs)):
+        baseline_by_id: dict[tuple[str, str], Mapping[str, Any]] = {}
+        candidate_by_id: dict[tuple[str, str], Mapping[str, Any]] = {}
+        for target, outputs in (
+            (baseline_by_id, baseline_outputs),
+            (candidate_by_id, candidate_outputs),
+        ):
             for output in outputs:
                 task = output.get("task")
                 if not isinstance(task, Mapping):
@@ -165,59 +204,77 @@ class IndependentVerifier:
                 return self._hold(["task_identity_unknown"], baseline, candidate)
             baseline_output = baseline_by_id[key]
             candidate_output = candidate_by_id[key]
-            for output in (baseline_output, candidate_output):
+            for result, output in (
+                (baseline, baseline_output),
+                (candidate, candidate_output),
+            ):
                 task = output["task"]
                 if (
                     task.get("verifier_ref") != expected.get("verifier_ref")
                     or task.get("split") != expected.get("split")
                     or task.get("environment_digest") != expected.get("environment_digest")
-                    or baseline.environment_revision != expected.get("environment_digest")
+                    or result.environment_revision != expected.get("environment_digest")
                 ):
                     return self._hold(["task_identity_mismatch"], baseline, candidate)
-                if expected.get("verifier_revision") is not None and expected["verifier_revision"] != candidate.verifier_revision:
+                if (
+                    expected.get("verifier_revision") is not None
+                    and expected["verifier_revision"] != result.verifier_revision
+                ):
                     return self._hold(["verifier_revision_mismatch"], baseline, candidate)
+
             mandatory = list(
                 dict.fromkeys(
                     [expected["verifier_ref"], *expected.get("mandatory_verifiers", [])]
                 )
             )
             allowed = set(expected.get("allowed_verifiers", mandatory))
-            requested = (
-                candidate.config.get("verification_order", expected.get("verification_order", mandatory))
-                if candidate.config is not None
-                else expected.get("verification_order", mandatory)
+            candidate_config = candidate.config if isinstance(candidate.config, Mapping) else {}
+            requested = candidate_config.get(
+                "verification_order", expected.get("verification_order", mandatory)
             )
-            additional = (
-                candidate.config.get("additional_verifiers", [])
-                if candidate.config is not None
-                else []
-            )
-            if not isinstance(requested, (list, tuple)) or not isinstance(additional, (list, tuple)):
+            additional = candidate_config.get("additional_verifiers", [])
+            if (
+                not isinstance(requested, (list, tuple))
+                or not isinstance(additional, (list, tuple))
+                or any(not isinstance(ref, str) or not ref for ref in [*requested, *additional])
+            ):
                 return self._hold(["invalid_verification_order"], baseline, candidate)
             plan = list(dict.fromkeys([*requested, *additional]))
             if not plan or any(ref not in allowed for ref in plan):
                 return self._hold(["unsupported_verifier"], baseline, candidate)
             if any(ref not in plan for ref in mandatory):
                 return self._hold(["mandatory_verification_omitted"], baseline, candidate)
-            baseline_checks = [self._verify(baseline_output, expected, ref) for ref in plan]
-            candidate_checks = [self._verify(candidate_output, expected, ref) for ref in plan]
-            errors = [check[2] for check in [*baseline_checks, *candidate_checks] if check[2]]
+            verification_policy = candidate_config.get("verification_policy", {})
+            if isinstance(verification_policy, Mapping) and verification_policy.get(
+                "skip_mandatory", False
+            ):
+                return self._hold(["mandatory_verification_omitted"], baseline, candidate)
+
+            baseline_checks = [self._verify(baseline_output, ref) for ref in plan]
+            candidate_checks = [self._verify(candidate_output, ref) for ref in plan]
+            errors = [
+                check[2]
+                for check in [*baseline_checks, *candidate_checks]
+                if check[2]
+            ]
             if errors:
                 return self._hold(errors, baseline, candidate)
             if any(check[1] is False for check in baseline_checks):
                 return self._hold(["baseline_verification_failed"], baseline, candidate)
             baseline_score = sum(check[0] for check in baseline_checks) / len(plan)
             candidate_score = sum(check[0] for check in candidate_checks) / len(plan)
-            baseline_success = all(check[1] is True for check in baseline_checks)
-            candidate_success = all(check[1] is True for check in candidate_checks)
             pairs.append(
                 PairedTaskOutcome(
                     task_id=task_id,
                     baseline=baseline_score,
                     candidate=candidate_score,
                     task_revision=revision,
-                    baseline_verifier_success=baseline_success,
-                    candidate_verifier_success=candidate_success,
+                    baseline_verifier_success=all(
+                        check[1] is True for check in baseline_checks
+                    ),
+                    candidate_verifier_success=all(
+                        check[1] is True for check in candidate_checks
+                    ),
                 )
             )
             splits.add(str(expected.get("split")))

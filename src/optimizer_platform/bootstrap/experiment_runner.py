@@ -16,6 +16,7 @@ from optimizer_platform.contracts.execution import (
     ExecutionReconciliationRequired,
     ExecutionRequest,
     ExecutionResult,
+    redact_config,
 )
 from optimizer_platform.contracts.ports import (
     BudgetAccounting,
@@ -28,6 +29,7 @@ from optimizer_platform.contracts.ports import (
 )
 from optimizer_platform.modules.evaluation.domain import GatePolicy, PairedEvaluator
 from optimizer_platform.modules.optimization.domain import compose_candidate
+from optimizer_platform.modules.tasks.domain import select_tasks_for_config
 
 SAMPLE_COUNT = 10
 MAX_START_ATTEMPTS = 3
@@ -181,7 +183,9 @@ class ExperimentRunner:
             reservation_id=reservation_id or result.reservation_id,
             output=output,
             evidence_refs=evidence_refs,
-            config=candidate.to_payload(),
+            config=redact_config(
+                result.config if result.config is not None else candidate.to_payload()
+            ),
             verifier_revision=expected_verifier_revision,
         )
 
@@ -418,7 +422,9 @@ class ExperimentRunner:
             elif all(value == NOT_APPLICABLE for value in values):
                 merged[category] = NOT_APPLICABLE
             else:
-                merged[category] = sum(0 if value == NOT_APPLICABLE else value for value in values)
+                merged[category] = sum(
+                    0 if value == NOT_APPLICABLE else value for value in values
+                )
         return CostBreakdown(**merged)
 
     def _combine_task_results(
@@ -442,7 +448,8 @@ class ExperimentRunner:
         billing_state = (
             "REPORTED"
             if all(
-                result.billing_state == "REPORTED" and not result.cost_breakdown.has_unknown()
+                result.billing_state == "REPORTED"
+                and not result.cost_breakdown.has_unknown()
                 for result in results
             )
             else "UNKNOWN"
@@ -470,21 +477,7 @@ class ExperimentRunner:
         config: Mapping[str, Any] | None,
         tasks: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        decomposition = (config or {}).get("task_decomposition")
-        if decomposition is None:
-            return tasks
-        if not isinstance(decomposition, Mapping):
-            raise ValueError("task_decomposition must be a mapping")
-        maximum = decomposition.get("max_subtasks", len(tasks))
-        if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1:
-            raise ValueError("task_decomposition.max_subtasks must be positive")
-        selected = tasks[:maximum]
-        order = decomposition.get("order")
-        if order is not None:
-            if not isinstance(order, (list, tuple)) or sorted(order) != list(range(len(selected))):
-                raise ValueError("task_decomposition.order must be a permutation of selected tasks")
-            selected = [selected[index] for index in order]
-        return selected
+        return select_tasks_for_config(config, tasks)
 
     def _mark_intent(self, idempotency_key: str, state: str) -> None:
         method = getattr(self.store, "mark_execution_intent", None)
@@ -559,7 +552,7 @@ class ExperimentRunner:
         key = f"baseline:{baseline.hash}:{task_revision}:{environment_revision}"
         persisted = self._get_execution(experiment_id, key)
         if persisted is not None:
-            return self._authoritative_result(
+            result = self._authoritative_result(
                 persisted,
                 baseline,
                 baseline,
@@ -569,11 +562,25 @@ class ExperimentRunner:
                 reservation_id=persisted.reservation_id,
                 verifier_revision=verifier_revision,
             )
+            snapshot = self.budget.snapshot(experiment_id)
+            open_reservations = set(snapshot.get("open_reservations", ()))
+            settled_reservations = set(snapshot.get("settled_reservations", ()))
+            reservation_id = result.reservation_id
+            if result.cost_micro_usd is not None and not result.requires_reconciliation:
+                if reservation_id in open_reservations:
+                    self.budget.settle(reservation_id, result.cost_micro_usd)
+                elif reservation_id not in settled_reservations:
+                    raise ExecutionReconciliationRequired(key)
+            elif reservation_id in open_reservations:
+                self.budget.hold_unknown(reservation_id)
+            return result
         get_intent = getattr(self.store, "get_execution_intent", None)
         intent = get_intent(key) if callable(get_intent) else None
         if intent is not None and intent.dispatch_state != "START_FAILED":
             raise ExecutionReconciliationRequired(key)
-        amount = spec.get("baseline_reservation_micro_usd", spec.get("reservation_micro_usd", 1_000_000))
+        amount = spec.get(
+            "baseline_reservation_micro_usd", spec.get("reservation_micro_usd", 1_000_000)
+        )
         reservation_id = self.store.reserve(experiment_id, amount)  # type: ignore[attr-defined]
         request = ExecutionRequest(
             config_hash=baseline.hash,
@@ -610,8 +617,24 @@ class ExperimentRunner:
                 self.budget.hold_unknown(reservation_id)
             return result
         except ExecutionNotStarted:
-            self.store.release_reservation(reservation_id)  # type: ignore[attr-defined]
-            self.store.mark_execution_intent(key, "START_FAILED")  # type: ignore[attr-defined]
+            prior_results = any(
+                self._get_execution(
+                    experiment_id, f"{key}:{task.get('task_id')}"
+                )
+                is not None
+                for task in self._tasks_for_config(request.config, tasks)
+            )
+            if prior_results:
+                # The overall baseline has already started.  Only a failure of
+                # the first dispatch may release its reservation.
+                self._mark_intent(key, "UNCERTAIN")
+                try:
+                    self.budget.hold_unknown(reservation_id)
+                except Exception:
+                    pass
+            else:
+                self.store.release_reservation(reservation_id)  # type: ignore[attr-defined]
+                self.store.mark_execution_intent(key, "START_FAILED")  # type: ignore[attr-defined]
             raise
         except Exception:
             self.store.mark_execution_intent(key, "UNCERTAIN")  # type: ignore[attr-defined]
@@ -629,7 +652,7 @@ class ExperimentRunner:
         return tasks
 
     def run_executable(self, experiment_id: str) -> RunResult:
-        """Run the real task -> verify -> evaluate -> promote application path."""
+        """Run the executable task -> verify -> evaluate -> promote path."""
 
         spec = self.store.get_experiment(experiment_id)
         if spec is None:
@@ -642,7 +665,9 @@ class ExperimentRunner:
         environment_revision = spec.get(
             "environment_revision", tasks[0].get("environment_digest", "unknown-environment")
         )
-        verifier_revision = spec.get("verifier_revision", spec.get("verifier_ref", "unknown-verifier"))
+        verifier_revision = spec.get(
+            "verifier_revision", spec.get("verifier_ref", "unknown-verifier")
+        )
         attempt = spec.get("attempt", 1)
         key = f"{experiment_id}:{candidate.hash}:{task_revision}:{attempt}"
         existing_trials = [
@@ -675,7 +700,9 @@ class ExperimentRunner:
                 verifier_revision,
             )
         except ExecutionNotStarted:
-            return RunResult("INCONCLUSIVE", ("execution_not_started",), False, candidate.hash)
+            return RunResult(
+                "INCONCLUSIVE", ("execution_not_started",), False, candidate.hash
+            )
         except Exception:
             return RunResult(
                 "INCONCLUSIVE",
@@ -704,7 +731,9 @@ class ExperimentRunner:
             if existing["status"] in {"SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED"}:
                 persisted = self._get_execution(experiment_id, key)
                 if persisted is None:
-                    return RunResult("INCONCLUSIVE", ("execution_evidence_missing",), True, candidate.hash)
+                    return RunResult(
+                        "INCONCLUSIVE", ("execution_evidence_missing",), True, candidate.hash
+                    )
                 try:
                     persisted = self._authoritative_result(
                         persisted,
@@ -717,7 +746,9 @@ class ExperimentRunner:
                         verifier_revision=verifier_revision,
                     )
                 except ValueError:
-                    return RunResult("INCONCLUSIVE", ("execution_identity_mismatch",), True, candidate.hash)
+                    return RunResult(
+                        "INCONCLUSIVE", ("execution_identity_mismatch",), True, candidate.hash
+                    )
                 report = self._get_evaluation(experiment_id, candidate.hash)
                 if report is None:
                     report = self.evaluator.evaluate(baseline_result, persisted, self._policy(spec))
@@ -726,21 +757,44 @@ class ExperimentRunner:
                 if report.gate_status == "PASS" and self._promotion_needs_recovery(candidate):
                     promoted = self._promote_if_pass(experiment_id, candidate, report)
                 return self._result_from_report(report, True, candidate, promoted=promoted)
-            if existing["status"] in {"RUNNING", "RESERVED", "EXECUTION_UNCERTAIN", "BILLING_UNCERTAIN"}:
+            if existing["status"] in {
+                "RUNNING",
+                "RESERVED",
+                "EXECUTION_UNCERTAIN",
+                "BILLING_UNCERTAIN",
+            }:
                 persisted = self._get_execution(experiment_id, key)
-                if persisted is not None and persisted.is_terminal() and not persisted.requires_reconciliation:
+                if (
+                    persisted is not None
+                    and persisted.is_terminal()
+                    and not persisted.requires_reconciliation
+                ):
                     try:
                         reservation_reference = self._reservation_reference(existing, persisted)
                         snapshot = self.budget.snapshot(experiment_id)
                         if reservation_reference in snapshot.get("open_reservations", ()):
-                            self.budget.settle(reservation_reference, persisted.cost_micro_usd)
+                            self.budget.settle(
+                                reservation_reference, persisted.cost_micro_usd
+                            )
                         self.store.finalize_trial(  # type: ignore[attr-defined]
-                            existing["trial_id"], persisted.terminal_status, persisted.cost_micro_usd
+                            existing["trial_id"],
+                            persisted.terminal_status,
+                            persisted.cost_micro_usd,
                         )
                     except Exception:
-                        return RunResult("INCONCLUSIVE", ("budget_reconciliation_required",), True, candidate.hash)
+                        return RunResult(
+                            "INCONCLUSIVE",
+                            ("budget_reconciliation_required",),
+                            True,
+                            candidate.hash,
+                        )
                     return self.run_executable(experiment_id)
-                return RunResult("INCONCLUSIVE", ("execution_reconciliation_required",), True, candidate.hash)
+                return RunResult(
+                    "INCONCLUSIVE",
+                    ("execution_reconciliation_required",),
+                    True,
+                    candidate.hash,
+                )
 
         if existing is not None and restarting:
             trial_id = existing["trial_id"]
@@ -804,10 +858,36 @@ class ExperimentRunner:
             )
             self._save_execution(experiment_id, result)
         except ExecutionNotStarted:
+            prior_results = any(
+                self._get_execution(
+                    experiment_id, f"{key}:{task.get('task_id')}"
+                )
+                is not None
+                for task in self._tasks_for_config(request.config, tasks)
+            )
+            if prior_results:
+                # A later task failing to start does not make the whole
+                # candidate restartable: earlier task calls may be billed.
+                self._mark_intent(key, "UNCERTAIN")
+                return self._uncertain(
+                    spec,
+                    candidate.hash,
+                    trial_id,
+                    reservation_id,
+                    None,
+                    "EXECUTION_UNCERTAIN",
+                    ("execution_uncertain", "unknown_cost"),
+                )
             self.store.record_start_failure(trial_id)  # type: ignore[attr-defined]
-            return RunResult("INCONCLUSIVE", ("execution_not_started",), restarting, candidate.hash)
+            return RunResult(
+                "INCONCLUSIVE", ("execution_not_started",), restarting, candidate.hash
+            )
         except ValueError as exc:
-            reason = "verifier_revision_mismatch" if "verifier_revision" in str(exc) else "execution_identity_mismatch"
+            reason = (
+                "verifier_revision_mismatch"
+                if "verifier_revision" in str(exc)
+                else "execution_identity_mismatch"
+            )
             return self._uncertain(
                 spec,
                 candidate.hash,
@@ -857,7 +937,11 @@ class ExperimentRunner:
             try:
                 self.optimizer.tell(proposal, report)
             except Exception:
-                self._event(experiment_id, "optimizer_feedback_failed", {"proposal": proposal.optimizer_source})
+                self._event(
+                    experiment_id,
+                    "optimizer_feedback_failed",
+                    {"proposal": proposal.optimizer_source},
+                )
         promoted = self._promote_if_pass(experiment_id, candidate, report)
         return RunResult(
             report.gate_status,

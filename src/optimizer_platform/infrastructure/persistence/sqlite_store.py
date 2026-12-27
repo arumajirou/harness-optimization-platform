@@ -6,8 +6,8 @@ import json
 import sqlite3
 import threading
 import uuid
-from dataclasses import replace
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -393,20 +393,30 @@ class SqliteStore:
             result.update(json.loads(detail_row[0]))
         return result
 
-    def update_experiment_details(self, experiment_id: str, details: dict[str, Any]) -> None:
+    def update_experiment_details(
+        self, experiment_id: str, details: dict[str, Any]
+    ) -> None:
+        """Merge executable/runtime metadata without discarding existing fields."""
+
         with self._write():
             row = self._conn.execute(
                 "SELECT details_json FROM experiment_details WHERE experiment_id = ?",
                 (experiment_id,),
             ).fetchone()
             if row is None:
-                raise KeyError(f"unknown experiment {experiment_id}")
-            merged = json.loads(row[0]) if row[0] else {}
-            merged.update(details)
+                exists = self._conn.execute(
+                    "SELECT 1 FROM experiments WHERE experiment_id = ?", (experiment_id,)
+                ).fetchone()
+                if exists is None:
+                    raise KeyError(f"unknown experiment {experiment_id}")
+                current: dict[str, Any] = {}
+            else:
+                current = json.loads(row[0])
+            current.update(dict(details))
             self._conn.execute(
-                "INSERT INTO experiment_details VALUES (?, ?)"
+                "INSERT INTO experiment_details (experiment_id, details_json) VALUES (?, ?)"
                 " ON CONFLICT(experiment_id) DO UPDATE SET details_json = excluded.details_json",
-                (experiment_id, _dumps(merged)),
+                (experiment_id, _dumps(current)),
             )
 
     def get_candidate(self, content_hash: str) -> dict[str, Any] | None:

@@ -16,9 +16,15 @@ from optimizer_platform.integrations.models.openai_compatible import OpenAICompa
 from optimizer_platform.integrations.optimizers.optuna_adapter import OptunaOptimizer
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 
-
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
-_SECRET_KEYS = {"api_key", "access_token", "auth_token", "password", "secret", "authorization"}
+_SECRET_KEYS = {
+    "api_key",
+    "access_token",
+    "auth_token",
+    "password",
+    "secret",
+    "authorization",
+}
 
 
 class RuntimeConfigError(ValueError):
@@ -26,7 +32,11 @@ class RuntimeConfigError(ValueError):
 
 
 def _argv(value: Any, label: str) -> tuple[str, ...]:
-    if not isinstance(value, (list, tuple)) or not value or any(not isinstance(item, str) or not item for item in value):
+    if (
+        not isinstance(value, (list, tuple))
+        or not value
+        or any(not isinstance(item, str) or not item for item in value)
+    ):
         raise RuntimeConfigError(f"{label} must be a non-empty argv array")
     return tuple(value)
 
@@ -105,7 +115,12 @@ def _validate_config(config: Mapping[str, Any]) -> None:
         if parsed.scheme not in {"http", "https"} or parsed.hostname not in _LOOPBACK_HOSTS:
             raise RuntimeConfigError("CLI model_backend requires a loopback mock/local URL")
     optimizer = config.get("optimizer", {"type": "none"})
-    if not isinstance(optimizer, Mapping) or optimizer.get("type", "none") not in {"none", "optuna", "fake_a", "fake_b"}:
+    if not isinstance(optimizer, Mapping) or optimizer.get("type", "none") not in {
+        "none",
+        "optuna",
+        "fake_a",
+        "fake_b",
+    }:
         raise RuntimeConfigError("unsupported optimizer type")
     for field in ("reservation_micro_usd", "baseline_reservation_micro_usd"):
         value = config.get(field, 1_000_000)
@@ -122,6 +137,15 @@ def load_runtime_config(path: str | Path) -> dict[str, Any]:
         raise RuntimeConfigError("runtime config must be a JSON object")
     _validate_config(config)
     return config
+
+
+def _response_cost(result: Mapping[str, Any]) -> int | None:
+    value = result.get("cost_micro_usd")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError("model returned invalid cost_micro_usd")
+    return value
 
 
 def _cost_from_dict(value: Any) -> CostBreakdown | None:
@@ -169,34 +193,63 @@ def build_executable_application(
     if config["executor"] == "local":
         runner = LocalSandboxRunner(
             workspace_root,
-            allowed_commands={_argv(command, "allowed command") for command in config["allowed_commands"]},
+            allowed_commands={
+                _argv(command, "allowed command")
+                for command in config["allowed_commands"]
+            },
             timeout_seconds=config.get("timeout_seconds", 30),
-            local_compute_rate_micro_usd_per_second=config.get("local_compute_rate_micro_usd_per_second"),
+            local_compute_rate_micro_usd_per_second=config.get(
+                "local_compute_rate_micro_usd_per_second"
+            ),
         )
     else:
         model = dict(config["model_backend"])
-        model.pop("allow_external", None)
         allowed_keys = {
             "base_url",
             "model_ref",
             "api_key_env",
             "timeout",
+            "timeout_seconds",
             "max_attempts",
             "reasoning_policy",
             "reasoning_supported",
             "input_price_micro_usd_per_token",
             "output_price_micro_usd_per_token",
+            "allow_external",
         }
         unknown = set(model) - allowed_keys
         if unknown:
             raise RuntimeConfigError(f"unknown model_backend settings: {sorted(unknown)}")
-        backend = OpenAICompatibleModelBackend(**model, allow_external=False)
+        if model.get("api_key_env") is not None:
+            raise RuntimeConfigError("model_backend credentials are not supported by this CLI")
+        timeout = model.get("timeout_seconds", model.get("timeout", 10))
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise RuntimeConfigError("model_backend timeout must be positive")
+        backend = OpenAICompatibleModelBackend(
+            base_url=model["base_url"],
+            model_ref=model.get("model_ref"),
+            api_key_env=None,
+            timeout_seconds=timeout,
+            max_attempts=model.get("max_attempts", 1),
+            allow_external=False,
+            reasoning_policy=model.get("reasoning_policy"),
+            reasoning_supported=model.get("reasoning_supported", False),
+            input_price_micro_usd_per_token=model.get(
+                "input_price_micro_usd_per_token"
+            ),
+            output_price_micro_usd_per_token=model.get(
+                "output_price_micro_usd_per_token"
+            ),
+            cost_resolver=_response_cost,
+        )
         runner = ModelBackendRunner(backend, workspace_root=workspace_root)
     verifier = IndependentVerifier(
         verifiers=verifiers,
         task_registry=registry,
         workspace_root=workspace_root,
-        timeout_seconds=config.get("verifier_timeout_seconds", config.get("timeout_seconds", 30)),
+        timeout_seconds=config.get(
+            "verifier_timeout_seconds", config.get("timeout_seconds", 30)
+        ),
     )
     optimizer = _optimizer(config)
     tasks = config["tasks"]
@@ -207,12 +260,19 @@ def build_executable_application(
             "execution_mode": "executable",
             "tasks": tasks,
             "task_revision": config.get("task_revision", tasks[0]["revision"]),
-            "environment_revision": config.get("environment_revision", tasks[0]["environment_digest"]),
-            "verifier_revision": config.get("verifier_revision", first_registry.get("verifier_revision", "unknown-verifier")),
+            "environment_revision": config.get(
+                "environment_revision", tasks[0]["environment_digest"]
+            ),
+            "verifier_revision": config.get(
+                "verifier_revision",
+                first_registry.get("verifier_revision", "unknown-verifier"),
+            ),
             "optimizer_enabled": optimizer is not None,
             "optimizer_source": config.get("optimizer", {}).get("type", "none"),
             "reservation_micro_usd": config.get("reservation_micro_usd", 1_000_000),
-            "baseline_reservation_micro_usd": config.get("baseline_reservation_micro_usd", 1_000_000),
+            "baseline_reservation_micro_usd": config.get(
+                "baseline_reservation_micro_usd", 1_000_000
+            ),
             "cost_known": config.get("cost_known", True),
         },
     )

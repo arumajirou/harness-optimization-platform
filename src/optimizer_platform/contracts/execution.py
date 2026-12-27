@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -18,6 +20,38 @@ COST_CATEGORIES = (
 # category distinguishable from both measured zero and an unmeasured value.
 NOT_APPLICABLE = "NOT_APPLICABLE"
 CostValue = int | None | str
+
+
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)(api[_-]?key|token|password|secret)(\s*=\s*)\S+"
+)
+_SECRET_FLAG = re.compile(
+    r"(?i)(--(?:api[_-]?key|token|password|secret))(\s+)\S+"
+)
+_SENSITIVE_KEY = re.compile(r"(?i)(api[_-]?key|token|password|secret|credential)")
+
+
+def _redact_text(value: str, limit: int = 4000) -> str:
+    value = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", value)
+    value = _SECRET_FLAG.sub(r"\1\2[REDACTED]", value)
+    return value[:limit]
+
+
+def redact_config(value: Any) -> Any:
+    """Return a persistent metadata copy without credential values."""
+
+    if isinstance(value, Mapping):
+        return {
+            key: "[REDACTED]"
+            if isinstance(key, str) and _SENSITIVE_KEY.search(key)
+            else redact_config(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact_config(item) for item in value]
+    if isinstance(value, str):
+        return _redact_text(value)
+    return value
 
 
 @dataclass(frozen=True)

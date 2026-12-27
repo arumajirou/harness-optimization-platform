@@ -1,4 +1,9 @@
-"""Generic, safe CLI-to-Optimizer anti-corruption layer."""
+"""Generic, safe CLI-to-Optimizer anti-corruption layer.
+
+The command is operator-supplied and executed without a shell.  This module does
+not claim that a real upstream CLI has been installed or verified; tests use a
+local Python fake CLI.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,11 @@ import tempfile
 from pathlib import Path
 from typing import Any, Mapping
 
-from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
+from optimizer_platform.contracts.candidate import (
+    PROTECTED_FIELDS,
+    CandidateProposal,
+    CandidateVersion,
+)
 from optimizer_platform.contracts.capabilities import (
     CAP_CONFIG_EXPORT,
     CAP_COST_REPORTING,
@@ -18,9 +27,6 @@ from optimizer_platform.contracts.capabilities import (
 )
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import COST_CATEGORIES, CostBreakdown
-
-
-_PROTECTED_CONTEXT = {"hidden_tests", "test_split", "evaluator_revision", "quality_floor", "operator_policy"}
 
 
 class CliAdapterError(RuntimeError):
@@ -41,17 +47,26 @@ class CliOptimizerAdapter:
         timeout_seconds: float = 30.0,
         max_attempts: int = 1,
     ) -> None:
-        if not adapter_id or not command or any(not isinstance(part, str) or not part for part in command):
+        if (
+            not isinstance(adapter_id, str)
+            or not adapter_id
+            or isinstance(command, (str, bytes))
+            or not command
+            or any(not isinstance(part, str) or not part for part in command)
+        ):
             raise ValueError("adapter_id and a non-empty argv command are required")
-        if timeout_seconds <= 0:
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or timeout_seconds <= 0
+        ):
             raise ValueError("timeout_seconds must be positive")
         if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
             raise ValueError("max_attempts must be positive")
         self._adapter_id = adapter_id
         self._command = tuple(command)
         self._workspace_root = Path(workspace_root)
-        self._workspace_root.mkdir(parents=True, exist_ok=True)
-        self._timeout = timeout_seconds
+        self._timeout = float(timeout_seconds)
         self._max_attempts = max_attempts
         self._last_proposal: CandidateProposal | None = None
         self._last_parent: CandidateVersion | None = None
@@ -87,12 +102,20 @@ class CliOptimizerAdapter:
             raise CliAdapterError("upstream proposal is missing required fields")
         if payload["parent_hash"] != parent.hash:
             raise CliAdapterError("upstream proposal parent hash mismatch")
+        changed_fields = payload["changed_fields"]
+        config_diff = payload["config_diff"]
+        if (
+            not isinstance(changed_fields, (list, tuple))
+            or any(not isinstance(field, str) or not field for field in changed_fields)
+            or not isinstance(config_diff, Mapping)
+        ):
+            raise CliAdapterError("invalid upstream proposal fields")
         try:
             proposal = CandidateProposal(
                 optimizer_source=self._adapter_id,
                 parent_hash=parent.hash,
-                changed_fields=tuple(payload["changed_fields"]),
-                config_diff=payload["config_diff"],
+                changed_fields=tuple(changed_fields),
+                config_diff=config_diff,
                 required_capabilities=frozenset(payload.get("required_capabilities", [])),
                 cost_breakdown=self._cost(payload.get("cost_breakdown")),
             )
@@ -105,9 +128,12 @@ class CliOptimizerAdapter:
         return proposal
 
     def ask(self, parent: CandidateVersion, context: dict[str, Any]) -> CandidateProposal:
-        exposed = _PROTECTED_CONTEXT & set(context)
+        if not isinstance(context, dict):
+            raise TypeError("context must be a dict")
+        exposed = PROTECTED_FIELDS & set(context)
         if exposed or context.get("split") == "test":
             raise ValueError(f"optimizer context contains protected evidence: {sorted(exposed)}")
+        self._workspace_root.mkdir(parents=True, exist_ok=True)
         workspace = Path(tempfile.mkdtemp(prefix=f"{self._adapter_id}-", dir=self._workspace_root))
         request = json.dumps(
             {"parent_hash": parent.hash, "config": parent.to_payload(), "context": context},
@@ -119,10 +145,15 @@ class CliOptimizerAdapter:
                     self._command,
                     input=request,
                     cwd=workspace,
-                    env={"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"},
+                    env={
+                        "PATH": os.environ.get("PATH", ""),
+                        "PYTHONHASHSEED": "0",
+                        "LANG": "C.UTF-8",
+                    },
                     capture_output=True,
                     timeout=self._timeout,
                     check=False,
+                    shell=False,
                 )
             except subprocess.TimeoutExpired as exc:
                 raise CliAdapterError("upstream CLI timeout; result is unknown", retryable=False) from exc
@@ -146,6 +177,8 @@ class CliOptimizerAdapter:
         raise AssertionError("unreachable")
 
     def tell(self, proposal: CandidateProposal, report: EvaluationReport) -> None:
+        if proposal is not self._last_proposal:
+            raise ValueError("proposal was not created by this optimizer")
         self.reports.append(report)
 
     def export_config(self) -> dict[str, Any]:

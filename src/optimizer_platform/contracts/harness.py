@@ -1,4 +1,9 @@
-"""Harness surface and adapter contract value objects."""
+"""Harness surface and adapter contract value objects.
+
+The contracts in this module describe operator-controlled configuration and
+evidence envelopes.  They do not execute an adapter or weaken a mandatory
+policy.  SDK-specific types stay outside this module.
+"""
 
 from __future__ import annotations
 
@@ -26,27 +31,35 @@ HARNESS_SURFACES = {
 }
 
 
-def _mapping(value: Any, field: str) -> Mapping[str, Any]:
+def _mapping(value: Any, field_name: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
-        raise ValueError(f"{field} must be a mapping")
+        raise ValueError(f"{field_name} must be a mapping")
     return value
 
 
-def _positive_int(value: Any, field: str) -> None:
+def _positive_int(value: Any, field_name: str) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ValueError(f"{field} must be a positive integer")
+        raise ValueError(f"{field_name} must be a positive integer")
 
 
-def _string_list(value: Any, field: str) -> None:
-    if not isinstance(value, (list, tuple)) or any(not isinstance(item, str) or not item for item in value):
-        raise ValueError(f"{field} must be a list of non-empty strings")
+def _string_list(value: Any, field_name: str) -> None:
+    if not isinstance(value, (list, tuple)) or any(
+        not isinstance(item, str) or not item for item in value
+    ):
+        raise ValueError(f"{field_name} must be a list of non-empty strings")
+
+
+def _non_negative_number(value: Any, field_name: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        raise ValueError(f"{field_name} must be non-negative")
 
 
 def validate_harness_config(config: Mapping[str, Any]) -> None:
-    """Validate operator/optimizer input without weakening protected policy."""
+    """Validate editable surfaces without weakening protected policy."""
 
     if not isinstance(config, Mapping):
         raise ValueError("harness config must be a mapping")
+
     decomposition = config.get("task_decomposition")
     if decomposition is not None:
         value = _mapping(decomposition, "task_decomposition")
@@ -54,8 +67,18 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             _positive_int(value["max_subtasks"], "task_decomposition.max_subtasks")
         if "order" in value:
             order = value["order"]
-            if not isinstance(order, (list, tuple)) or any(isinstance(i, bool) or not isinstance(i, int) or i < 0 for i in order) or len(set(order)) != len(order):
-                raise ValueError("task_decomposition.order must contain unique non-negative integers")
+            if (
+                not isinstance(order, (list, tuple))
+                or any(
+                    isinstance(item, bool) or not isinstance(item, int) or item < 0
+                    for item in order
+                )
+                or len(set(order)) != len(order)
+            ):
+                raise ValueError(
+                    "task_decomposition.order must contain unique non-negative integers"
+                )
+
     supervisor = config.get("supervisor_worker")
     if supervisor is not None:
         value = _mapping(supervisor, "supervisor_worker")
@@ -63,6 +86,7 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("supervisor_worker.enabled must be boolean")
         if "roles" in value:
             _string_list(value["roles"], "supervisor_worker.roles")
+
     planning = config.get("planning")
     if planning is not None:
         value = _mapping(planning, "planning")
@@ -70,41 +94,60 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("planning.enabled must be boolean")
         if "replan_on" in value:
             _string_list(value["replan_on"], "planning.replan_on")
-    for field in ("tool_allowlist", "verification_order", "additional_verifiers"):
-        if field in config:
-            _string_list(config[field], field)
+
+    for field_name in ("tool_allowlist", "verification_order", "additional_verifiers"):
+        if field_name in config:
+            _string_list(config[field_name], field_name)
+
     tool_policy = config.get("tool_policy")
     if tool_policy is not None:
         value = _mapping(tool_policy, "tool_policy")
         for child in ("allowed_tools", "priority"):
             if child in value:
                 _string_list(value[child], f"tool_policy.{child}")
+
     retry = config.get("retry_policy")
     if retry is not None:
         value = _mapping(retry, "retry_policy")
         if "max_attempts" in value:
             _positive_int(value["max_attempts"], "retry_policy.max_attempts")
-        if "backoff_seconds" in value and (isinstance(value["backoff_seconds"], bool) or not isinstance(value["backoff_seconds"], (int, float)) or value["backoff_seconds"] < 0):
-            raise ValueError("retry_policy.backoff_seconds must be non-negative")
+        if "backoff_seconds" in value:
+            _non_negative_number(
+                value["backoff_seconds"], "retry_policy.backoff_seconds"
+            )
+
     verification_policy = config.get("verification_policy")
-    if verification_policy is not None and _mapping(verification_policy, "verification_policy").get("skip_mandatory", False):
+    if verification_policy is not None and _mapping(
+        verification_policy, "verification_policy"
+    ).get("skip_mandatory", False):
         raise ValueError("mandatory verification cannot be skipped")
+
     stop = config.get("stop_policy")
     if stop is not None:
         value = _mapping(stop, "stop_policy")
-        if "timeout_seconds" in value and (isinstance(value["timeout_seconds"], bool) or not isinstance(value["timeout_seconds"], (int, float)) or value["timeout_seconds"] <= 0):
+        if "timeout_seconds" in value and (
+            isinstance(value["timeout_seconds"], bool)
+            or not isinstance(value["timeout_seconds"], (int, float))
+            or value["timeout_seconds"] <= 0
+        ):
             raise ValueError("stop_policy.timeout_seconds must be positive")
         for child in ("max_turns", "max_no_progress"):
             if child in value:
                 _positive_int(value[child], f"stop_policy.{child}")
+
     context = config.get("context_policy")
     if context is not None:
         value = _mapping(context, "context_policy")
-        if "max_chars" in value and (isinstance(value["max_chars"], bool) or not isinstance(value["max_chars"], int) or value["max_chars"] < 0):
+        if "max_chars" in value and (
+            isinstance(value["max_chars"], bool)
+            or not isinstance(value["max_chars"], int)
+            or value["max_chars"] < 0
+        ):
             raise ValueError("context_policy.max_chars must be a non-negative integer")
         for child in ("include_history", "compress"):
             if child in value and not isinstance(value[child], bool):
                 raise ValueError(f"context_policy.{child} must be boolean")
+
     memory = config.get("memory_policy")
     if memory is not None:
         value = _mapping(memory, "memory_policy")
@@ -116,12 +159,21 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("test split must never enter optimizer memory")
         if value.get("secret_protection", True) is not True:
             raise ValueError("memory secret protection cannot be disabled")
+
     if "agent_count" in config:
         _positive_int(config["agent_count"], "agent_count")
-    if config.get("execution_mode", "sequential") not in {"sequential", "parallel", "dag", "event_driven"}:
+    if config.get("execution_mode", "sequential") not in {
+        "sequential",
+        "parallel",
+        "dag",
+        "event_driven",
+    }:
         raise ValueError("unsupported execution_mode")
-    if "workspace_profile" in config and (not isinstance(config["workspace_profile"], str) or not config["workspace_profile"]):
+    if "workspace_profile" in config and (
+        not isinstance(config["workspace_profile"], str) or not config["workspace_profile"]
+    ):
         raise ValueError("workspace_profile must be a non-empty string")
+
     diff = config.get("diff_policy")
     if diff is not None:
         value = _mapping(diff, "diff_policy")
@@ -133,6 +185,7 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         for child in ("auto_fix", "revert_on_failure"):
             if child in value and not isinstance(value[child], bool):
                 raise ValueError(f"diff_policy.{child} must be boolean")
+
     skill = config.get("skill_policy")
     if skill is not None:
         value = _mapping(skill, "skill_policy")
@@ -142,17 +195,24 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             _string_list(value["skills"], "skill_policy.skills")
         if "trigger_conditions" in value:
             _mapping(value["trigger_conditions"], "skill_policy.trigger_conditions")
+
     audit = config.get("audit_policy")
     if audit is not None:
         value = _mapping(audit, "audit_policy")
         if value.get("level", "standard") not in {"minimal", "standard", "detailed"}:
             raise ValueError("unsupported audit_policy.level")
-        if value.get("redaction", True) is not True or value.get("mandatory_evidence", True) is not True:
+        if value.get("redaction", True) is not True or value.get(
+            "mandatory_evidence", True
+        ) is not True:
             raise ValueError("mandatory evidence and redaction cannot be disabled")
+
     controls = config.get("security_controls", [])
     _string_list(controls, "security_controls")
     for control in controls:
-        if control.startswith("disable_") or control in {"allow_dangerous", "no_sandbox"}:
+        if control.startswith("disable_") or control in {
+            "allow_dangerous",
+            "no_sandbox",
+        }:
             raise ValueError(f"weakening security control is not allowed: {control}")
 
 
@@ -201,7 +261,11 @@ class CostObservation:
         if self.status not in {"MEASURED", "NOT_APPLICABLE", "UNKNOWN"}:
             raise ValueError("invalid cost observation status")
         if self.status == "MEASURED":
-            if isinstance(self.amount_micro_usd, bool) or not isinstance(self.amount_micro_usd, int) or self.amount_micro_usd < 0:
+            if (
+                isinstance(self.amount_micro_usd, bool)
+                or not isinstance(self.amount_micro_usd, int)
+                or self.amount_micro_usd < 0
+            ):
                 raise ValueError("MEASURED cost requires a non-negative integer amount")
         elif self.amount_micro_usd is not None:
             raise ValueError("only MEASURED cost may carry an amount")
@@ -297,7 +361,11 @@ class PromotionEvidence:
         ):
             if not getattr(self, field_name):
                 raise ValueError(f"{field_name} is required")
-        if isinstance(self.expected_generation, bool) or not isinstance(self.expected_generation, int) or self.expected_generation < 0:
+        if (
+            isinstance(self.expected_generation, bool)
+            or not isinstance(self.expected_generation, int)
+            or self.expected_generation < 0
+        ):
             raise ValueError("expected_generation must be a non-negative integer")
 
     def to_dict(self) -> dict[str, Any]:
