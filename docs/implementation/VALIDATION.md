@@ -10,6 +10,23 @@ PYTHONPATH=src python3 -m pytest tests -o addopts='' -q
 
 対象は、契約・単体・SQLite 統合・fake E2E・CLI・example の実行です。`experiment run` は PASS 以外（FAIL/INCONCLUSIVE）を終了コード 1 で返すため、期待される拒否シナリオと実行エラーを区別して確認します。
 
+## 文書検査
+
+文書間の相対リンクと YAML の解析可否を、追跡ファイル（`git ls-files` で列挙）を対象とする再実行可能スクリプトで検査する。コードスパンとコードフェンス内のリンクは例示用テキストのため対象外。
+
+```bash
+python3 scripts/check_docs.py
+```
+
+2026-12-27 実測（終了コード 0）:
+
+```text
+links: 39 checked / 0 missing
+yaml: 5/5 parsed
+```
+
+missing のリンクまたは YAML 解析失敗がある場合は該当行を1行ずつ出力し、終了コード 1 で失敗する。文書修正時のリンク切れ・YAML 破損の検証手段として使用する。
+
 ## 再現例
 
 ```bash
