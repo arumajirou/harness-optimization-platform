@@ -572,10 +572,20 @@
   note: "pending full-completion Tasks 10–15; measured usage vs budget, concurrent reservation, overrun settlement, unknown billing reconciliation per docs/implementation/FINAL_ACCEPTANCE.md"
 - id: P08
   category: P
-  status: NOT_RUN
-  evidence: []
+  status: PASS
+  evidence:
+    - tests/integration/test_db_backup_restore.py
+    - tests/integration/test_executable_recovery.py
+    - tests/integration/test_start_failure_recovery.py
   recorded_at: "2026-12-27"
-  note: "pending full-completion Tasks 10–15; fault injection at persistence boundaries, DB backup/restore, migration compatibility per docs/implementation/FINAL_ACCEPTANCE.md"
+  note: |
+    P08 運用検証 2026-12-27（Task 11、base HEAD d5e5517）。
+    Fault injection: 既存21件 — tests/integration/test_executable_recovery.py（15件: settle/save_execution/finalize/evaluation/promotion など永続化境界での crash 注入＋同一DB reopen での再開）、tests/integration/test_start_failure_recovery.py（6件: start failure の再実行可能性・uncertain run の hold）。
+    DB backup/restore（新規3件、tests/integration/test_db_backup_restore.py）: 実行中の SQLite ファイルを shutil.copy でファイルレベル backup（store connection open・アクティブ書き込みトランザクションなしの時点）→ 元 DB を別パスへ退避（loss 模擬）→ コピーを元パスへ復元 → experiment run 再開。assert: (a) trial/dispatch の重複なし（trial 数・idempotency key・settled_total 整合）、(b) settlement/reservation 整合（復元前の settlement が失われていない、open reservation が reconciliation で処理される、unknown reservation は hold のまま）、(c) 復元 DB での CAS promotion（generation 進行・stale generation の PromotionConflict）。
+    再実行証拠: focused `PYTHONPATH=src python3 -m pytest tests/integration/test_db_backup_restore.py -o addopts='' -q` → 3 passed（exit 0、2026-12-27）。初回実行で GREEN（store に新規 API 不要だったため）→ 空洞性否定の mutation check 3件（復元ステップ skipped → 再開不能で失敗、stale backup 復元 → 再実行が検出され失敗、settlement 整合 assert 破損 → 検出。いずれも復元済み、詳細は RUN_LOG Task 11）。
+    Full suite 単一実行: 480 passed + 3 skipped、EXIT=0（skip 3件は optuna/opik 既知 skip、PASS に数えない。詳細は RUN_LOG Task 11）。
+    Migration 互換: NOT_APPLICABLE — `migrations/` は .gitkeep のみで schema 進化前（migration スクリプトなし）。migration が追加された時点で互換試験を再記録すること。
+    Fake backend のみ（local sandbox + allowlist コマンド）; live 呼出し・ネットワークなし。コマンド単位の証拠は var/runs/full-completion-20261227/RUN_LOG.md（var/ は Git 管理外）。
 - id: P09
   category: P
   status: NOT_RUN
