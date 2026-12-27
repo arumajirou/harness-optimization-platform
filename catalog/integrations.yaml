@@ -52,3 +52,132 @@ candidates:
     status: INCONCLUSIVE
     contract_test_result: NOT_RUN
     reason: License, checkpoints, GPU and external datasets are unresolved.
+
+# Optional adapter snapshot. PASS below refers only to the injected fake/local
+# contract; every real external connection remains explicitly NOT_RUN.
+adapter_verified_at: 2026-12-27
+optimizer_adapters:
+  - name: optuna
+    dependency_entry: optuna
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake study only
+    real_connection: NOT_RUN
+    reason: Real Optuna SDK was not installed or called.
+  - name: strands_evals
+    dependency_entry: strands_evals
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: Real Strands Evals SDK/CLI was not installed or called.
+  - name: agentopt
+    dependency_entry: agentopt
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: Real AgentOpt SDK and model calls were not run.
+  - name: auto_harness
+    dependency_entry: auto_harness
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: generic injected client only
+    real_connection: NOT_RUN
+    reason: The intended repository and official API are unresolved; no real adapter is enabled.
+  - name: airbnb_aho
+    dependency_entry: airbnb_aho
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: Real AHO CLI/SDK execution was not run.
+  - name: harness2
+    dependency_entry: harness2
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: Real Harness² CLI/SDK execution was not run.
+  - name: gepa
+    dependency_entry: gepa
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: Real GEPA SDK execution was not run.
+  - name: dspy_gepa
+    dependency_entry: dspy_gepa
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: Real DSPy GEPA SDK execution was not run.
+  - name: cisco_fapo
+    dependency_entry: cisco_fapo
+    adapter: not_enabled
+    port: Optimizer
+    capability: candidate_proposal
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: Real Cisco FAPO/hephaestus CLI execution was not run.
+telemetry_training_adapters:
+  - name: opik
+    dependency_entry: opik
+    adapter: not_enabled
+    port: Telemetry
+    capability: event_forwarding
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: No Opik endpoint, credentials, or real trace was used.
+  - name: agent_lightning
+    dependency_entry: agent_lightning
+    adapter: not_enabled
+    port: Training
+    capability: independent_training
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: injected fake client only
+    real_connection: NOT_RUN
+    reason: Training is disabled by default; no dataset, model weights, GPU, or real training job was used.
+local_executable_contracts:
+  - name: rtk-log
+    official_url: https://github.com/rtk-ai/rtk
+    revision: bfdbcec4153fbd69da7845c66802ebdac757c631
+    license: "Apache-2.0 AND BUSL-1.1"
+    adapter: not_enabled
+    executable_eligibility: true
+    execution_gate: explicit --execute and a local rtk binary on PATH
+    status: NOT_RUN
+    contract_test_result: PASS
+    contract_scope: fake local binary stdin/stdout contract only
+    real_connection: NOT_RUN
+    reason: The pinned rtk binary is not installed; default catalog execution is disabled.
