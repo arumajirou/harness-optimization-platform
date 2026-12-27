@@ -22,21 +22,23 @@ Verified through 2026-12-27. `implemented` means code exists; `verified` means t
 | ID | Status | Evidence / remaining distinction |
 |---|---|---|
 | H01 | partial / verified for task limit and order selection | `_tasks_for_config` in `bootstrap/experiment_runner.py`, `tests/unit/modules/test_executable_tasks.py`; granularity-change mapping and independent improvement evaluation remain |
-| H02 | blocked / deferred | Enabled Supervisor/Worker is rejected before execution; no verified role-delegation executor. `tests/unit/integrations/test_harness_capability_boundaries.py` |
-| H03 | blocked / deferred | Enabled planning is rejected before execution; no verified planner executor. Same boundary test |
+| H02 | complete (local scope) | Supervisor/Worker delegation in order with per-role costs: `tests/unit/integrations/test_local_extended_harness.py:73` |
+| H03 | complete (local scope) | Planning/failure-replan call accounting; no timeout retry: `tests/unit/integrations/test_local_extended_harness.py:112` |
 | H04 | partial / verified for allowlist and allowed_tools enforcement | `tests/unit/integrations/test_harness_capability_boundaries.py`, `tests/unit/integrations/test_harness_execution.py`; priority-based tool selection remains partial |
 | H05 | implemented / verified for known nonzero retry and no timeout retry | `tests/unit/integrations/test_harness_execution.py` |
 | H06 | implemented / verified for mandatory/allowed verifier and execution order | `tests/unit/integrations/test_verification_order.py` |
 | H07 | implemented / verified for bounded timeout and no blind retry | `tests/unit/integrations/test_harness_execution.py`, `modules/operations/goal_run.py` |
 | H08 | partial | `max_chars` truncation is verified in `tests/unit/integrations/test_harness_execution.py`; full history/memory optimization remains |
-| H09 | blocked / deferred | Memory-enabled execution is rejected; test-split and secret-protection validation exists. Same boundary test |
-| H10 | blocked / deferred | Only single-agent execution is verified; multi-agent counts are rejected. Same boundary test |
-| H11 | blocked / deferred | Parallel, DAG and event-driven execution are rejected; sequential execution is verified. Same boundary test |
+| H09 | complete (local scope) | `LocalMemory` save/search/forget, safe context injection, test-split/secret rejection: `tests/unit/integrations/test_local_extended_harness.py:164`, `:181`, `:223` |
+| H10 | complete (local scope) | Per-role commands/costs, concurrency, workspace isolation: `tests/unit/integrations/test_local_extended_harness.py:242` |
+| H11 | complete (local scope) | Parallel/DAG/event-driven steps with dependency/input flow and event order; invalid graph rejected: `tests/unit/integrations/test_local_extended_harness.py:286`, `:320`, `:373` |
 | H12 | partial | Local workspace profile is verified; Docker/Firecracker/gVisor/VM/GPU profiles remain blocked |
 | H13 | partial / verified for allowed_paths diff enforcement | `tests/unit/integrations/test_harness_execution.py`; automatic correction/revert policy remains partial |
-| H14 | blocked / deferred | Enabled skills are rejected before execution; no verified skill executor. Same boundary test |
+| H14 | complete (local scope) | Fixed-version skill trigger/false-trigger records; nested command allowlist: `tests/unit/integrations/test_local_extended_harness.py:387`, `:458` |
 | H15 | partial / verified for command/output redaction and applied-surface evidence | `integrations/sandboxes/local.py`, `infrastructure/persistence/sqlite_store.py`; full model/tool provenance remains incomplete |
 | H16 | partial / verified for command allowlist, workspace isolation and redaction | `integrations/sandboxes/local.py`, `tests/unit/integrations/test_harness_capability_boundaries.py`; external guardrails remain deferred |
+
+Note for H02/H03/H09/H10/H11/H14: "complete (local scope)" is verified by the local subprocess executor `LocalHarnessExecutor` (`src/optimizer_platform/integrations/sandboxes/local_harness.py:37`; bootstrap wiring `src/optimizer_platform/bootstrap/runtime.py:217`). Re-run 2026-12-27 (exit 0): `tests/unit/integrations/test_local_extended_harness.py` 11 passed; `tests/unit/integrations/test_local_extended_harness_review.py` 24 passed (13 test functions, parametrized). The base `LocalSandboxRunner` alone still rejects these surfaces: `tests/unit/integrations/test_harness_capability_boundaries.py` 8 passed (same re-run). Docker/GPU and other live profiles remain NOT_RUN.
 
 ## A01–A15
 
@@ -45,8 +47,8 @@ Verified through 2026-12-27. `implemented` means code exists; `verified` means t
 | A01 | implemented / verified | Capability rejection before startup/billing: `tests/integration/test_port_orchestration.py`, runtime config validation |
 | A02 | implemented / verified | Unknown cost cannot promote: `tests/integration/test_port_orchestration.py`, `tests/integration/test_executable_recovery.py` |
 | A03 | implemented / verified | Zero/N/A/unknown cost and config round-trip: `tests/integration/test_contract_roundtrip.py` |
-| A04 | implemented / verified | Candidate and adapter export/import hash tests: `tests/unit/modules/test_config_export.py`, `tests/unit/integrations/test_optuna_adapter.py`, `tests/unit/integrations/test_cli_adapter.py` |
-| A05 | implemented / verified | Malformed JSON and nonzero CLI upstream: `tests/unit/integrations/test_cli_adapter.py` |
+| A04 | implemented / verified | Candidate and adapter export/import hash tests: `tests/unit/modules/test_config_export.py`, `tests/unit/integrations/test_optuna_adapter.py`, `tests/unit/integrations/test_cli_optimizer_adapter.py:110` (export roundtrip) |
+| A05 | implemented / verified | Malformed JSON and nonzero CLI upstream: `tests/unit/integrations/test_cli_optimizer_adapter.py:60` (malformed), `:72`/`:99` (nonzero exit); timeout not retried: `:84` |
 | A06 | implemented / verified | Timeout is not retried and uncertain execution is held: `tests/unit/integrations/test_openai_compatible.py`, `tests/integration/test_executable_recovery.py` |
 | A07 | partial | Crash recovery is verified at settlement and several legacy boundaries; a complete per-boundary fault-injection matrix remains. `tests/integration/test_executable_recovery.py`, `tests/integration/test_start_failure_recovery.py` |
 | A08 | implemented / verified | Trusted baseline and tamper tests: `tests/unit/modules/test_trusted_evaluation_boundaries.py` |
@@ -75,7 +77,9 @@ The authoritative machine-readable status is `catalog/oss_adapters.yaml`; operat
 
 ## Final verification (2026-12-27)
 
-- System Python full suite: `270 passed, 3 skipped`; optional Optuna/Opik environment full suite: `273 passed`.
-- `compileall`, fake-demo, executable Optuna/loopback example, relative-link checks (35 checked / 0 missing), YAML parsing (4 files), and Git diff checks passed.
+- System Python full suite: `445 passed + 3 skipped` (448 collected), exit 0 — re-run 2026-12-27 at fact-check HEAD `6a75561`: `PYTHONPATH=src python3 -m pytest tests -q` (log: `/mnt/e/huggingface/tmp/opencode/fc-pytest-system.log`). Optional Optuna/Opik environment full suite: `448 passed`, exit 0 — same re-run: `PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest tests -o addopts='' -q` (log: `/mnt/e/huggingface/tmp/opencode/fc-pytest-venv.log`). Historical (at `7c16a99`): `270 passed, 3 skipped` (system) and `273 passed` (venv).
+- `compileall`, fake-demo, executable Optuna/loopback example, and Git diff checks passed (exit 0; same 2026-12-27 fact-check re-run).
+- Documentation checks: `python3 scripts/check_docs.py` (procedure: `docs/implementation/VALIDATION.md` 「文書検査」 section) — re-run 2026-12-27, exit 0: `links: 39 checked / 0 missing` (all tracked `.md` files; links inside code spans/fences are excluded), `yaml: 5/5 parsed`. Historical (procedure undocumented at the time): `35 checked / 0 missing`, YAML parsing `4 files`.
+- Targeted re-run 2026-12-27 for the H02/H03/H09/H10/H11/H14 and A04/A05 evidence above (exit 0): `tests/unit/integrations/test_local_extended_harness.py` 11 passed, `test_local_extended_harness_review.py` 24 passed, `test_harness_capability_boundaries.py` 8 passed, `test_cli_optimizer_adapter.py` 6 passed — 49 passed total.
 - Executable example evidence: `first_exit=0`, `restart_exit=0`, `rollback_exit=0`, `mock_model_calls=4`.
-- The requested local commit was denied by shell permission (`permission.rejected`). No commit, push, or remote merge was completed; the staged implementation remains uncommitted. Live A15 and the blocked/deferred items above remain unverified.
+- Commit status: at fact-check HEAD `6a75561` (2026-12-27) the implementation and documentation were committed; the working tree carries only the untracked `docs/implementation/FULL_COMPLETION_ROADMAP.md`. Historical: an earlier requested local commit was denied by shell permission (`permission.rejected`); this branch has not been pushed or merged remotely. Live A15 and the remaining live/deferred items (external API, Docker/GPU/VM profiles, OSS I3/I4) remain NOT_RUN/unverified.
