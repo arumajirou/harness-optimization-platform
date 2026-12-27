@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import uuid
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -14,7 +15,12 @@ from typing import Any, Iterator
 from optimizer_platform.contracts.candidate import CandidateVersion, canonical_hash
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.events import Event
-from optimizer_platform.contracts.execution import CostBreakdown, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    CostBreakdown,
+    ExecutionIntent,
+    ExecutionRequest,
+    ExecutionResult,
+)
 from optimizer_platform.modules.experiments.domain import BudgetError, TrialError
 from optimizer_platform.modules.registry.domain import CandidateModified, Deployment, PromotionConflict
 
@@ -82,6 +88,15 @@ CREATE TABLE IF NOT EXISTS trial_executions (
     idempotency_key TEXT PRIMARY KEY,
     experiment_id TEXT NOT NULL,
     result_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS execution_intents (
+    idempotency_key TEXT PRIMARY KEY,
+    experiment_id TEXT NOT NULL,
+    trial_id TEXT NOT NULL,
+    reservation_id TEXT NOT NULL,
+    request_json TEXT NOT NULL,
+    dispatch_state TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS evaluations (
     experiment_id TEXT NOT NULL,
@@ -378,6 +393,32 @@ class SqliteStore:
             result.update(json.loads(detail_row[0]))
         return result
 
+    def update_experiment_details(
+        self, experiment_id: str, details: dict[str, Any]
+    ) -> None:
+        """Merge executable/runtime metadata without discarding existing fields."""
+
+        with self._write():
+            row = self._conn.execute(
+                "SELECT details_json FROM experiment_details WHERE experiment_id = ?",
+                (experiment_id,),
+            ).fetchone()
+            if row is None:
+                exists = self._conn.execute(
+                    "SELECT 1 FROM experiments WHERE experiment_id = ?", (experiment_id,)
+                ).fetchone()
+                if exists is None:
+                    raise KeyError(f"unknown experiment {experiment_id}")
+                current: dict[str, Any] = {}
+            else:
+                current = json.loads(row[0])
+            current.update(dict(details))
+            self._conn.execute(
+                "INSERT INTO experiment_details (experiment_id, details_json) VALUES (?, ?)"
+                " ON CONFLICT(experiment_id) DO UPDATE SET details_json = excluded.details_json",
+                (experiment_id, _dumps(current)),
+            )
+
     def get_candidate(self, content_hash: str) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT content_hash, payload, created_at FROM candidates WHERE content_hash = ?",
@@ -509,13 +550,36 @@ class SqliteStore:
         attempt: int,
         idempotency_key: str,
         status: str = "RUNNING",
+        request: ExecutionRequest | None = None,
     ) -> str:
         """Atomically reserve budget and persist the durable execution intent."""
 
         if isinstance(amount_micro_usd, bool) or not isinstance(amount_micro_usd, int) or amount_micro_usd <= 0:
             raise BudgetError("reservation must be a positive integer")
+        if request is not None and (
+            request.idempotency_key != idempotency_key
+            or request.config_hash != candidate_hash
+            or request.task_revision != task_revision
+            or request.environment_revision != environment_revision
+            or request.attempt != attempt
+        ):
+            raise ValueError("execution request does not match trial identity")
         with self._write():
             reservation_id = self._reserve_in_transaction(experiment_id, amount_micro_usd)
+            if request is not None:
+                request = replace(request, reservation_id=reservation_id)
+                self._conn.execute(
+                    "INSERT INTO execution_intents VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        idempotency_key,
+                        experiment_id,
+                        trial_id,
+                        reservation_id,
+                        _dumps(request),
+                        "PENDING",
+                        _utcnow(),
+                    ),
+                )
             self._conn.execute(
                 "INSERT INTO trials (trial_id, experiment_id, candidate_hash, task_revision, attempt,"
                 " idempotency_key, status, reserved_cost, actual_cost, reservation_id, environment_revision)"
@@ -556,6 +620,10 @@ class SqliteStore:
                 "UPDATE trials SET status = 'START_FAILED', reservation_id = NULL WHERE trial_id = ?",
                 (trial_id,),
             )
+            self._conn.execute(
+                "UPDATE execution_intents SET dispatch_state = 'START_FAILED' WHERE trial_id = ?",
+                (trial_id,),
+            )
 
     def restart_trial(self, trial_id: str, amount_micro_usd: int) -> str:
         """Atomically reserve budget again for a trial whose start failed."""
@@ -573,6 +641,20 @@ class SqliteStore:
                 "UPDATE trials SET status = 'RUNNING', reservation_id = ?, reserved_cost = ? WHERE trial_id = ?",
                 (reservation_id, amount_micro_usd, trial_id),
             )
+            intent_row = self._conn.execute(
+                "SELECT idempotency_key, request_json FROM execution_intents WHERE trial_id = ?",
+                (trial_id,),
+            ).fetchone()
+            if intent_row is not None:
+                request = replace(
+                    ExecutionRequest(**json.loads(intent_row[1])),
+                    reservation_id=reservation_id,
+                )
+                self._conn.execute(
+                    "UPDATE execution_intents SET reservation_id = ?, request_json = ?, dispatch_state = 'PENDING'"
+                    " WHERE idempotency_key = ?",
+                    (reservation_id, _dumps(request), intent_row[0]),
+                )
             return reservation_id
 
     def add_reservation(self, experiment_id: str, amount_micro_usd: int) -> str:
@@ -767,12 +849,87 @@ class SqliteStore:
                 " ON CONFLICT(idempotency_key) DO UPDATE SET result_json = excluded.result_json",
                 (result.idempotency_key, experiment_id, _dumps(result)),
             )
+            intent_state = (
+                "COMPLETED"
+                if result.is_terminal() and not result.requires_reconciliation
+                else "UNCERTAIN"
+            )
+            self._conn.execute(
+                "UPDATE execution_intents SET dispatch_state = ? WHERE idempotency_key = ?",
+                (intent_state, result.idempotency_key),
+            )
 
     def get_execution(self, idempotency_key: str) -> ExecutionResult | None:
         row = self._conn.execute(
             "SELECT result_json FROM trial_executions WHERE idempotency_key = ?", (idempotency_key,)
         ).fetchone()
         return _result_from_dict(json.loads(row[0])) if row else None
+
+    def save_execution_intent(
+        self,
+        *,
+        experiment_id: str,
+        trial_id: str,
+        reservation_id: str,
+        request: ExecutionRequest,
+    ) -> None:
+        if request.reservation_id != reservation_id:
+            raise ValueError("execution intent reservation mismatch")
+        with self._write():
+            self._conn.execute(
+                "INSERT INTO execution_intents VALUES (?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(idempotency_key) DO UPDATE SET"
+                " trial_id = excluded.trial_id, reservation_id = excluded.reservation_id,"
+                " request_json = excluded.request_json, dispatch_state = 'PENDING', created_at = excluded.created_at",
+                (
+                    request.idempotency_key,
+                    experiment_id,
+                    trial_id,
+                    reservation_id,
+                    _dumps(request),
+                    "PENDING",
+                    _utcnow(),
+                ),
+            )
+
+    def release_reservation(self, reservation_id: str) -> None:
+        with self._write():
+            row = self._conn.execute(
+                "SELECT settled FROM budget_reservations WHERE reservation_id = ?",
+                (reservation_id,),
+            ).fetchone()
+            if row is None or row[0]:
+                raise BudgetError("unknown or already-settled reservation")
+            self._conn.execute("DELETE FROM budget_reservation_details WHERE reservation_id = ?", (reservation_id,))
+            self._conn.execute("DELETE FROM budget_reservations WHERE reservation_id = ?", (reservation_id,))
+
+    def get_execution_intent(self, idempotency_key: str) -> ExecutionIntent | None:
+        row = self._conn.execute(
+            "SELECT experiment_id, trial_id, reservation_id, request_json, dispatch_state"
+            " FROM execution_intents WHERE idempotency_key = ?",
+            (idempotency_key,),
+        ).fetchone()
+        if row is None:
+            return None
+        return ExecutionIntent(
+            experiment_id=row[0],
+            trial_id=row[1],
+            reservation_id=row[2],
+            request=ExecutionRequest(**json.loads(row[3])),
+            dispatch_state=row[4],
+        )
+
+    def mark_execution_intent(self, idempotency_key: str, dispatch_state: str) -> None:
+        allowed = {"PENDING", "DISPATCHING", "DISPATCHED", "COMPLETED", "UNCERTAIN", "START_FAILED"}
+        if dispatch_state not in allowed:
+            raise ValueError("invalid execution intent state")
+        with self._write():
+            cursor = self._conn.execute(
+                "UPDATE execution_intents SET dispatch_state = ? WHERE idempotency_key = ?",
+                (dispatch_state, idempotency_key),
+            )
+            if cursor.rowcount == 0:
+                raise KeyError(f"unknown execution intent {idempotency_key}")
 
     def record_event(self, event: Event) -> None:
         event_id = event.event_id or uuid.uuid4().hex

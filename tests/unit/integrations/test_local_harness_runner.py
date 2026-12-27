@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib
+import os
+import signal
 import sys
 from pathlib import Path
 
@@ -92,6 +94,36 @@ def test_timeout_is_not_blindly_retried(tmp_path) -> None:
     assert result.terminal_status == "TIMED_OUT"
     assert result.output["attempts"] == 1
     assert result.output["timed_out"] is True
+
+
+def test_timeout_cancels_spawned_process_group(tmp_path) -> None:
+    pid_path = tmp_path / "child.pid"
+    script = (
+        "import subprocess,sys,time; "
+        "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+        "open(sys.argv[1],'w').write(str(p.pid)); time.sleep(60)"
+    )
+    command = (sys.executable, "-c", script, str(pid_path))
+    runner = _runner_class()(tmp_path / "workspaces", allowed_commands={command})
+
+    result = runner.run(
+        _request(
+            command,
+            {"stop_policy": {"timeout_seconds": 0.2}},
+            tmp_path,
+        )
+    )
+
+    assert result.terminal_status == "TIMED_OUT"
+    child_pid = int(pid_path.read_text())
+    try:
+        with pytest.raises(ProcessLookupError):
+            os.kill(child_pid, 0)
+    finally:
+        try:
+            os.kill(child_pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 
 def test_context_limit_and_diff_scope_are_enforced(tmp_path) -> None:

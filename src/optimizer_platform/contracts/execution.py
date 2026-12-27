@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,6 +20,38 @@ COST_CATEGORIES = (
 # category distinguishable from both measured zero and an unmeasured value.
 NOT_APPLICABLE = "NOT_APPLICABLE"
 CostValue = int | None | str
+
+
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)(api[_-]?key|token|password|secret)(\s*=\s*)\S+"
+)
+_SECRET_FLAG = re.compile(
+    r"(?i)(--(?:api[_-]?key|token|password|secret))(\s+)\S+"
+)
+_SENSITIVE_KEY = re.compile(r"(?i)(api[_-]?key|token|password|secret|credential)")
+
+
+def _redact_text(value: str, limit: int = 4000) -> str:
+    value = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", value)
+    value = _SECRET_FLAG.sub(r"\1\2[REDACTED]", value)
+    return value[:limit]
+
+
+def redact_config(value: Any) -> Any:
+    """Return a persistent metadata copy without credential values."""
+
+    if isinstance(value, Mapping):
+        return {
+            key: "[REDACTED]"
+            if isinstance(key, str) and _SENSITIVE_KEY.search(key)
+            else redact_config(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact_config(item) for item in value]
+    if isinstance(value, str):
+        return _redact_text(value)
+    return value
 
 
 @dataclass(frozen=True)
@@ -95,6 +128,10 @@ class ExecutionNotStarted(Exception):
     """
 
 
+class ExecutionReconciliationRequired(RuntimeError):
+    """An intent exists but its outcome is unavailable; do not dispatch again."""
+
+
 @dataclass(frozen=True)
 class ExecutionRequest:
     config_hash: str
@@ -106,6 +143,28 @@ class ExecutionRequest:
     config: Mapping[str, Any] | None = None
     task: Mapping[str, Any] | None = None
     verifier_revision: str | None = None
+
+
+@dataclass(frozen=True)
+class ExecutionIntent:
+    experiment_id: str
+    trial_id: str
+    reservation_id: str
+    request: ExecutionRequest
+    dispatch_state: str = "PENDING"
+
+    def __post_init__(self) -> None:
+        if self.dispatch_state not in {
+            "PENDING",
+            "DISPATCHING",
+            "DISPATCHED",
+            "COMPLETED",
+            "UNCERTAIN",
+            "START_FAILED",
+        }:
+            raise ValueError("invalid execution intent state")
+        if self.request.reservation_id != self.reservation_id:
+            raise ValueError("execution intent reservation mismatch")
 
 
 @dataclass(frozen=True)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -21,6 +22,7 @@ from optimizer_platform.contracts.execution import (
     ExecutionNotStarted,
     ExecutionRequest,
     ExecutionResult,
+    redact_config,
 )
 from optimizer_platform.contracts.harness import validate_harness_config
 from optimizer_platform.contracts.sandbox import SandboxRequest, SandboxResult
@@ -72,9 +74,6 @@ _SECRET_ASSIGNMENT = re.compile(
 _SECRET_FLAG = re.compile(
     r"(?i)(--(?:api[_-]?key|token|password|secret))(\s+)\S+"
 )
-_SENSITIVE_KEY = re.compile(r"(?i)(api[_-]?key|token|password|secret|credential)")
-
-
 def _safe_text(value: bytes | str | None, limit: int = 4000) -> str:
     text = value.decode("utf-8", "replace") if isinstance(value, bytes) else (value or "")
     text = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", text)
@@ -85,18 +84,7 @@ def _safe_text(value: bytes | str | None, limit: int = 4000) -> str:
 def _safe_config(value: Any) -> Any:
     """Return a persistent metadata copy without credential values."""
 
-    if isinstance(value, Mapping):
-        return {
-            key: "[REDACTED]"
-            if isinstance(key, str) and _SENSITIVE_KEY.search(key)
-            else _safe_config(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, (list, tuple)):
-        return [_safe_config(item) for item in value]
-    if isinstance(value, str):
-        return _safe_text(value)
-    return value
+    return redact_config(value)
 
 
 class LocalSandboxRunner:
@@ -172,10 +160,8 @@ class LocalSandboxRunner:
                 "unsupported or weakening security control requested"
             )
         diff = config.get("diff_policy")
-        if isinstance(diff, Mapping) and (
-            diff.get("auto_fix", False) or diff.get("revert_on_failure", False)
-        ):
-            raise UnsupportedCapability("automatic diff correction/revert is not verified")
+        if isinstance(diff, Mapping) and diff.get("auto_fix", False):
+            raise UnsupportedCapability("automatic diff correction is not verified")
 
     def _cost(self, elapsed: float, retry_elapsed: float, attempts: int) -> CostBreakdown:
         if self._rate is None:
@@ -194,27 +180,74 @@ class LocalSandboxRunner:
         )
 
     @staticmethod
-    def _allowed_diff(workspace: Path, allowed_paths: list[str]) -> list[str]:
+    def _context_text(
+        task: Mapping[str, Any], context_policy: Mapping[str, Any]
+    ) -> tuple[str, bool, bool, int, int]:
+        """Compose operator-supplied context without reading hidden files."""
+
+        parts = [str(task.get("input", ""))]
+        if context_policy.get("include_history", False):
+            history = task.get("history", "")
+            if isinstance(history, (list, tuple)):
+                parts.extend(str(item) for item in history)
+            elif history:
+                parts.append(str(history))
+        related = task.get("related_files", [])
+        if isinstance(related, str):
+            related = [related]
+        if not isinstance(related, (list, tuple)):
+            raise ValueError("task.related_files must be a list of strings")
+        if any(not isinstance(item, str) for item in related):
+            raise ValueError("task.related_files must be a list of strings")
+        parts.extend(related)
+        text = " ".join(part for part in parts if part)
+        chars_before = len(text)
+        compressed = bool(context_policy.get("compress", False))
+        if compressed:
+            text = " ".join(text.split())
+        chars_after = len(text)
+        max_chars = context_policy.get("max_chars")
+        truncated = max_chars is not None and chars_after > max_chars
+        if max_chars is not None:
+            text = text[:max_chars]
+        return text, truncated, compressed, chars_before, chars_after
+
+    @staticmethod
+    def _allowed_diff(
+        workspace: Path,
+        allowed_paths: list[str],
+        initial_input: bytes | None = None,
+    ) -> list[str]:
         violations: list[str] = []
+        input_path = workspace / "input.txt"
+        if initial_input is not None and (
+            not input_path.exists() or input_path.read_bytes() != initial_input
+        ):
+            violations.append("input.txt")
         for path in sorted(workspace.rglob("*")):
             if not path.is_file() or path.name == "input.txt":
                 continue
             relative = path.relative_to(workspace).as_posix()
             if not any(PurePosixPath(relative).match(pattern) for pattern in allowed_paths):
                 violations.append(relative)
-        return violations
+        return sorted(set(violations))
 
     @staticmethod
     def _output(
         request: ExecutionRequest,
         task: Mapping[str, Any],
         command: tuple[str, ...],
+        selected_tool: str,
         workspace: Path,
         completed: subprocess.CompletedProcess[bytes] | None,
         exc: subprocess.TimeoutExpired | None,
         attempts: int,
         context_truncated: bool,
+        context_compressed: bool,
+        context_chars_before: int,
+        context_chars_after: int,
         diff_violations: list[str],
+        diff_reverted: list[str],
     ) -> dict[str, Any]:
         metadata = {
             key: _safe_text(str(value))
@@ -226,14 +259,18 @@ class LocalSandboxRunner:
             "task": metadata,
             "workspace": str(workspace),
             "command": [_safe_text(argument) for argument in command],
-            "selected_tool": _safe_text(command[0]),
+            "selected_tool": _safe_text(selected_tool),
             "returncode": None if completed is None else completed.returncode,
             "stdout": _safe_text(exc.stdout if exc is not None else completed.stdout),
             "stderr": _safe_text(exc.stderr if exc is not None else completed.stderr),
             "timed_out": exc is not None,
             "attempts": attempts,
             "context_truncated": context_truncated,
+            "context_compressed": context_compressed,
+            "context_chars_before": context_chars_before,
+            "context_chars_after": context_chars_after,
             "diff_violations": diff_violations,
+            "diff_reverted": diff_reverted,
             "verification_order": [
                 _safe_text(str(item))
                 for item in request.config.get("verification_order", ())
@@ -268,39 +305,94 @@ class LocalSandboxRunner:
             config=_safe_config(request.config),
         )
 
-    def run(self, request: ExecutionRequest) -> ExecutionResult:
-        if not isinstance(request.task, Mapping) or not isinstance(request.config, Mapping):
-            raise ValueError("local sandbox requires request.task and request.config")
-        self._validate_config(request.config)
-        task = dict(request.task)
+    def _select_command(
+        self, task: Mapping[str, Any], config: Mapping[str, Any]
+    ) -> tuple[tuple[str, ...], str]:
         raw_command = task.get("command", ())
         if isinstance(raw_command, (str, bytes)) or not raw_command:
             raise UnsupportedCapability("task command must be a non-empty argument vector")
         command = tuple(raw_command)
         if any(not isinstance(argument, str) or not argument for argument in command):
             raise UnsupportedCapability("task command must contain non-empty strings")
+
+        selected_tool = command[0]
+        candidates = task.get("tool_candidates")
+        if candidates is not None:
+            if not isinstance(candidates, Mapping):
+                raise UnsupportedCapability("task.tool_candidates must be a mapping")
+            candidate_commands: dict[str, tuple[str, ...]] = {}
+            for name, candidate in candidates.items():
+                if not isinstance(name, str) or not name:
+                    raise UnsupportedCapability("tool candidate names must be non-empty strings")
+                if isinstance(candidate, (str, bytes)) or not candidate:
+                    raise UnsupportedCapability("tool candidate command must be an argv array")
+                candidate_command = tuple(candidate)
+                if any(
+                    not isinstance(argument, str) or not argument
+                    for argument in candidate_command
+                ):
+                    raise UnsupportedCapability("tool candidate command must contain non-empty strings")
+                candidate_commands[name] = candidate_command
+
+            tool_policy = config.get("tool_policy", {})
+            if not isinstance(tool_policy, Mapping):
+                tool_policy = {}
+            allowed_tools = tool_policy.get("allowed_tools")
+            top_level_allowlist = config.get("tool_allowlist")
+            priority = tool_policy.get("priority")
+            if priority is None:
+                requested = task.get("selected_tool")
+                if requested is None:
+                    matches = [
+                        name for name, value in candidate_commands.items() if value == command
+                    ]
+                    requested = matches[0] if matches else None
+                priority = [requested] if requested is not None else sorted(candidate_commands)
+            for name in priority:
+                candidate_command = candidate_commands.get(name)
+                if candidate_command is None:
+                    continue
+                if allowed_tools is not None and name not in allowed_tools:
+                    continue
+                if top_level_allowlist is not None and name not in top_level_allowlist:
+                    continue
+                if candidate_command not in self._allowed_commands:
+                    continue
+                command = candidate_command
+                selected_tool = name
+                break
+            else:
+                raise UnsupportedCapability("no allowed tool candidate is operator-approved")
+
         if command not in self._allowed_commands:
             raise UnsupportedCapability("task command is not in the operator allowlist")
-
-        tool_allowlist = request.config.get("tool_allowlist")
-        if tool_allowlist is not None and command[0] not in tool_allowlist:
+        tool_allowlist = config.get("tool_allowlist")
+        if tool_allowlist is not None and selected_tool not in tool_allowlist:
             raise UnsupportedCapability("task tool is outside the tool allowlist")
-        tool_policy = request.config.get("tool_policy")
+        tool_policy = config.get("tool_policy")
         if isinstance(tool_policy, Mapping):
             allowed_tools = tool_policy.get("allowed_tools")
-            if allowed_tools is not None and command[0] not in allowed_tools:
+            if allowed_tools is not None and selected_tool not in allowed_tools:
                 raise UnsupportedCapability("task tool is outside the tool allowlist")
+        return command, selected_tool
+
+    def run(self, request: ExecutionRequest) -> ExecutionResult:
+        if not isinstance(request.task, Mapping) or not isinstance(request.config, Mapping):
+            raise ValueError("local sandbox requires request.task and request.config")
+        self._validate_config(request.config)
+        task = dict(request.task)
+        command, selected_tool = self._select_command(task, request.config)
 
         stop_policy = request.config.get("stop_policy", {})
         timeout = min(
             self._timeout, float(stop_policy.get("timeout_seconds", self._timeout))
         )
         context_policy = request.config.get("context_policy", {})
-        max_chars = context_policy.get("max_chars")
-        input_text = str(task.get("input", ""))
-        truncated = max_chars is not None and len(input_text) > max_chars
-        if max_chars is not None:
-            input_text = input_text[:max_chars]
+        if not isinstance(context_policy, Mapping):
+            raise ValueError("context_policy must be a mapping")
+        input_text, truncated, compressed, chars_before, chars_after = self._context_text(
+            task, context_policy
+        )
 
         retry_policy = request.config.get("retry_policy", {})
         max_attempts = retry_policy.get("max_attempts", 1)
@@ -317,6 +409,7 @@ class LocalSandboxRunner:
             )
         )
         (workspace / "input.txt").write_text(input_text, encoding="utf-8")
+        initial_input = (workspace / "input.txt").read_bytes()
 
         attempts = 0
         retry_elapsed = 0.0
@@ -325,7 +418,7 @@ class LocalSandboxRunner:
             attempts += 1
             attempt_started = time.monotonic()
             try:
-                completed = subprocess.run(
+                process = subprocess.Popen(
                     command,
                     cwd=workspace,
                     env={
@@ -334,16 +427,31 @@ class LocalSandboxRunner:
                         "LANG": "C.UTF-8",
                     },
                     stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    timeout=timeout,
-                    check=False,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
                     shell=False,
+                    start_new_session=True,
                 )
+            except OSError as exc:
+                # Do not include the command or OS error text in an exception:
+                # either can contain an operator-supplied credential.
+                raise ExecutionNotStarted(
+                    f"could not start allowlisted command: {type(exc).__name__}"
+                ) from exc
+            try:
+                stdout, stderr = process.communicate(timeout=timeout)
             except subprocess.TimeoutExpired as exc:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except OSError:
+                    process.kill()
+                process.communicate()
                 elapsed = time.monotonic() - started
                 output = self._output(
-                    request, task, command, workspace, None, exc, attempts,
-                    truncated, [],
+                    request, task, command, selected_tool, workspace, None, exc, attempts,
+                    truncated, compressed, chars_before, chars_after, [], [],
                 )
                 return self._result(
                     request,
@@ -354,12 +462,9 @@ class LocalSandboxRunner:
                     attempts=attempts,
                     timed_out=True,
                 )
-            except OSError as exc:
-                # Do not include the command or OS error text in an exception:
-                # either can contain an operator-supplied credential.
-                raise ExecutionNotStarted(
-                    f"could not start allowlisted command: {type(exc).__name__}"
-                ) from exc
+            completed = subprocess.CompletedProcess(
+                command, process.returncode, stdout, stderr
+            )
             if completed.returncode != 0 and retry_on_nonzero and attempts < max_attempts:
                 retry_elapsed += time.monotonic() - attempt_started
                 if backoff:
@@ -370,13 +475,22 @@ class LocalSandboxRunner:
         elapsed = time.monotonic() - started
         diff_policy = request.config.get("diff_policy")
         diff_violations: list[str] = []
+        diff_reverted: list[str] = []
         if isinstance(diff_policy, Mapping) and "allowed_paths" in diff_policy:
             diff_violations = self._allowed_diff(
-                workspace, list(diff_policy["allowed_paths"])
+                workspace, list(diff_policy["allowed_paths"]), initial_input
             )
+            if diff_violations and diff_policy.get("revert_on_failure", False):
+                for relative in diff_violations:
+                    path = workspace / relative
+                    if relative == "input.txt":
+                        path.write_bytes(initial_input)
+                    elif path.is_file() or path.is_symlink():
+                        path.unlink()
+                    diff_reverted.append(relative)
         output = self._output(
-            request, task, command, workspace, completed, None, attempts,
-            truncated, diff_violations,
+            request, task, command, selected_tool, workspace, completed, None, attempts,
+            truncated, compressed, chars_before, chars_after, diff_violations, diff_reverted,
         )
         status = "SUCCEEDED" if completed.returncode == 0 and not diff_violations else "FAILED"
         return self._result(
