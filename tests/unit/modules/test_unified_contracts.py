@@ -10,13 +10,27 @@ from optimizer_platform.contracts.ports import (
     HarnessRunner,
     ModelBackend,
     Optimizer,
+    Sandbox,
+    TelemetrySink,
+    TrainingPort,
 )
 
 
 def test_canonical_ports_are_runtime_checkable():
     assert all(
         isinstance(port, type)
-        for port in (HarnessRunner, Optimizer, Evaluator, ModelBackend, CandidateRegistry, BudgetAccounting, EventStore)
+        for port in (
+            HarnessRunner,
+            Optimizer,
+            Evaluator,
+            ModelBackend,
+            CandidateRegistry,
+            BudgetAccounting,
+            EventStore,
+            Sandbox,
+            TelemetrySink,
+            TrainingPort,
+        )
     )
 
 

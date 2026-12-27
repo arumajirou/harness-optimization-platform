@@ -15,6 +15,26 @@ def _harness_module():
     return importlib.import_module("optimizer_platform.contracts.harness")
 
 
+def test_candidate_proposal_validates_additional_verifiers() -> None:
+    with pytest.raises(ProposalRejected):
+        CandidateProposal(
+            optimizer_source="test",
+            parent_hash="p" * 64,
+            changed_fields=("additional_verifiers",),
+            config_diff={"additional_verifiers": "not-a-list"},
+        )
+
+
+def test_optuna_proposal_rejects_non_numeric_search_space_value() -> None:
+    with pytest.raises(ProposalRejected):
+        CandidateProposal(
+            optimizer_source="optuna",
+            parent_hash="p" * 64,
+            changed_fields=("retry_policy",),
+            config_diff={"retry_policy": "not-numeric"},
+        )
+
+
 def test_harness_surfaces_are_editable_but_mandatory_policy_is_protected() -> None:
     proposal = CandidateProposal(
         optimizer_source="test",

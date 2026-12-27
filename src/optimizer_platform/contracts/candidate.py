@@ -16,7 +16,7 @@ from typing import Any, Mapping
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.execution import CostBreakdown
-from optimizer_platform.contracts.harness import HARNESS_SURFACES, validate_harness_config
+from optimizer_platform.contracts.harness import validate_harness_config
 
 PROTECTED_FIELDS = frozenset(
     {
@@ -140,21 +140,25 @@ class CandidateProposal:
             raise ProposalRejected(f"proposal touches non-searchable fields: {sorted(outside)}")
         if set(self.config_diff) != set(self.changed_fields):
             raise ProposalRejected("config_diff keys must match changed_fields")
-        # Older optimizers use scalar values for retry_policy/context_policy.
-        # Keep that legacy search space valid while validating structured H
-        # surfaces and mapping-valued legacy policies.
-        harness_config = {}
-        for field in HARNESS_SURFACES.values():
-            if field not in self.config_diff:
-                continue
-            value = self.config_diff[field]
-            if field in {"retry_policy", "context_policy"} and not isinstance(
-                value, Mapping
-            ):
-                continue
-            harness_config[field] = value
+        validation_diff = dict(self.config_diff)
+        if self.optimizer_source == "optuna":
+            # Optuna's generic contract accepts compact numeric search-space
+            # values. Keep strict mapping validation for structured values.
+            for field in ("reasoning_policy", "retry_policy"):
+                value = validation_diff.get(field)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    if not math.isfinite(value):
+                        raise ProposalRejected(f"{field} must be finite")
+                    validation_diff.pop(field)
+        else:
+            # Older non-Optuna optimizers use scalar legacy policy values.
+            for field in ("reasoning_policy", "retry_policy", "context_policy"):
+                if field in validation_diff and not isinstance(
+                    validation_diff[field], Mapping
+                ):
+                    validation_diff.pop(field)
         try:
-            validate_harness_config(harness_config)
+            validate_harness_config(validation_diff)
         except ValueError as exc:
             raise ProposalRejected(str(exc)) from exc
         # Validate JSON values and recursively detach the proposal from its caller.

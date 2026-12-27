@@ -10,6 +10,7 @@ from optimizer_platform.bootstrap.runtime import (
     build_executable_application,
     load_runtime_config,
 )
+from optimizer_platform.contracts.capabilities import CAP_REASONING_SETTINGS
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.models.model_runner import ModelBackendRunner
@@ -141,4 +142,41 @@ def test_runtime_config_builds_loopback_model_backend_without_connecting(tmp_pat
     application = build_executable_application(store, "e", load_runtime_config(path))
 
     assert isinstance(application.runner, ModelBackendRunner)
+    store.close()
+
+
+def test_runtime_config_preserves_model_backend_options_without_connecting(tmp_path) -> None:
+    config = _config(tmp_path)
+    config["executor"] = "model_backend"
+    config["model_backend"] = {
+        "base_url": "http://127.0.0.1:8080/v1",
+        "model_ref": "mock-model",
+        "api_key_env": None,
+        "timeout_seconds": 2,
+        "max_attempts": 2,
+        "reasoning_policy": {"budget": 1},
+        "reasoning_supported": True,
+        "input_price_micro_usd_per_token": 1,
+        "output_price_micro_usd_per_token": 2,
+        "allow_external": False,
+    }
+    store = SqliteStore(tmp_path / "model-options.sqlite")
+    store.create_experiment(
+        experiment_id="e",
+        baseline={"model_ref": "base"},
+        candidate={"model_ref": "candidate"},
+        budget_limit=10_000_000,
+        quality_floor=0.5,
+        tolerance=0.0,
+        min_samples=2,
+        baseline_quality=1.0,
+        candidate_quality=1.0,
+    )
+
+    application = build_executable_application(
+        store, "e", load_runtime_config(_write(tmp_path, config))
+    )
+
+    assert isinstance(application.runner, ModelBackendRunner)
+    assert application.runner.capabilities().supports(frozenset({CAP_REASONING_SETTINGS}))
     store.close()

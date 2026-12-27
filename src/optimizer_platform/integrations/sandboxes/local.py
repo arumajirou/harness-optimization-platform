@@ -409,6 +409,10 @@ class LocalSandboxRunner:
             )
         )
         (workspace / "input.txt").write_text(input_text, encoding="utf-8")
+        if request.config.get("model_ref") is not None:
+            (workspace / "model_ref.txt").write_text(
+                str(request.config["model_ref"]), encoding="utf-8"
+            )
         initial_input = (workspace / "input.txt").read_bytes()
 
         attempts = 0
@@ -448,6 +452,18 @@ class LocalSandboxRunner:
                 except OSError:
                     process.kill()
                 process.communicate()
+                # The command may have spawned children in its process group.
+                # Wait briefly for those children to be reaped as well, so a
+                # timeout does not return while a killed descendant is a zombie.
+                deadline = time.monotonic() + 1.0
+                while True:
+                    try:
+                        os.killpg(process.pid, 0)
+                    except ProcessLookupError:
+                        break
+                    if time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.005)
                 elapsed = time.monotonic() - started
                 output = self._output(
                     request, task, command, selected_tool, workspace, None, exc, attempts,

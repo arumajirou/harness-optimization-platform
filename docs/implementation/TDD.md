@@ -1,5 +1,35 @@
 # TDD実装仕様
 
+全OSS統合と実運用releaseの完了条件は[FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md)のO01–O08/C01–C10/P01–P15を適用する。各必須条件へ失敗系を含むテストまたは実行証拠を対応づけ、skipを成功として数えない。
+
+## OSS統合の追加受入テスト
+
+以下は実装すべきテスト契約であり、現時点の成功件数を意味しない。各adapterに同じ契約を適用する。詳細は[OSS接続計画](../integrations/OSS_IMPLEMENTATION_PLAN.md)。
+
+| ID | Given / When / Then | レベル |
+|---|---|---|
+| A01 | 未対応surfaceを要求→起動・課金前に拒否 | contract |
+| A02 | 省略費用→unknown、昇格不可 | unit/contract |
+| A03 | JSON/SQLite round-trip→0/N/A/unknownを保持 | integration |
+| A04 | 設定export→再importで完全構成hash一致 | contract |
+| A05 | 壊れたJSON/非ゼロexit→PASSにしない | contract |
+| A06 | 外部timeout→状態不明なら予約保留、盲目的再送なし | integration |
+| A07 | 予約/intent/結果/決済/評価/昇格の各境界でcrash→正しく復旧 | fault injection |
+| A08 | baselineの失敗・異なるtask版・改ざん証跡→保留または拒否 | unit/integration |
+| A09 | candidate合成→最終構成の再評価必須 | integration |
+| A10 | telemetry停止→業務DBと昇格証拠を破壊しない | integration |
+| A11 | 同時予約・同時昇格→総予算と世代を保つ | concurrency |
+| A12 | test splitを探索器が要求→アクセス拒否 | integration |
+| A13 | 範囲外workspace変更→候補拒否、親版不変 | sandbox |
+| A14 | runtime再起動・取消→所有するprocessのみ操作 | integration |
+| A15 | 同一task集合の小規模実接続→品質・費用・復旧の証跡 | opt-in live |
+
+H01–H16の各surfaceには設定をexecutorが実際に適用した証拠が必要。キーを保存するだけの実装を完了としない。H06/H16では必須検査・権限上限を緩める提案の拒否を検証する。
+
+## 検証段階
+
+通常CIはfake/mock契約とSQLiteで外部課金なし。固定版OSSのoffline試験は別job、live試験は予算と実行許可を必須とする。依存未導入によるskipを実接続成功として数えない。Student-t等の数値計算は信頼できる参照値で照合し、二値・小標本・分散ゼロの適用限界を明記する。成功タスク数を連続scoreの暗黙閾値で推測しない。
+
 各スライスは失敗するテストを先に追加し、最小実装、リファクタの順に進める。fake model、fake clock、in-memory registryで外部課金なしに検証する。
 
 | 順 | テスト名 | Given / When / Then |

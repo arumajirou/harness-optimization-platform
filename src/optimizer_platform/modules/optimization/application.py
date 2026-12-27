@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
@@ -38,11 +38,48 @@ def _merge_cost_coverage(proposals: Sequence[CandidateProposal]) -> CostBreakdow
 class ComposedOptimizer:
     """Run optimizers in order and return one proposal for the final config."""
 
-    def __init__(self, optimizers: Sequence[Optimizer]) -> None:
+    def __init__(
+        self,
+        optimizers: Sequence[Optimizer],
+        *,
+        budget_allocations: Mapping[str, int] | None = None,
+        require_disjoint_fields: bool = False,
+    ) -> None:
         if not optimizers:
             raise ValueError("at least one optimizer is required")
         self._optimizers = list(optimizers)
+        names = [optimizer.name() for optimizer in self._optimizers]
+        if budget_allocations is not None:
+            if len(set(names)) != len(names) or set(budget_allocations) != set(names):
+                raise ValueError("budget allocation must name each optimizer exactly once")
+            for amount in budget_allocations.values():
+                if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+                    raise ValueError("budget allocation must be a positive integer")
+        self._budget_allocations = dict(budget_allocations or {})
+        self._require_disjoint_fields = require_disjoint_fields
+        if require_disjoint_fields:
+            seen: set[str] = set()
+            for optimizer in self._optimizers:
+                declare = getattr(optimizer, "editable_fields", None)
+                fields = set(declare()) if callable(declare) else set()
+                overlap = seen & fields
+                if overlap:
+                    raise ValueError(f"optimizer field overlap: {sorted(overlap)}")
+                seen.update(fields)
         self._last_proposals: list[CandidateProposal] = []
+
+    @property
+    def budget_allocations(self) -> dict[str, int]:
+        return dict(self._budget_allocations)
+
+    @property
+    def editable_fields(self) -> tuple[str, ...]:
+        fields: list[str] = []
+        for optimizer in self._optimizers:
+            declare = getattr(optimizer, "editable_fields", None)
+            if callable(declare):
+                fields.extend(declare())
+        return tuple(dict.fromkeys(fields))
 
     def name(self) -> str:
         return "composed(" + ",".join(optimizer.name() for optimizer in self._optimizers) + ")"
@@ -56,8 +93,17 @@ class ComposedOptimizer:
         changed: list[str] = []
         required: set[str] = set()
         self._last_proposals = []
+        seen_fields: set[str] = set()
         for optimizer in self._optimizers:
-            proposal = optimizer.ask(current, context)
+            optimizer_context = dict(context)
+            if self._budget_allocations:
+                optimizer_context["budget_allocation_micro_usd"] = self._budget_allocations[optimizer.name()]
+            proposal = optimizer.ask(current, optimizer_context)
+            if self._require_disjoint_fields:
+                overlap = seen_fields & set(proposal.changed_fields)
+                if overlap:
+                    raise ValueError(f"optimizer field overlap: {sorted(overlap)}")
+                seen_fields.update(proposal.changed_fields)
             proposal.require_capabilities(optimizer.capabilities())
             self._last_proposals.append(proposal)
             required.update(proposal.required_capabilities)

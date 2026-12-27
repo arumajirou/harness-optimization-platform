@@ -6,6 +6,8 @@
 
 ## 要件
 
+ハーネス最適化の正式範囲は[H01–H16](../architecture/HARNESS_OPTIMIZATION.md)、OSS接続の受入条件は[TDD A01–A15](../implementation/TDD.md)を参照する。両者は将来の実装要件を含み、現在のテスト成功だけで全機能完成とはしない。
+
 | ID | 要件 | 受入条件 |
 |---|---|---|
 | R01 | 実行先抽象化 | fake/local/APIを同じTask契約で実行できる |

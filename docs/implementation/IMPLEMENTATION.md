@@ -6,6 +6,8 @@
 
 ## 実装スライス
 
+外部OSSの導入は[OSS接続計画](../integrations/OSS_IMPLEMENTATION_PLAN.md)のI0–I4で進める。各変更でH要件とAテストの対応をPRへ記載し、契約→固定版offline→許可済みliveの順を守る。
+
 [統合プラットフォーム設計](../architecture/INTEGRATED_PLATFORM.md)に従い、以下のfake MVPを共通Control Planeの土台として完成させる。外部OSSごとの実験・候補・予算を独立管理へ分散させず、共通契約へ接続する。個別adapterの採用は契約試験後に決める。
 
 1. モデル、不変条件、hash、設定検証。TDD 1–3を満たす。

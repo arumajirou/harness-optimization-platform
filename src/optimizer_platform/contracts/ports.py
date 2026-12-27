@@ -27,6 +27,8 @@ class ModelResponse:
     text: str
     model_ref: str
     cost_micro_usd: int | None = None
+    usage: dict[str, Any] | None = None
+    cost_basis: str | None = None
 
 
 @runtime_checkable
@@ -54,7 +56,9 @@ class ModelBackend(Protocol):
 @runtime_checkable
 class Sandbox(Protocol):
     def capabilities(self) -> AdapterCapabilities: ...
-    def run(self, request: SandboxRequest) -> SandboxResult: ...
+    def run(
+        self, request: SandboxRequest | ExecutionRequest
+    ) -> SandboxResult | ExecutionResult: ...
 
 
 @runtime_checkable
@@ -129,3 +133,19 @@ class Telemetry(Protocol):
 class Training(Protocol):
     def capabilities(self) -> AdapterCapabilities: ...
     def start(self, request: TrainingRequest) -> TrainingResult: ...
+
+
+@runtime_checkable
+class TelemetrySink(Protocol):
+    """Legacy event-sink boundary retained for executable integrations."""
+
+    def append(self, event: Event) -> None: ...
+
+
+@runtime_checkable
+class TrainingPort(Protocol):
+    """Legacy training boundary; never part of the MVP promotion path."""
+
+    def submit(self, config: dict[str, Any]) -> str: ...
+    def status(self, job_id: str) -> dict[str, Any]: ...
+    def checkpoint(self, job_id: str) -> str: ...

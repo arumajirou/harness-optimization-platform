@@ -94,3 +94,34 @@ def test_cli_adapter_timeout_is_not_retried(tmp_path) -> None:
         adapter.ask(CandidateVersion(config={"model_ref": "m"}), {})
 
     assert error.value.retryable is False
+
+
+def test_cli_adapter_rejects_nonzero_exit(tmp_path) -> None:
+    adapter = CliOptimizerAdapter(
+        adapter_id="failing-cli",
+        command=_command("raise SystemExit(3)"),
+        workspace_root=tmp_path,
+        timeout_seconds=2,
+    )
+    with pytest.raises(CliAdapterError, match="exited 3"):
+        adapter.ask(CandidateVersion(config={"model_ref": "m"}), {})
+
+
+def test_cli_adapter_export_config_roundtrips_complete_candidate(tmp_path) -> None:
+    script = (
+        "import json,sys; request=json.load(sys.stdin); "
+        "print(json.dumps({'parent_hash':request['parent_hash'],'changed_fields':['prompt_ref'],"
+        "'config_diff':{'prompt_ref':'p2'},'required_capabilities':[],'cost_breakdown':" + json.dumps(_cost()) + "}))"
+    )
+    adapter = CliOptimizerAdapter(
+        adapter_id="fake-cli",
+        command=_command(script),
+        workspace_root=tmp_path,
+        timeout_seconds=2,
+    )
+    parent = CandidateVersion(config={"model_ref": "m", "prompt_ref": "p1"})
+    proposal = adapter.ask(parent, {})
+
+    restored = import_candidate_config(adapter.export_config())
+
+    assert restored.hash == compose_candidate(parent, proposal).hash

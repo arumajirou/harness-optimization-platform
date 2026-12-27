@@ -8,10 +8,12 @@ from typing import Any, Mapping
 from urllib.parse import urlparse
 
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
+from optimizer_platform.contracts.execution import COST_CATEGORIES, CostBreakdown
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.model_runner import ModelBackendRunner
 from optimizer_platform.integrations.models.openai_compatible import OpenAICompatibleModelBackend
+from optimizer_platform.integrations.optimizers.optuna_adapter import OptunaOptimizer
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -115,6 +117,7 @@ def _validate_config(config: Mapping[str, Any]) -> None:
     optimizer = config.get("optimizer", {"type": "none"})
     if not isinstance(optimizer, Mapping) or optimizer.get("type", "none") not in {
         "none",
+        "optuna",
         "fake_a",
         "fake_b",
     }:
@@ -145,16 +148,34 @@ def _response_cost(result: Mapping[str, Any]) -> int | None:
     return value
 
 
+def _cost_from_dict(value: Any) -> CostBreakdown | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping) or set(value) != set(COST_CATEGORIES):
+        raise RuntimeConfigError("optimizer cost_breakdown must explicitly cover every category")
+    return CostBreakdown(**dict(value))
+
+
 def _optimizer(config: Mapping[str, Any]):
     spec = config.get("optimizer", {"type": "none"})
     kind = spec.get("type", "none")
     if kind == "none":
         return None
+    cost = _cost_from_dict(spec.get("cost_breakdown"))
+    if kind == "optuna":
+        return OptunaOptimizer(
+            parameter=spec.get("parameter", "reasoning_policy"),
+            low=spec.get("low", 1),
+            high=spec.get("high", 8),
+            choices=spec.get("choices"),
+            storage=spec.get("storage"),
+            cost_breakdown=cost,
+        )
     options = spec.get("options", [{"prompt_ref": "p-optimized"}])
     feedback = spec.get("feedback", [1.0])
     if kind == "fake_a":
-        return FakeOptimizerA(options=options, feedback=feedback)
-    return FakeOptimizerB(options=options, feedback=feedback)
+        return FakeOptimizerA(options=options, feedback=feedback, cost_breakdown=cost)
+    return FakeOptimizerB(options=options, feedback=feedback, cost_breakdown=cost)
 
 
 def build_executable_application(
@@ -185,10 +206,16 @@ def build_executable_application(
         model = dict(config["model_backend"])
         allowed_keys = {
             "base_url",
-            "allow_external",
+            "model_ref",
+            "api_key_env",
             "timeout",
             "timeout_seconds",
-            "api_key_env",
+            "max_attempts",
+            "reasoning_policy",
+            "reasoning_supported",
+            "input_price_micro_usd_per_token",
+            "output_price_micro_usd_per_token",
+            "allow_external",
         }
         unknown = set(model) - allowed_keys
         if unknown:
@@ -200,7 +227,19 @@ def build_executable_application(
             raise RuntimeConfigError("model_backend timeout must be positive")
         backend = OpenAICompatibleModelBackend(
             base_url=model["base_url"],
+            model_ref=model.get("model_ref"),
+            api_key_env=None,
             timeout_seconds=timeout,
+            max_attempts=model.get("max_attempts", 1),
+            allow_external=False,
+            reasoning_policy=model.get("reasoning_policy"),
+            reasoning_supported=model.get("reasoning_supported", False),
+            input_price_micro_usd_per_token=model.get(
+                "input_price_micro_usd_per_token"
+            ),
+            output_price_micro_usd_per_token=model.get(
+                "output_price_micro_usd_per_token"
+            ),
             cost_resolver=_response_cost,
         )
         runner = ModelBackendRunner(backend, workspace_root=workspace_root)

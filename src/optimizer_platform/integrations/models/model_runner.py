@@ -18,11 +18,13 @@ from optimizer_platform.contracts.capabilities import (
 from optimizer_platform.contracts.execution import (
     NOT_APPLICABLE,
     CostBreakdown,
+    ExecutionNotStarted,
     ExecutionRequest,
     ExecutionResult,
 )
 from optimizer_platform.contracts.harness import validate_harness_config
 from optimizer_platform.contracts.ports import ModelBackend, ModelResponse
+from optimizer_platform.integrations.models.openai_compatible import ModelBackendError
 from optimizer_platform.integrations.sandboxes.local import _safe_config, _safe_text
 
 
@@ -77,10 +79,10 @@ class ModelBackendRunner:
     @staticmethod
     def _cost(response: ModelResponse) -> CostBreakdown:
         cost = response.cost_micro_usd
-        if cost is not None and (
-            isinstance(cost, bool) or not isinstance(cost, int) or cost < 0
-        ):
-            raise ValueError("model returned invalid cost_micro_usd")
+        if cost is None:
+            return CostBreakdown()
+        if isinstance(cost, bool) or not isinstance(cost, int) or cost < 0:
+            raise ModelBackendError("model returned invalid cost_micro_usd")
         return CostBreakdown(
             target_agent=cost,
             candidate_generation=NOT_APPLICABLE,
@@ -101,9 +103,15 @@ class ModelBackendRunner:
         if not isinstance(model_ref, str) or not model_ref:
             raise ValueError("model task requires config.model_ref")
 
-        # A backend error is deliberately not converted to ExecutionNotStarted:
-        # after a request may have been sent, retrying could duplicate billing.
-        response = self._backend.generate(prompt, model_ref)
+        try:
+            response = self._backend.generate(prompt, model_ref)
+        except ModelBackendError as exc:
+            # Only a backend explicitly marked as not-started is safe to resume
+            # through the execution-intent boundary. Uncertain failures remain
+            # failures and must not be blindly retried.
+            if exc.retryable:
+                raise ExecutionNotStarted(str(exc)) from exc
+            raise
         safe_response = _safe_text(response.text)
         self.workspace_root.mkdir(parents=True, exist_ok=True)
         workspace = Path(
@@ -123,6 +131,8 @@ class ModelBackendRunner:
             "workspace": str(workspace),
             "response": safe_response,
             "model_ref": _safe_text(response.model_ref),
+            "usage": response.usage,
+            "cost_basis": response.cost_basis,
             "applied_surfaces": sorted(request.config),
         }
         cost = self._cost(response)

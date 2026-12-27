@@ -118,6 +118,9 @@ def build_parser() -> argparse.ArgumentParser:
     cand_sub = cand.add_subparsers(dest="cand_command", required=True)
     show = cand_sub.add_parser("show", help="show a candidate version payload")
     show.add_argument("--hash", required=True)
+    integrations = sub.add_parser("integrations", help="OSS adapter capability and verification status")
+    integrations_sub = integrations.add_subparsers(dest="integrations_command", required=True)
+    integrations_sub.add_parser("status", help="show fixed-version adapter status")
     return parser
 
 
@@ -385,6 +388,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.server_command == "ensure":
             return _ensure_model_server(args.config)
         return _watch(args)
+
+    if args.command == "integrations":
+        from optimizer_platform.integrations.registry import integration_status
+
+        _print(integration_status())
+        return 0
 
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = SqliteStore(args.db)
