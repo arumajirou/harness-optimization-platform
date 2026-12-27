@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -102,6 +103,9 @@ class ExecutionRequest:
     idempotency_key: str
     reservation_id: str | None = None
     attempt: int = 1
+    config: Mapping[str, Any] | None = None
+    task: Mapping[str, Any] | None = None
+    verifier_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,6 +123,8 @@ class ExecutionResult:
     reservation_id: str | None = None
     execution_state: str = "COMPLETED"  # COMPLETED | RUNNING | UNCERTAIN
     billing_state: str = "REPORTED"  # REPORTED | UNKNOWN | UNCERTAIN | SETTLED
+    verifier_revision: str | None = None
+    config: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "evidence_refs", tuple(self.evidence_refs))

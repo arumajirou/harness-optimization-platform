@@ -16,6 +16,7 @@ from typing import Any, Mapping
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.execution import CostBreakdown
+from optimizer_platform.contracts.harness import HARNESS_SURFACES, validate_harness_config
 
 PROTECTED_FIELDS = frozenset(
     {
@@ -27,6 +28,10 @@ PROTECTED_FIELDS = frozenset(
         "test_split",
         "budget_limit",
         "verification_policy",
+        "security_policy",
+        "mandatory_verifiers",
+        "permission_ceiling",
+        "secret_policy",
         "evaluation_policy",
         "operator_policy",
     }
@@ -40,6 +45,21 @@ ALLOWED_SEARCH_FIELDS = frozenset(
         "retry_policy",
         "context_policy",
         "tool_allowlist",
+        "task_decomposition",
+        "supervisor_worker",
+        "planning",
+        "tool_policy",
+        "verification_order",
+        "additional_verifiers",
+        "stop_policy",
+        "memory_policy",
+        "agent_count",
+        "execution_mode",
+        "workspace_profile",
+        "diff_policy",
+        "skill_policy",
+        "audit_policy",
+        "security_controls",
     }
 )
 
@@ -120,6 +140,23 @@ class CandidateProposal:
             raise ProposalRejected(f"proposal touches non-searchable fields: {sorted(outside)}")
         if set(self.config_diff) != set(self.changed_fields):
             raise ProposalRejected("config_diff keys must match changed_fields")
+        # Older optimizers use scalar values for retry_policy/context_policy.
+        # Keep that legacy search space valid while validating structured H
+        # surfaces and mapping-valued legacy policies.
+        harness_config = {}
+        for field in HARNESS_SURFACES.values():
+            if field not in self.config_diff:
+                continue
+            value = self.config_diff[field]
+            if field in {"retry_policy", "context_policy"} and not isinstance(
+                value, Mapping
+            ):
+                continue
+            harness_config[field] = value
+        try:
+            validate_harness_config(harness_config)
+        except ValueError as exc:
+            raise ProposalRejected(str(exc)) from exc
         # Validate JSON values and recursively detach the proposal from its caller.
         object.__setattr__(self, "config_diff", _freeze(dict(self.config_diff)))
         _json_value(self.config_diff)
@@ -191,3 +228,26 @@ class CandidateVersion:
             optimizer_source=self.optimizer_source if optimizer_source is None else optimizer_source,
             config=config,
         )
+
+
+def export_candidate_config(version: CandidateVersion) -> dict[str, Any]:
+    """Export a complete candidate configuration for lossless re-import."""
+
+    return version.to_payload()
+
+
+def import_candidate_config(
+    payload: Mapping[str, Any],
+    *,
+    expected_hash: str | None = None,
+) -> CandidateVersion:
+    """Re-import a complete config, optionally pinning its content hash."""
+
+    if not isinstance(payload, Mapping):
+        raise TypeError("candidate config payload must be a mapping")
+    if "adapter_id" in payload and isinstance(payload.get("config"), Mapping):
+        payload = payload["config"]
+    version = CandidateVersion(config=payload)
+    if expected_hash is not None and version.hash != expected_hash:
+        raise ValueError("candidate config hash mismatch")
+    return version
