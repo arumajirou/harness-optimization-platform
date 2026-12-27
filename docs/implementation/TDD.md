@@ -1,5 +1,7 @@
 # TDD実装仕様
 
+全OSS統合と実運用releaseの完了条件は[FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md)のO01–O08/C01–C10/P01–P15を適用する。各必須条件へ失敗系を含むテストまたは実行証拠を対応づけ、skipを成功として数えない。
+
 ## OSS統合の追加受入テスト
 
 以下は実装すべきテスト契約であり、現時点の成功件数を意味しない。各adapterに同じ契約を適用する。詳細は[OSS接続計画](../integrations/OSS_IMPLEMENTATION_PLAN.md)。
