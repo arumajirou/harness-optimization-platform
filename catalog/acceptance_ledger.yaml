@@ -1,0 +1,610 @@
+# Acceptance ledger — 機械可読の受入ステータス単一情報源（Task 9 で新設）。
+#
+# スキーマ（docs/superpowers/plans/2026-12-27-full-completion.md Task 9）:
+#   id         : 一意のエントリ ID
+#   category   : O | C | P | RHA | OSS
+#   status     : PASS | FAIL | BLOCKED | NOT_RUN の4値のみ（5番目の値禁止）。
+#                部分达成はエントリ分割＋note で表現する（例: A15-contract/A15-live）。
+#   evidence   : リポジトリルートからの相対パス（matrix/REMAINING_STATUS の引用を
+#                ファイル単位で移植; src 内部のコードパスは src/optimizer_platform/
+#                付きに正規化）。PASS は空 evidence を拒否（ロード時検証）。
+#   recorded_at: "YYYY-MM-DD"（引用符付き文字列）
+#   note       : 範囲・制限・stage（I0–I4）・blocker 文脈
+#
+# progress 意味論（Ruling 17）: RHA と OSS はカテゴリ別集計、release = O/C/P 合算
+# に FINAL_ACCEPTANCE.md:7 の「検証済み必須条件数÷全必須条件数」を適用。
+# skip≠PASS: NOT_RUN/BLOCKED/FAIL は分子に入らない。
+# 出典: docs/integrations/REMAINING_STATUS.md（complete 40 + partial A15 の判定）、
+# docs/implementation/COMPLETION_MATRIX.md（証拠パス）、catalog/oss_adapters.yaml
+# （OSS stage/blocker）、docs/implementation/FINAL_ACCEPTANCE.md（O/C/P 定義）。
+# Task 10–15 が各エントリを追加・更新する。秘密情報を証跡に含めない。
+
+# --- RHA: R01–R10（complete → PASS, local scope） ---
+- id: R01
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/integrations/fakes.py
+    - src/optimizer_platform/integrations/sandboxes/local.py
+    - src/optimizer_platform/integrations/models/model_runner.py
+    - tests/e2e/test_executable_cli.py
+  recorded_at: "2026-12-27"
+  note: "local scope; live external API NOT_RUN"
+- id: R02
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/contracts/candidate.py
+    - src/optimizer_platform/contracts/harness.py
+    - tests/unit/modules/test_harness_contracts.py
+  recorded_at: "2026-12-27"
+  note: "local scope; immutable complete-config candidate, editable H surface, protected policy, stable complete-config hash/export; unsupported surfaces explicitly rejected"
+- id: R03
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/integrations/sandboxes/local.py
+    - tests/unit/integrations/test_local_harness.py
+    - tests/unit/integrations/test_harness_execution.py
+  recorded_at: "2026-12-27"
+  note: "local scope; allowlisted local workspace subprocess execution; container/VM execution NOT_RUN"
+- id: R04
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/modules/evaluation/domain.py
+    - tests/unit/modules/test_paired_evaluation.py
+    - tests/integration/test_executable_experiment.py
+  recorded_at: "2026-12-27"
+  note: "local scope; paired non-inferiority gate, quality floor, cost gate execution paths; live A15 recorded as A15-live"
+- id: R05
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/contracts/execution.py
+    - src/optimizer_platform/integrations/models/openai_compatible.py
+    - tests/integration/test_contract_roundtrip.py
+  recorded_at: "2026-12-27"
+  note: "local scope; zero/N/A/unknown cost categories, mock usage, persistence; live price validation NOT_RUN"
+- id: R06
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/modules/registry/domain.py
+    - tests/integration/test_executable_experiment.py
+  recorded_at: "2026-12-27"
+  note: "local scope; CAS promotion with evaluated hash and conflict rejection"
+- id: R07
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_executable_experiment.py
+    - tests/integration/test_executable_recovery.py
+  recorded_at: "2026-12-27"
+  note: "local scope; rollback and settlement/dispatch/finalize/evaluation/promotion crash recovery"
+- id: R08
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_executable_experiment.py
+    - tests/integration/test_executable_recovery.py
+  recorded_at: "2026-12-27"
+  note: "local scope; durable execution intent prevents duplicate dispatch on restart"
+- id: R09
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/infrastructure/persistence/sqlite_store.py
+    - tests/unit/modules/test_execution_intent.py
+  recorded_at: "2026-12-27"
+  note: "local scope; atomic reservation, budget snapshot, execution intent SQLite persistence"
+- id: R10
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/contracts/events.py
+    - src/optimizer_platform/infrastructure/persistence/sqlite_store.py
+  recorded_at: "2026-12-27"
+  note: "local scope; Evidence/Promotion manifest and model/tool hash-only provenance; external artifact store out of local contract scope"
+
+# --- RHA: H01–H16（complete → PASS, local scope） ---
+- id: H01
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/bootstrap/experiment_runner.py
+    - tests/unit/modules/test_executable_tasks.py
+  recorded_at: "2026-12-27"
+  note: "local scope; task_decomposition max_subtasks/order mapping to selector, paired gate on identical task set in real call order"
+- id: H02
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_local_extended_harness.py
+  recorded_at: "2026-12-27"
+  note: "local scope; LocalHarnessExecutor Supervisor/Worker delegation, per-role costs, workspace separation via local subprocess"
+- id: H03
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_local_extended_harness.py
+  recorded_at: "2026-12-27"
+  note: "local scope; planner/replan call accounting and costs; no automatic replan on timeout"
+- id: H04
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_harness_capability_boundaries.py
+    - tests/unit/integrations/test_harness_execution.py
+  recorded_at: "2026-12-27"
+  note: "local scope; command/tool allowlist and priority-based allowed tool selection"
+- id: H05
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_harness_execution.py
+  recorded_at: "2026-12-27"
+  note: "local scope; known nonzero retry; no blind resend on timeout"
+- id: H06
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_verification_order.py
+  recorded_at: "2026-12-27"
+  note: "local scope; mandatory/allowed verifier, verification order, independent verifier"
+- id: H07
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_harness_execution.py
+    - src/optimizer_platform/modules/operations/goal_run.py
+  recorded_at: "2026-12-27"
+  note: "local scope; bounded timeout, no timeout resend, process-group cleanup"
+- id: H08
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_harness_execution.py
+  recorded_at: "2026-12-27"
+  note: "local scope; history/related files, compression, max_chars truncation and context metadata; memory is H09"
+- id: H09
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_local_extended_harness.py
+  recorded_at: "2026-12-27"
+  note: "local scope; LocalMemory save/search/forget, memory context injection, test-split/secret rejection"
+- id: H10
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_local_extended_harness.py
+  recorded_at: "2026-12-27"
+  note: "local scope; per-role commands/costs, max 8 parallel, workspace isolation, conflict measurement"
+- id: H11
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_local_extended_harness.py
+  recorded_at: "2026-12-27"
+  note: "local scope; sequential/parallel/DAG/event-driven steps, dependency/input flow, event order, invalid graph and nested allowlist rejected"
+- id: H12
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_harness_capability_boundaries.py
+    - tests/unit/integrations/test_local_harness.py
+  recorded_at: "2026-12-27"
+  note: "local scope; only verified local profile enabled, unverified profiles rejected before workspace creation; Docker etc. NOT_RUN"
+- id: H13
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_harness_execution.py
+  recorded_at: "2026-12-27"
+  note: "local scope; allowed_paths violation rejected, revert_on_failure recovery; unverified auto_fix rejected"
+- id: H14
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_local_extended_harness.py
+  recorded_at: "2026-12-27"
+  note: "local scope; fixed-version skill trigger/false-trigger records, version/empty-trigger validation, skill execution allowlist"
+- id: H15
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/integrations/sandboxes/local.py
+    - src/optimizer_platform/infrastructure/persistence/sqlite_store.py
+  recorded_at: "2026-12-27"
+  note: "local scope; output/config redaction, applied-surface metadata, model/tool hash-only provenance"
+- id: H16
+  category: RHA
+  status: PASS
+  evidence:
+    - src/optimizer_platform/integrations/sandboxes/local.py
+    - tests/unit/integrations/test_harness_capability_boundaries.py
+  recorded_at: "2026-12-27"
+  note: "local scope; command allowlist, fresh workspace isolation, safe security controls; external guardrails NOT_RUN"
+
+# --- RHA: A01–A15（complete → PASS, local scope; A15 は分割記録） ---
+- id: A01
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_port_orchestration.py
+  recorded_at: "2026-12-27"
+  note: "local scope; capability rejection before startup/billing (runtime/config validation)"
+- id: A02
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_port_orchestration.py
+    - tests/integration/test_executable_recovery.py
+  recorded_at: "2026-12-27"
+  note: "local scope; unknown cost cannot promote"
+- id: A03
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_contract_roundtrip.py
+  recorded_at: "2026-12-27"
+  note: "local scope; zero/N/A/unknown cost and config round-trip"
+- id: A04
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/modules/test_config_export.py
+    - tests/unit/integrations/test_optuna_adapter.py
+    - tests/unit/integrations/test_cli_optimizer_adapter.py
+  recorded_at: "2026-12-27"
+  note: "local scope; candidate/adapter export/import and complete hash"
+- id: A05
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_cli_optimizer_adapter.py
+  recorded_at: "2026-12-27"
+  note: "local scope; malformed JSON, nonzero upstream, protected context; timeout not retried"
+- id: A06
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_openai_compatible.py
+    - tests/integration/test_executable_recovery.py
+  recorded_at: "2026-12-27"
+  note: "local scope; timeout not retried, uncertain execution held"
+- id: A07
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_executable_recovery.py
+    - tests/integration/test_start_failure_recovery.py
+  recorded_at: "2026-12-27"
+  note: "local scope; 15 fault-injection/recovery tests across reservation, dispatch, settlement, finalize, evaluation, promotion boundaries"
+- id: A08
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/modules/test_trusted_evaluation_boundaries.py
+  recorded_at: "2026-12-27"
+  note: "local scope; trusted baseline and tamper rejection"
+- id: A09
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_composition_and_cas.py
+    - tests/unit/modules/test_composed_optimizer.py
+  recorded_at: "2026-12-27"
+  note: "local scope; final composed hash and re-evaluation"
+- id: A10
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_port_orchestration.py
+  recorded_at: "2026-12-27"
+  note: "local scope; telemetry failure does not block promotion"
+- id: A11
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/modules/test_registry_and_experiments.py
+    - tests/unit/modules/test_budget_accounting.py
+  recorded_at: "2026-12-27"
+  note: "local scope; concurrent reservation/promotion conflict verification (budget/registry suites: atomic reservations, concurrent promotion single winner)"
+- id: A12
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/modules/test_evaluation_execution_optimization.py
+    - tests/unit/integrations/test_optuna_adapter.py
+  recorded_at: "2026-12-27"
+  note: "local scope; hidden/test-split context and protected context rejection (optimizer cannot edit gate/protected fields)"
+- id: A13
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_harness_execution.py
+  recorded_at: "2026-12-27"
+  note: "local scope; local diff scope enforcement"
+- id: A14
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/integration/test_local_model_server.py
+    - tests/unit/integrations/test_service_watchdog.py
+  recorded_at: "2026-12-27"
+  note: "local scope; owned model-server lifecycle and sandbox process-group cancellation; existing processes are not stopped"
+- id: A15-contract
+  category: RHA
+  status: PASS
+  evidence:
+    - tests/unit/integrations/test_live_call_policy.py
+    - tests/unit/integrations/test_live_call_no_io.py
+  recorded_at: "2026-12-27"
+  note: "local scope; opt-in LiveCallPolicy validation contract and no-I/O boundary verified; live portion recorded as A15-live"
+- id: A15-live
+  category: RHA
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "paid live call/model download awaiting individual approval and explicit budget/data/credential boundaries; contract-only local scope in A15-contract"
+
+# --- OSS adapters（stage I0–I4 は note に記載; 出典 catalog/oss_adapters.yaml） ---
+- id: optuna
+  category: OSS
+  status: PASS
+  evidence:
+    - tests/contract/integrations/optuna_contract/test_optuna_offline.py
+    - tests/e2e/test_optuna_executable_cli.py
+  recorded_at: "2026-12-27"
+  note: "I4 offline mock E2E verified (real package Ask/Tell, mock HTTP, independent gate, promotion, restart, rollback; catalog contract_command); live I3 NOT_RUN — no paid call or model download"
+- id: opik
+  category: OSS
+  status: PASS
+  evidence:
+    - tests/contract/integrations/opik_contract/test_opik_offline.py
+  recorded_at: "2026-12-27"
+  note: "I2 fixed SDK loopback offline verified (real opik 2.5.16 SDK to loopback mock; catalog contract_command); live I3/I4 NOT_RUN — server/credentials not authorized"
+- id: strands
+  category: OSS
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: Optuna selected as first path, Strands adapter and optimization-extra offline test remain deferred"
+- id: harness2
+  category: OSS
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: executor/benchmark dependencies, fixed-version offline run, and result mapping remain unverified"
+- id: autoharness
+  category: OSS
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: target workspace, benchmark command, model credentials, and fixed-version contract run unresolved"
+- id: airbnb-aho
+  category: OSS
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: benchmark datasets, model credentials, and fixed-version offline benchmark bridge unresolved"
+- id: agent-lightning
+  category: OSS
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: GPU/verl/vLLM runtime, live training authorization, checkpoint evaluation, and cost accounting unresolved"
+- id: cisco-fapo
+  category: OSS
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: tenant configuration, API credentials, chain dataset, and fixed-version offline contract run unresolved"
+
+# --- O01–O08: OSS統合の最終実証条件（FINAL_ACCEPTANCE.md; Task 10–15 が埋める） ---
+- id: O01
+  category: O
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; Strands Evals fixed-version scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: O02
+  category: O
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; Opik/Agent Optimizer self-host observation scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: O03
+  category: O
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; AutoHarness isolated workspace scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: O04
+  category: O
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; Airbnb AHO fixed benchmark bridge scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: O05
+  category: O
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; Harness2 propose/probe/compose scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: O06
+  category: O
+  status: BLOCKED
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "GPU, training dataset, and cost/execution authorization not obtained; BLOCKED per docs/implementation/FINAL_ACCEPTANCE.md (learning excluded from legacy MVP but required for full-integration release)"
+- id: O07
+  category: O
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; Cisco FAPO real chain scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: O08
+  category: O
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; Optuna real-package ask/tell → persistence → resume → independent best-candidate re-evaluation; offline I4 evidence exists under OSS/optuna but full O08 scope not yet verified"
+
+# --- C01–C10: 各OSS共通チェック（FINAL_ACCEPTANCE.md; Task 10–15 が埋める） ---
+- id: C01
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; official URL/fixed commit/hash/license/runtime recording scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: C02
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; reproducible isolated install with lockfile scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: C03
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; real SDK/CLI invocation mapped to common DTO scope per docs/implementation/FINAL_ACCEPTANCE.md (generic CLI adapter alone does not pass for O03/O04/O05/O07)"
+- id: C04
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; capability rejection/cancel/timeout/abnormal output/nonzero exit scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: C05
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; generation/reflection/judge/retry/local compute cost tracking scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: C06
+  category: C
+  status: PASS
+  evidence:
+    - tests/contract/integrations/optuna_contract/test_optuna_offline.py
+    - tests/contract/integrations/opik_contract/test_opik_offline.py
+  recorded_at: "2026-12-27"
+  note: "satisfied by optuna/opik offline contracts; other adapters NOT_RUN"
+- id: C07
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; authorized live connection smoke scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: C08
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; independent verifier/quality-cost gate/promotion-rejection-recovery scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: C09
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; crash resume/duplicate billing prevention/reconciliation scope per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: C10
+  category: C
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; reproducible CLI command/resources/limits/upstream-update contract test documentation scope per docs/implementation/FINAL_ACCEPTANCE.md"
+
+# --- P01–P15: 実運用準備の必須条件（FINAL_ACCEPTANCE.md; Task 10–15 が埋める） ---
+- id: P01
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; clean install/config validation/start-stop-update reproducibility per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P02
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; local OpenAI-compatible model contract tests per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P03
+  category: P
+  status: BLOCKED
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "approval gate: external API smoke requires individual authorization; unauthorized remains incomplete per docs/implementation/FINAL_ACCEPTANCE.md (no secrets in evidence)"
+- id: P04
+  category: P
+  status: BLOCKED
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "approval gate: Docker/real isolation requires individual authorization; mount/communication/resource/process boundary and escape-prevention settings unverified per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P05
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; real development task with required test/lint/typecheck and independent artifact verification per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P06
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; train/validation/test separation and pre-fixed non-inferiority width/confidence/sample size/selection-bias controls per docs/implementation/FINAL_ACCEPTANCE.md (evaluator/quality floor changes out of plan scope)"
+- id: P07
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; measured usage vs budget, concurrent reservation, overrun settlement, unknown billing reconciliation per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P08
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; fault injection at persistence boundaries, DB backup/restore, migration compatibility per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P09
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; automatic promotion/regression detection/rollback demonstrated with real model and recovery time measured per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P10
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; duplicate request/model switch/upstream stop/telemetry stop/disk shortage verification per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P11
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; auth/permissions/redaction/external transmission scope/dependency license and vulnerability results per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P12
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; fixed-load soak test (e.g. 24h or 100 real tasks) with limits/load/pass criteria fixed before execution per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P13
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; monitoring/alerts/stop procedure/owner/reconciliation-recovery runbook trial per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P14
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; required CI success, no unintended skips in real OSS jobs, release manifest and reproduction info preserved per docs/implementation/FINAL_ACCEPTANCE.md"
+- id: P15
+  category: P
+  status: NOT_RUN
+  evidence: []
+  recorded_at: "2026-12-27"
+  note: "pending full-completion Tasks 10–15; H01–H16 executor applies settings with exploration and evaluation actually performed per docs/implementation/FINAL_ACCEPTANCE.md"
