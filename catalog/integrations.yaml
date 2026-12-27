@@ -96,7 +96,7 @@ optimizer_adapters:
     contract_test_result: PASS
     contract_scope: generic injected client only
     real_connection: NOT_RUN
-    reason: The intended repository and official API are unresolved; no real adapter is enabled.
+    reason: kayba-ai/autoharness is pinned in catalog/dependencies.yaml and its CLI command names were confirmed by static source read only; arguments, output, and runtime behavior are unverified because the CLI was not installed or run; no real adapter is enabled.
   - name: airbnb_aho
     dependency_entry: airbnb_aho
     adapter: not_enabled

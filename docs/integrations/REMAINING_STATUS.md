@@ -53,7 +53,7 @@ The fake compression audit passes, but no third-party candidate was executed. Ca
 
 ## Approval required
 
-1. Identify and authorize the intended AutoHarness repository and its fixed official API.
+1. Authorize an isolated environment to verify the arguments, output, and runtime behavior of the pinned AutoHarness CLI (`kayba-ai/autoharness`); real connection remains `NOT_RUN`.
 2. Authorize each real SDK/CLI installation and fixed-version mapping for the 10 frame-only adapters.
 3. Authorize real Opik/Agent Lightning endpoints, credentials, datasets, budgets, and execution environment; Agent Lightning also requires GPU/training approval.
 4. Authorize real Docker isolation and an external API smoke with explicit budget/data/credential boundaries.
