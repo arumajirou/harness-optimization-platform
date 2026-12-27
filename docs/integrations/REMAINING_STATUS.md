@@ -2,7 +2,7 @@
 
 ## 結論
 
-- 対象ブランチ: `feature/local-extended-harness-executors`、基準HEAD: `16c271852cad3e8b4eef7a27ecd2ca268fca0581`。現在の変更は未コミットで保持した。
+- 対象ブランチ: `feature/local-extended-harness-executors`、実装はPR #10でmerge済み。基準HEAD: `16c271852cad3e8b4eef7a27ecd2ca268fca0581`。
 - 対象inventory: `R01–R10`、`H01–H16`、`A01–A15` の41項目。`7c16a99:docs/implementation/COMPLETION_MATRIX.md` はhistorical referenceであり、現行ブランチのcode/testsを優先した。
 - 承認済みのlocal subprocess/contract範囲では、**complete 40件、partial 1件、unstarted 0件**。
 - 進捗は partial をちょうど `0.5` として計算する: `(40 + 0.5 × 1) / 41 = 98.78%`。
@@ -78,4 +78,4 @@
 - Optuna/Opik環境の `examples/executable_experiment/run.py` → exit 0、first/restart/rollbackはいずれもexit 0、`mock_model_calls=4`。
 - `git diff --check` と `python3 -m compileall -q src tests` → exit 0。
 - 最終review: C1/C2とI1–I6をRed→Greenで修正し、全テスト・E2Eを再検証。M1/M2はdeferredとしてledgerに記録。再reviewは実施していない。
-- 実API呼出し、credential使用、GPU、Docker、モデルdownload、既存processの停止/再起動、push、merge、main変更、ブランチ切り替えは実施していない。
+- 実API呼出し、credential使用、GPU、Docker、モデルdownload、既存processの停止/再起動は実施していない。PR #10のpush/mergeは実施済みで、ローカルmainは切り替えていない。
