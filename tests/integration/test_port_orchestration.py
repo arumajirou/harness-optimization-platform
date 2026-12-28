@@ -3,11 +3,27 @@ import pytest
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 from optimizer_platform.bootstrap.fake_experiment import build_experiment_runner
 from optimizer_platform.contracts.candidate import CandidateProposal
-from optimizer_platform.contracts.capabilities import CAP_CANCEL, AdapterCapabilities, UnsupportedCapability
-from optimizer_platform.contracts.evaluation import EvaluationEvidence, EvaluationReport, PairedTaskOutcome
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionResult
-from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB, FakeRunner
+from optimizer_platform.contracts.capabilities import (
+    CAP_CANCEL,
+    AdapterCapabilities,
+    UnsupportedCapability,
+)
+from optimizer_platform.contracts.evaluation import (
+    EvaluationEvidence,
+    EvaluationReport,
+    PairedTaskOutcome,
+)
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionResult,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
+from optimizer_platform.integrations.fakes import (
+    FakeOptimizerA,
+    FakeOptimizerB,
+    FakeRunner,
+)
 from optimizer_platform.modules.evaluation.domain import PairedEvaluator
 from optimizer_platform.modules.experiments.domain import BudgetError
 

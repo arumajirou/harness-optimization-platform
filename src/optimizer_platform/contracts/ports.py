@@ -19,7 +19,10 @@ from optimizer_platform.contracts.provenance import CallRecord
 from optimizer_platform.contracts.sandbox import SandboxRequest, SandboxResult
 from optimizer_platform.contracts.telemetry import TelemetryResult
 from optimizer_platform.contracts.training import TrainingRequest, TrainingResult
-from optimizer_platform.contracts.verification import VerificationRequest, VerificationResult
+from optimizer_platform.contracts.verification import (
+    VerificationRequest,
+    VerificationResult,
+)
 
 
 @dataclass(frozen=True)

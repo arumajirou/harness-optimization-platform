@@ -140,6 +140,6 @@ def test_hermes_plugin_loads_through_a_symlink_without_pythonpath(tmp_path):
         "spec = importlib.util.spec_from_file_location('plugin', sys.argv[1])\n"
         "spec.loader.exec_module(importlib.util.module_from_spec(spec))\n"
     )
-    completed = subprocess.run([sys.executable, "-I", "-c", code, str(link / "__init__.py")], capture_output=True, text=True)
+    completed = subprocess.run([sys.executable, "-I", "-c", code, str(link / "__init__.py")], capture_output=True, text=True)  # noqa: PLW1510
 
     assert completed.returncode == 0, completed.stderr

@@ -12,14 +12,17 @@ from __future__ import annotations
 import math
 import sqlite3
 import time
-from typing import Any
+from typing import Any, cast
 
 from optimizer_platform.contracts.candidate import (
     CandidateProposal,
     CandidateVersion,
     canonical_hash,
 )
-from optimizer_platform.contracts.capabilities import CAP_CONFIG_EXPORT, AdapterCapabilities
+from optimizer_platform.contracts.capabilities import (
+    CAP_CONFIG_EXPORT,
+    AdapterCapabilities,
+)
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import CostBreakdown
 from optimizer_platform.contracts.reconciliation import (
@@ -37,7 +40,6 @@ from optimizer_platform.modules.optimization.domain import (
     reconcile_study_binding,
     search_spec_digest,
 )
-
 
 _PROTECTED_CONTEXT = {
     "hidden_tests",
@@ -167,7 +169,9 @@ class OptunaOptimizer:
         # Durable path: remember the correspondence store so ask/tell can
         # persist TrialBinding/FeedbackIntent records before and after the
         # notification, and reconcile can re-read them after a crash.
-        self._binding_store = binding_store
+        # debt3: the runtime store object implements both binding protocols;
+        # the cast is a runtime no-op (attribute type reflects ask/tell use).
+        self._binding_store = cast(TrialBindingStore, binding_store)
         self._experiment_id = experiment_id
         optuna = self._load_optuna()
         study_name = f"harness-{experiment_id}"
@@ -205,12 +209,15 @@ class OptunaOptimizer:
     ) -> None:
         """Bind or reopen the study; ``owned`` tracks the creator role."""
 
+        # debt3: resume_study() only reaches this after checking storage is
+        # set; the cast is a runtime no-op.
+        storage = cast(str, self._storage)
         binding = binding_store.get_study_binding(experiment_id, "optuna")
         if binding is not None:
             reconcile_study_binding(
                 binding,
                 study_name=study_name,
-                storage_ref=self._storage,
+                storage_ref=storage,
                 search_digest=digest,
             )
             try:
@@ -235,7 +242,7 @@ class OptunaOptimizer:
         binding = binding_store.bind_study(
             experiment_id,
             "optuna",
-            storage_ref=self._storage,
+            storage_ref=storage,
             study_name=study_name,
             search_digest=digest,
             sdk_version=str(optuna.__version__),
@@ -245,7 +252,7 @@ class OptunaOptimizer:
         reconcile_study_binding(
             binding,
             study_name=study_name,
-            storage_ref=self._storage,
+            storage_ref=storage,
             search_digest=digest,
         )
         self._study = optuna.create_study(
@@ -382,18 +389,21 @@ class OptunaOptimizer:
         if pending is None:
             raise ValueError("Optuna proposal is not pending")
         trial, _, binding_id = pending
+        # debt3: a pending proposal implies the study was loaded by ask();
+        # the cast is a runtime no-op (study is an untyped optuna object).
+        study = cast(Any, self._study)
         quality = report.quality
         valueless = (
             report.gate_status == "INCONCLUSIVE"
             or quality is None
             or not math.isfinite(quality)
         )
-        notify_value = None if valueless else float(quality)
+        notify_value = None if valueless else float(cast(float, quality))
         intent = self._record_tell_intent(trial, binding_id, report, notify_value)
         if valueless:
-            self._study.tell(trial, state=self._failure_state())
+            study.tell(trial, state=self._failure_state())
         else:
-            self._study.tell(trial, notify_value)
+            study.tell(trial, notify_value)
         self._pending.remove((trial, proposal, binding_id))
         if intent is not None:
             self._mark_told(trial.number, binding_id, intent)
@@ -584,10 +594,11 @@ class OptunaOptimizer:
     def _send_pending_feedback(self, intent) -> None:
         # The upstream is clearly undelivered (RUNNING, nothing committed):
         # the owner notifies exactly once, by upstream trial number.
+        study = cast(Any, self._study)
         if intent.value is None:
-            self._study.tell(intent.upstream_number, state=self._failure_state())
+            study.tell(intent.upstream_number, state=self._failure_state())
         else:
-            self._study.tell(intent.upstream_number, intent.value)
+            study.tell(intent.upstream_number, intent.value)
 
     def _transition_binding(self, binding_store: TrialBindingStore, binding: TrialBinding, state: str) -> None:
         update = getattr(binding_store, "update_trial_binding", None)

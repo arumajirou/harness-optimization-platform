@@ -185,6 +185,7 @@ def _setup(path, store: SqliteStore, task_count: int) -> dict:
         },
     )
     spec = store.get_experiment("e")
+    assert spec is not None
     store.promote(spec["baseline_hash"], spec["baseline_hash"], 0)
     return spec
 

@@ -3,8 +3,8 @@ from __future__ import annotations
 import gzip
 import json
 import threading
-from importlib.metadata import version
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version
 
 import pytest
 

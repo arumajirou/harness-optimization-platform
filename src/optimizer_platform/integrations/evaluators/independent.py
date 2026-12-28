@@ -11,9 +11,10 @@ import json
 import math
 import os
 import subprocess
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, cast
 
 from optimizer_platform.contracts.evaluation import EvaluationReport, PairedTaskOutcome
 from optimizer_platform.contracts.execution import ExecutionResult
@@ -130,7 +131,7 @@ class IndependentVerifier:
             ]
             data = json.loads(lines[-1]) if lines else None
             if not isinstance(data, Mapping):
-                raise ValueError("verifier output must be an object")
+                raise ValueError("verifier output must be an object")  # noqa: TRY004
             score = float(data["score"])
             success = data["success"]
             if (
@@ -150,10 +151,10 @@ class IndependentVerifier:
         policy: Any,
     ) -> EvaluationReport:
         reasons: list[str] = []
-        for label, result in (("baseline", baseline), ("candidate", candidate)):
-            if not result.is_terminal() or result.terminal_status != "SUCCEEDED":
+        for label, check_result in (("baseline", baseline), ("candidate", candidate)):
+            if not check_result.is_terminal() or check_result.terminal_status != "SUCCEEDED":
                 reasons.append(f"{label}_execution_not_successful")
-            if result.billing_state in {"UNKNOWN", "UNCERTAIN"}:
+            if check_result.billing_state in {"UNKNOWN", "UNCERTAIN"}:
                 reasons.append(f"{label}_billing_reconciliation_required")
         if not baseline.config_hash or not candidate.config_hash:
             reasons.append("evidence_identity_mismatch")
@@ -204,7 +205,7 @@ class IndependentVerifier:
                 return self._hold(["task_identity_unknown"], baseline, candidate)
             baseline_output = baseline_by_id[key]
             candidate_output = candidate_by_id[key]
-            for result, output in (
+            for side_result, output in (
                 (baseline, baseline_output),
                 (candidate, candidate_output),
             ):
@@ -213,12 +214,12 @@ class IndependentVerifier:
                     task.get("verifier_ref") != expected.get("verifier_ref")
                     or task.get("split") != expected.get("split")
                     or task.get("environment_digest") != expected.get("environment_digest")
-                    or result.environment_revision != expected.get("environment_digest")
+                    or side_result.environment_revision != expected.get("environment_digest")
                 ):
                     return self._hold(["task_identity_mismatch"], baseline, candidate)
                 if (
                     expected.get("verifier_revision") is not None
-                    and expected["verifier_revision"] != result.verifier_revision
+                    and expected["verifier_revision"] != side_result.verifier_revision
                 ):
                     return self._hold(["verifier_revision_mismatch"], baseline, candidate)
 
@@ -261,8 +262,10 @@ class IndependentVerifier:
                 return self._hold(errors, baseline, candidate)
             if any(check[1] is False for check in baseline_checks):
                 return self._hold(["baseline_verification_failed"], baseline, candidate)
-            baseline_score = sum(check[0] for check in baseline_checks) / len(plan)
-            candidate_score = sum(check[0] for check in candidate_checks) / len(plan)
+            # debt3: the error filter above rejects every check whose score
+            # is None; the casts are runtime no-ops.
+            baseline_score = sum(cast(float, check[0]) for check in baseline_checks) / len(plan)
+            candidate_score = sum(cast(float, check[0]) for check in candidate_checks) / len(plan)
             pairs.append(
                 PairedTaskOutcome(
                     task_id=task_id,

@@ -29,8 +29,8 @@ def _request(command: tuple[str, ...], config: dict, task_extra: dict | None = N
 
 
 def test_tool_priority_selects_an_allowed_candidate_command(tmp_path) -> None:
-    first = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('first')")
-    second = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('second')")
+    first: tuple[str, ...] = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('first')")
+    second: tuple[str, ...] = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('second')")
     runner = LocalSandboxRunner(tmp_path, allowed_commands={first, second})
 
     result = runner.run(
@@ -47,8 +47,8 @@ def test_tool_priority_selects_an_allowed_candidate_command(tmp_path) -> None:
 
 
 def test_tool_priority_skips_tools_outside_allowlist(tmp_path) -> None:
-    first = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('first')")
-    second = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('second')")
+    first: tuple[str, ...] = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('first')")
+    second: tuple[str, ...] = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('second')")
     runner = LocalSandboxRunner(tmp_path, allowed_commands={first, second})
 
     result = runner.run(
@@ -64,7 +64,7 @@ def test_tool_priority_skips_tools_outside_allowlist(tmp_path) -> None:
 
 
 def test_context_policy_composes_history_related_files_and_reports_compression(tmp_path) -> None:
-    command = (
+    command: tuple[str, ...] = (
         sys.executable,
         "-c",
         "from pathlib import Path; Path('output.txt').write_text(Path('input.txt').read_text())",
@@ -86,7 +86,7 @@ def test_context_policy_composes_history_related_files_and_reports_compression(t
 
 
 def test_diff_policy_can_revert_violations_and_protected_input(tmp_path) -> None:
-    command = (
+    command: tuple[str, ...] = (
         sys.executable,
         "-c",
         "from pathlib import Path; Path('output.txt').write_text('ok'); Path('forbidden.txt').write_text('bad'); Path('input.txt').write_text('tampered')",

@@ -51,7 +51,7 @@ def test_concurrent_initialization_converges_on_one_binding(tmp_path) -> None:
         try:
             barrier.wait(timeout=30)
             results.append(store.bind_study("e", "optuna", _STORAGE, "harness-e", "d" * 64))
-        except BaseException as exc:  # pragma: no cover - surfaced by the assert
+        except BaseException as exc:  # pragma: no cover - surfaced by the assert  # noqa: BLE001
             errors.append(exc)
 
     threads = [threading.Thread(target=worker) for _ in range(4)]
@@ -87,7 +87,9 @@ def test_storage_name_pair_is_unique_across_experiments(tmp_path) -> None:
             store.bind_study("e2", "optuna", _STORAGE, "shared-name", "d2")
         other = store.bind_study("e2", "optuna", _STORAGE, "harness-e2", "d2")
         assert other.study_name == "harness-e2"
-        assert store.get_study_binding("e1", "optuna").study_name == "shared-name"
+        shared = store.get_study_binding("e1", "optuna")
+        assert shared is not None
+        assert shared.study_name == "shared-name"
     finally:
         store.close()
 

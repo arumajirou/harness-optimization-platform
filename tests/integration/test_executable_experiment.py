@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -28,7 +29,7 @@ class CostControlledRunner(LocalSandboxRunner):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.calls = 0
-        self.task_ids = []
+        self.task_ids: list = []
 
     def run(self, request):
         self.calls += 1
@@ -42,11 +43,11 @@ def _setup(tmp_path, candidate_extra=None):
     command = (
         sys.executable,
         "-c",
-        "from pathlib import Path; text=Path('input.txt').read_text(); "
+        ("from pathlib import Path; text=Path('input.txt').read_text(); "
         "score={'1': 0.1, '10': 0.9, '11': 0.8}[text]; "
-        "Path('score.txt').write_text(str(score))",
+        "Path('score.txt').write_text(str(score))"),
     )
-    tasks = [
+    tasks: list[dict[str, Any]] = [
         {
             "task_id": f"t{index}",
             "revision": "r1",
@@ -70,8 +71,8 @@ def _setup(tmp_path, candidate_extra=None):
     verifier_command = (
         sys.executable,
         "-c",
-        "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-        "print(json.dumps({'score': score, 'success': True}))",
+        ("import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+        "print(json.dumps({'score': score, 'success': True}))"),
     )
     workspace_root = tmp_path / "workspaces"
     runner = CostControlledRunner(
@@ -188,7 +189,7 @@ def test_executable_experiment_promotes_and_recovers_without_duplicate_execution
         "-c",
         "from pathlib import Path; model=Path('model_ref.txt').read_text(); i=int(Path('input.txt').read_text()); scores=[0.1,0.2] if model=='base' else [0.9,0.8]; Path('score.txt').write_text(str(scores[i]))",
     )
-    tasks = [
+    tasks: list[dict[str, Any]] = [
         {
             "task_id": f"t{index}",
             "revision": "r1",
@@ -250,6 +251,7 @@ def test_executable_experiment_promotes_and_recovers_without_duplicate_execution
         },
     )
     spec = store.get_experiment("e")
+    assert spec is not None
     store.promote(spec["baseline_hash"], spec["baseline_hash"], 0)
     optimizer = FakeOptimizerA(
         options=[{"model_ref": "candidate"}],
@@ -282,8 +284,14 @@ def test_executable_experiment_promotes_and_recovers_without_duplicate_execution
     assert len(store.list_trials("e")) == 1
     assert store.list_trials("e")[0]["status"] == "SUCCEEDED"
     assert runner.calls == 4
-    assert store.get_execution_intent(first.report.evidence_id).dispatch_state == "COMPLETED"
-    assert store.budget_snapshot("e")["settled_total"] == 1_100_000
+    assert first.report is not None
+    assert first.report.evidence_id is not None
+    completed_intent = store.get_execution_intent(first.report.evidence_id)
+    assert completed_intent is not None
+    assert completed_intent.dispatch_state == "COMPLETED"
+    budget_snapshot = store.budget_snapshot("e")
+    assert budget_snapshot is not None
+    assert budget_snapshot["settled_total"] == 1_100_000
 
     calls_after_first = runner.calls
     second = application.run_executable("e")

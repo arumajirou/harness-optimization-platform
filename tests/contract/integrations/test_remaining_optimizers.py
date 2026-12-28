@@ -5,7 +5,6 @@ import pytest
 from optimizer_platform.contracts.candidate import CandidateVersion
 from optimizer_platform.contracts.evaluation import EvaluationReport
 
-
 ADAPTERS = [
     ("strands_evals", "StrandsEvalsOptimizer", "strands_evals"),
     ("agent_optimizer", "AgentOptimizer", "agentopt"),

@@ -31,7 +31,7 @@ class TelemetryDestinationPolicy:
         object.__setattr__(self, "allowed_hosts", frozenset(self.allowed_hosts))
 
     @classmethod
-    def local_only(cls) -> "TelemetryDestinationPolicy":
+    def local_only(cls) -> TelemetryDestinationPolicy:
         return cls()
 
     def check(self, destination: str | None) -> DestinationDecision:

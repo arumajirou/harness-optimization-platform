@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import pytest
 
-from optimizer_platform.contracts.candidate import CandidateVersion, import_candidate_config
-from optimizer_platform.modules.optimization.domain import compose_candidate
+from optimizer_platform.contracts.candidate import (
+    CandidateVersion,
+    import_candidate_config,
+)
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
 from optimizer_platform.integrations.optimizers.optuna_adapter import OptunaOptimizer
+from optimizer_platform.modules.optimization.domain import compose_candidate
 
 
 class FakeTrial:
     def __init__(self, number: int) -> None:
         self.number = number
-        self.params: dict[str, int] = {}
+        self.params: dict[str, int | str] = {}
 
     def suggest_int(self, name: str, low: int, high: int) -> int:
         self.params[name] = high

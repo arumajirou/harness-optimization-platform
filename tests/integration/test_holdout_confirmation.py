@@ -17,7 +17,11 @@ import pytest
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 from optimizer_platform.contracts.candidate import CandidateVersion
 from optimizer_platform.contracts.evaluation import PairedTaskOutcome
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionResult,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.fakes import FakeOptimizerA
@@ -83,8 +87,8 @@ def _task_command(base_scores: dict, candidate_scores: dict) -> tuple:
 _VERIFIER_COMMAND = (
     sys.executable,
     "-c",
-    "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-    "print(json.dumps({'score': score, 'success': True}))",
+    ("import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+    "print(json.dumps({'score': score, 'success': True}))"),
 )
 
 
@@ -143,6 +147,7 @@ def _store(tmp_path, name: str, experiment_id: str, tasks: list, candidate: dict
         details=details,
     )
     spec = store.get_experiment(experiment_id)
+    assert spec is not None
     store.promote(spec["baseline_hash"], spec["baseline_hash"], 0)
     return store, spec
 
@@ -232,7 +237,7 @@ def test_validation_winner_is_blocked_by_holdout_confirmation(tmp_path) -> None:
 
 def test_holdout_is_not_reevaluated_on_resume(tmp_path) -> None:
     holdout_tasks = _tasks("h", _holdout_command(), "test")
-    store, spec = _store(tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"})
+    store, _spec = _store(tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"})
     application, runner = _application(tmp_path, store, holdout_tasks)
 
     first = application.run_executable("e-h")

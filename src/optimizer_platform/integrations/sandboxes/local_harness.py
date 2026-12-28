@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from typing import Any, Mapping
+from typing import Any, cast
 
 from optimizer_platform.contracts.capabilities import UnsupportedCapability
-from optimizer_platform.contracts.harness import validate_skill_reference
 from optimizer_platform.contracts.execution import (
     COST_CATEGORIES,
     NOT_APPLICABLE,
@@ -22,12 +22,15 @@ from optimizer_platform.contracts.execution import (
     ExecutionRequest,
     ExecutionResult,
 )
+from optimizer_platform.contracts.harness import validate_skill_reference
 from optimizer_platform.integrations.sandboxes.local import (
     LocalSandboxRunner,
     _safe_config,
 )
-from optimizer_platform.modules.execution.memory import LocalMemory, validate_memory_entry
-
+from optimizer_platform.modules.execution.memory import (
+    LocalMemory,
+    validate_memory_entry,
+)
 
 _ABSOLUTE_PATH = re.compile(r"(?<![A-Za-z0-9_])/(?:[^/\s]+/)*[^/\s]*")
 _WINDOWS_ABSOLUTE_PATH = re.compile(r"(?i)(?<![A-Za-z0-9_])(?:[A-Z]:[\\/]|\\\\)")
@@ -66,9 +69,12 @@ class LocalHarnessExecutor(LocalSandboxRunner):
                 ):
                     raise ValueError(f"skill {reference} has unsupported trigger conditions")
         memory = config.get("memory_policy")
-        if isinstance(memory, Mapping) and memory.get("enabled", False):
-            if not memory.get("allowed_splits"):
-                raise ValueError("memory_policy requires explicit allowed_splits")
+        if (
+            isinstance(memory, Mapping)
+            and memory.get("enabled", False)
+            and not memory.get("allowed_splits")
+        ):
+            raise ValueError("memory_policy requires explicit allowed_splits")
         planning = config.get("planning")
         if isinstance(planning, Mapping) and planning.get("enabled", False):
             commands = planning.get("commands")
@@ -219,11 +225,16 @@ class LocalHarnessExecutor(LocalSandboxRunner):
     def _supervisor_worker_calls(
         self, request: ExecutionRequest
     ) -> list[tuple[str, ExecutionResult]]:
-        spec = request.config["supervisor_worker"]
+        # debt3 narrowing: run() already validated both mappings (isinstance
+        # check, ValueError otherwise); the casts are runtime no-ops reflecting
+        # that guarantee (no runtime behavior change).
+        config = cast(Mapping[str, Any], request.config)
+        task = cast(Mapping[str, Any], request.task)
+        spec = config["supervisor_worker"]
         commands = spec["commands"]
-        worker_command = commands.get("worker", request.task.get("command"))
+        worker_command = commands.get("worker", task.get("command"))
         if not isinstance(worker_command, (list, tuple)):
-            raise ValueError("supervisor_worker worker command must be an argv array")
+            raise ValueError("supervisor_worker worker command must be an argv array")  # noqa: TRY004
         role_costs = spec.get("role_costs", {})
         role_categories = spec.get("role_categories", {})
         results: list[tuple[str, ExecutionResult]] = []
@@ -252,7 +263,8 @@ class LocalHarnessExecutor(LocalSandboxRunner):
     def _delegation_metadata(
         request: ExecutionRequest, results: list[tuple[str, ExecutionResult]]
     ) -> dict[str, Any]:
-        spec = request.config.get("supervisor_worker", {})
+        config = cast(Mapping[str, Any], request.config)
+        spec = config.get("supervisor_worker", {})
         role_costs = spec.get("role_costs", {})
         return {
             "delegations": [
@@ -270,15 +282,17 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         return "agents" in config or config.get("agent_count", 1) > 1
 
     def _agent_specs(self, request: ExecutionRequest) -> list[dict[str, Any]]:
-        configured = request.config.get("agents")
+        config = cast(Mapping[str, Any], request.config)
+        task = cast(Mapping[str, Any], request.task)
+        configured = config.get("agents")
         if isinstance(configured, (list, tuple)):
             return [dict(agent) for agent in configured]
-        count = request.config.get("agent_count", 1)
+        count = config.get("agent_count", 1)
         categories = ("candidate_generation", "reflection", "target_agent", "judge")
         return [
             {
                 "role": f"agent-{index + 1}",
-                "command": request.task["command"],
+                "command": task["command"],
                 "cost_category": categories[index % len(categories)],
             }
             for index in range(count)
@@ -361,30 +375,32 @@ class LocalHarnessExecutor(LocalSandboxRunner):
                 )
 
     def _validate_extended_commands(self, request: ExecutionRequest) -> None:
+        config = cast(Mapping[str, Any], request.config)
+        req_task = cast(Mapping[str, Any], request.task)
         commands: list[tuple[str, ...]] = []
-        supervisor = request.config.get("supervisor_worker")
+        supervisor = config.get("supervisor_worker")
         supervisor_enabled = isinstance(supervisor, Mapping) and supervisor.get(
             "enabled", False
         )
-        if supervisor_enabled:
+        if supervisor_enabled and isinstance(supervisor, Mapping):
             commands.extend(
                 tuple(command) for command in supervisor["commands"].values()
             )
-        planning = request.config.get("planning")
+        planning = config.get("planning")
         if isinstance(planning, Mapping) and planning.get("enabled", False):
             commands.extend(
                 tuple(command) for command in planning["commands"].values()
             )
-        skill = request.config.get("skill_policy")
+        skill = config.get("skill_policy")
         if isinstance(skill, Mapping) and skill.get("enabled", False):
             commands.extend(
                 tuple(command) for command in skill["commands"].values()
             )
 
         has_steps = self._has_steps(request)
-        has_agents = self._has_agents(request.config)
-        configured_agents = isinstance(request.config.get("agents"), (list, tuple))
-        if has_agents and not configured_agents and request.task.get("command") is None:
+        has_agents = self._has_agents(config)
+        configured_agents = isinstance(config.get("agents"), (list, tuple))
+        if has_agents and not configured_agents and req_task.get("command") is None:
             raise UnsupportedCapability("task command must be a non-empty argument vector")
         if has_agents:
             agent_specs = self._agent_specs(request)
@@ -394,7 +410,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         if has_steps:
             step_specs = self._step_specs(request)
             for spec in step_specs:
-                if request.config.get("execution_mode") == "parallel":
+                if config.get("execution_mode") == "parallel":
                     self._validate_isolated_command(spec["command"])
             commands.extend(spec["command"] for spec in step_specs)
 
@@ -406,10 +422,11 @@ class LocalHarnessExecutor(LocalSandboxRunner):
             or (has_agents and configured_agents)
             or (
                 supervisor_enabled
+                and isinstance(supervisor, Mapping)
                 and "worker" in supervisor["commands"]
             )
         )
-        main_command = request.task.get("command")
+        main_command = req_task.get("command")
         if main_command is not None and (
             not isinstance(main_command, (list, tuple)) or not main_command
         ):
@@ -419,15 +436,17 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         if main_command is not None:
             commands.append(tuple(main_command))
         for command in commands:
-            task = dict(request.task)
+            task = dict(req_task)
             task["command"] = command
             task.pop("tool_candidates", None)
             task.pop("selected_tool", None)
-            self._select_command(task, request.config)
+            self._select_command(task, config)
 
     @staticmethod
     def _has_steps(request: ExecutionRequest) -> bool:
-        return request.task.get("steps") is not None or request.config.get(
+        config = cast(Mapping[str, Any], request.config)
+        task = cast(Mapping[str, Any], request.task)
+        return task.get("steps") is not None or config.get(
             "execution_mode", "sequential"
         ) != "sequential"
 
@@ -456,16 +475,18 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         return order
 
     def _step_specs(self, request: ExecutionRequest) -> list[dict[str, Any]]:
-        raw_steps = request.task.get("steps")
+        config = cast(Mapping[str, Any], request.config)
+        task = cast(Mapping[str, Any], request.task)
+        raw_steps = task.get("steps")
         if raw_steps is None:
-            raw_steps = [{"id": "main", "command": request.task.get("command")}]
+            raw_steps = [{"id": "main", "command": task.get("command")}]
         if not isinstance(raw_steps, (list, tuple)) or not raw_steps:
             raise ValueError("steps must be a non-empty list")
         specs: list[dict[str, Any]] = []
         ids: set[str] = set()
         for index, raw in enumerate(raw_steps):
             if not isinstance(raw, Mapping):
-                raise ValueError("every step must be a mapping")
+                raise ValueError("every step must be a mapping")  # noqa: TRY004
             step_id = raw.get("id", f"step-{index + 1}")
             if not isinstance(step_id, str) or not step_id or step_id in ids:
                 raise ValueError("step ids must be unique non-empty strings")
@@ -524,7 +545,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
                 raise ValueError(
                     f"step {spec['id']} input_from references unknown step: {spec['input_from']}"
                 )
-            if request.config.get("execution_mode") == "parallel" and spec[
+            if config.get("execution_mode") == "parallel" and spec[
                 "input_from"
             ] is not None:
                 raise ValueError("parallel steps cannot use input_from")
@@ -535,7 +556,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
                 raise ValueError(
                     f"step {spec['id']} input_from must reference a declared dependency"
                 )
-        if request.config.get("execution_mode") == "parallel" and any(
+        if config.get("execution_mode") == "parallel" and any(
             spec["depends_on"] for spec in specs
         ):
             raise ValueError("parallel steps cannot have dependencies")
@@ -607,8 +628,10 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         return metadata
 
     def _run_steps(self, request: ExecutionRequest) -> ExecutionResult:
+        config = cast(Mapping[str, Any], request.config)
+        task = cast(Mapping[str, Any], request.task)
         specs = self._step_specs(request)
-        mode = request.config.get("execution_mode", "sequential")
+        mode = config.get("execution_mode", "sequential")
         results: list[tuple[str, ExecutionResult]] = []
         completed: dict[str, ExecutionResult] = {}
         skipped: list[str] = []
@@ -633,7 +656,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
                 results = list(pool.map(run_parallel, specs))
             completed = dict(results)
         elif mode == "event_driven":
-            raw_events = request.task.get("events")
+            raw_events = task.get("events")
             if raw_events is not None and (
                 not isinstance(raw_events, (list, tuple))
                 or any(not isinstance(event, str) or not event for event in raw_events)
@@ -707,16 +730,18 @@ class LocalHarnessExecutor(LocalSandboxRunner):
     def _primary_calls(
         self, request: ExecutionRequest
     ) -> list[tuple[str, ExecutionResult]]:
-        if self._has_agents(request.config):
+        config = cast(Mapping[str, Any], request.config)
+        task = cast(Mapping[str, Any], request.task)
+        if self._has_agents(config):
             results, _ = self._agent_calls(request)
             return results
-        supervisor = request.config.get("supervisor_worker")
+        supervisor = config.get("supervisor_worker")
         if isinstance(supervisor, Mapping) and supervisor.get("enabled", False):
             return self._supervisor_worker_calls(request)
         main = self._run_call(
             request,
             role="main",
-            command=tuple(request.task["command"]),
+            command=tuple(task["command"]),
         )
         return [("main", main)]
 
@@ -730,7 +755,8 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         )
 
     def _run_planning(self, request: ExecutionRequest) -> ExecutionResult:
-        spec = request.config["planning"]
+        config = cast(Mapping[str, Any], request.config)
+        spec = config["planning"]
         commands = spec["commands"]
         role_costs = spec.get("role_costs", {})
         role_categories = spec.get("role_categories", {})
@@ -777,7 +803,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
                 "replan_on": list(spec.get("replan_on", [])),
             }
         }
-        supervisor = request.config.get("supervisor_worker")
+        supervisor = config.get("supervisor_worker")
         if isinstance(supervisor, Mapping) and supervisor.get("enabled", False):
             metadata.update(self._delegation_metadata(request, results))
         return self._composed_result(
@@ -790,7 +816,8 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         )
 
     def _skill_specs(self, request: ExecutionRequest) -> list[dict[str, Any]]:
-        policy = request.config["skill_policy"]
+        config = cast(Mapping[str, Any], request.config)
+        policy = config["skill_policy"]
         specs: list[dict[str, Any]] = []
         for reference in policy["skills"]:
             trigger = policy["trigger_conditions"][reference]
@@ -823,7 +850,9 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         )
 
     def _run_with_skills(self, request: ExecutionRequest) -> ExecutionResult:
-        policy = request.config.get("skill_policy")
+        config = cast(Mapping[str, Any], request.config)
+        task = cast(Mapping[str, Any], request.task)
+        policy = config.get("skill_policy")
         if not isinstance(policy, Mapping) or not policy.get("enabled", False):
             return self._run_enabled(request)
         specs = self._skill_specs(request)
@@ -833,7 +862,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         failed = False
         for spec in specs:
             reference = spec["reference"]
-            triggered = self._skill_triggered(spec, request.task)
+            triggered = self._skill_triggered(spec, task)
             if not triggered:
                 false_triggers.append(reference)
                 records.append(
@@ -887,22 +916,25 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         )
 
     def _run_enabled(self, request: ExecutionRequest) -> ExecutionResult:
+        config = cast(Mapping[str, Any], request.config)
         if self._has_steps(request):
             return self._run_steps(request)
-        planning = request.config.get("planning")
+        planning = config.get("planning")
         if isinstance(planning, Mapping) and planning.get("enabled", False):
             return self._run_planning(request)
-        if self._has_agents(request.config):
+        if self._has_agents(config):
             return self._run_agents(request)
-        supervisor = request.config.get("supervisor_worker")
+        supervisor = config.get("supervisor_worker")
         if isinstance(supervisor, Mapping) and supervisor.get("enabled", False):
             return self._run_supervisor_worker(request)
         return super().run(request)
 
     def _run_with_memory(self, request: ExecutionRequest) -> ExecutionResult:
-        spec = request.config["memory_policy"]
+        config = cast(Mapping[str, Any], request.config)
+        task = cast(Mapping[str, Any], request.task)
+        spec = config["memory_policy"]
         allowed_splits = set(spec["allowed_splits"])
-        task_split = request.task.get("split")
+        task_split = task.get("split")
         if task_split not in allowed_splits or task_split == "test":
             raise ValueError(f"memory split is not allowed: {task_split}")
         with self._memory_lock:
@@ -917,21 +949,21 @@ class LocalHarnessExecutor(LocalSandboxRunner):
                 saved.append(save["key"])
             matches: list[dict[str, str]] = []
             if "search" in spec:
-                matches = memory.search(spec["search"], task_split)
+                matches = memory.search(spec["search"], cast(str, task_split))
             forgotten: list[str] = []
             for key in spec.get("forget", []):
-                if memory.forget(key, task_split):
+                if memory.forget(key, cast(str, task_split)):
                     forgotten.append(key)
         for entry in matches:
             validate_memory_entry(entry["key"], entry["value"])
         context = "\n".join(
             f"memory[{entry['key']}]: {entry['value']}" for entry in matches
         )
-        input_text = str(request.task.get("input", ""))
+        input_text = str(task.get("input", ""))
         if context:
             input_text = f"{input_text}\n{context}" if input_text else context
         memory_request = replace(
-            request, task={**request.task, "input": input_text}
+            request, task={**task, "input": input_text}
         )
         result = self._run_with_skills(memory_request)
         output = dict(result.output) if isinstance(result.output, Mapping) else {
@@ -947,7 +979,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
 
     def run(self, request: ExecutionRequest) -> ExecutionResult:
         if not isinstance(request.task, Mapping) or not isinstance(request.config, Mapping):
-            raise ValueError("local harness requires request.task and request.config")
+            raise ValueError("local harness requires request.task and request.config")  # noqa: TRY004
         self._validate_config(request.config)
         extended = self._has_steps(request) or self._has_agents(request.config)
         for surface in ("supervisor_worker", "planning", "memory_policy", "skill_policy"):

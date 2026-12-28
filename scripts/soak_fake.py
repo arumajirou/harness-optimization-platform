@@ -42,7 +42,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.interfaces.cli.main import main as cli_main
@@ -108,8 +108,11 @@ def soak(task_count: int) -> dict[str, Any]:
             if code != 0:
                 violations.append(f"create {UNKNOWN_ID} exit {code}")
 
-            main_spec = store.get_experiment(MAIN_ID)
-            unknown_spec = store.get_experiment(UNKNOWN_ID)
+            # debt3: both experiments were created through the CLI lifecycle
+            # above; get_experiment returns their specs (cast is a runtime
+            # no-op — a missing spec keeps its current TypeError behavior).
+            main_spec = cast(dict[str, Any], store.get_experiment(MAIN_ID))
+            unknown_spec = cast(dict[str, Any], store.get_experiment(UNKNOWN_ID))
             baseline_hash = main_spec["baseline_hash"]
             candidate_hash = main_spec["candidate_hash"]
             if store.active() is None:

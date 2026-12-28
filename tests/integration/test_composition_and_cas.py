@@ -1,15 +1,19 @@
 import threading
 
+from test_port_orchestration import _create, _runner
 
 from optimizer_platform.bootstrap.fake_experiment import build_experiment_runner
 from optimizer_platform.contracts.candidate import CandidateVersion
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import CostBreakdown, ExecutionResult
-from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB, FakeRunner
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
+from optimizer_platform.integrations.fakes import (
+    FakeOptimizerA,
+    FakeOptimizerB,
+    FakeRunner,
+)
 from optimizer_platform.modules.optimization.application import ComposedOptimizer
 from optimizer_platform.modules.registry.domain import PromotionConflict
-from test_port_orchestration import _create, _runner
 
 
 def test_composed_candidate_is_the_evaluated_and_promoted_hash(tmp_path):

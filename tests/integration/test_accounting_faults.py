@@ -50,11 +50,6 @@ from typing import Any
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-
-from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.events import Event
-from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
-from optimizer_platform.modules.experiments.domain import BudgetError
 from test_db_backup_restore import (
     BackupBeforeCandidateStore,
     RecordingRunner,
@@ -65,6 +60,11 @@ from test_db_backup_restore import (
     _retire_and_restore,
     _setup,
 )
+
+from optimizer_platform.contracts.evaluation import EvaluationReport
+from optimizer_platform.contracts.events import Event
+from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
+from optimizer_platform.modules.experiments.domain import BudgetError
 
 # The page limit is only ever set on the temporary database connection of the
 # test itself; 0/unlimited is not accepted by SQLite, so recovery uses a large
@@ -90,7 +90,7 @@ def _simple_experiment(store: SqliteStore, limit: int = 1_000) -> dict[str, Any]
 def _last_leaf(store: SqliteStore, table: str) -> tuple[int, int]:
     """Return ``(unused, mx_payload)`` of the table's last leaf page (dbstat)."""
 
-    rows = store._conn.execute(  # noqa: SLF001 - test-local fault fixture
+    rows = store._conn.execute(
         "SELECT pagetype, unused, mx_payload FROM dbstat WHERE name = ? ORDER BY pageno",
         (table,),
     ).fetchall()
@@ -118,12 +118,12 @@ def _fill_table(store: SqliteStore, table: str, add_row: Any) -> int:
 
 
 def _freeze(store: SqliteStore) -> None:
-    pages = store._conn.execute("PRAGMA page_count").fetchone()[0]  # noqa: SLF001
-    store._conn.execute(f"PRAGMA max_page_count={pages}")  # noqa: SLF001
+    pages = store._conn.execute("PRAGMA page_count").fetchone()[0]
+    store._conn.execute(f"PRAGMA max_page_count={pages}")
 
 
 def _unfreeze(store: SqliteStore) -> None:
-    store._conn.execute(f"PRAGMA max_page_count={_UNLIMITED_PAGE_COUNT}")  # noqa: SLF001
+    store._conn.execute(f"PRAGMA max_page_count={_UNLIMITED_PAGE_COUNT}")
 
 
 # --- row 4: double settlement ------------------------------------------------
@@ -259,7 +259,7 @@ def test_sqlite_full_reserve_trial_rolls_back_entire_transaction(tmp_path: Path)
         assert after["open_reservations"] == before["open_reservations"]
         assert store.list_trials("e") == []
         assert store.get_execution_intent("k-full") is None
-        assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)  # noqa: SLF001
+        assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     finally:
         _unfreeze(store)
 
@@ -303,7 +303,7 @@ def test_sqlite_full_settle_leaves_reservation_open(tmp_path: Path) -> None:
         # open with no actual cost recorded.
         after = store.budget_snapshot("e")
         assert after == before
-        details = store._conn.execute(  # noqa: SLF001
+        details = store._conn.execute(
             "SELECT actual_cost, unknown FROM budget_reservation_details WHERE reservation_id = ?",
             (target,),
         ).fetchone()
@@ -352,7 +352,7 @@ def test_sqlite_full_promote_leaves_generation_unchanged(tmp_path: Path) -> None
         assert deployment_after.generation == deployment_before.generation
         assert deployment_after.active_hash == deployment_before.active_hash
         assert store.list_promotions() == promotions_before
-        assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)  # noqa: SLF001
+        assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     finally:
         _unfreeze(store)
 
@@ -374,7 +374,7 @@ def test_capacity_limit_large_write_rolls_back(tmp_path: Path) -> None:
                 Event(experiment_id="e", kind="big", payload={"blob": "x" * 1_000_000})
             )
         assert store.list_events("e") == []
-        assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)  # noqa: SLF001
+        assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     finally:
         _unfreeze(store)
     store.record_event(Event(experiment_id="e", kind="small", payload={"blob": "x" * 10}))
@@ -496,7 +496,7 @@ def test_legacy_two_column_db_reload_readable_and_idempotent(tmp_path: Path) -> 
     assert store.load_deployment().generation == 1  # generation preserved
     # A never-finalized old trial is readable but not auto-replayable.
     assert store.completed_idempotency_keys("e") == set()
-    assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)  # noqa: SLF001
+    assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     store.close()
 
     # Second reload: migrating twice keeps counts, balance and generation.
@@ -574,7 +574,7 @@ def test_concurrent_reservations_and_settlements_keep_budget(tmp_path: Path) -> 
         with pytest.raises(BudgetError, match="unknown or already-settled reservation"):
             store_a.settle(reservation_id, 300)
     assert store_a.budget_snapshot("e")["settled_total"] == 900
-    assert store_a._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)  # noqa: SLF001
+    assert store_a._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     store_a.close()
     store_b.close()
 

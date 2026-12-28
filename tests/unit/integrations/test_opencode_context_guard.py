@@ -49,7 +49,7 @@ def call(tmp_path):
         }
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         env |= {"PATH": path or f"{tmp_path / 'bin'}:{env['PATH']}", "CONTEXT_GUARD_STORE": str(tmp_path / "store")}
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: PLW1510
             [NODE, "--input-type=module", "-e", RUN_HOOK, str(link)],
             input=json.dumps(event), capture_output=True, text=True, env=env, cwd=work, timeout=60,
         )

@@ -2,7 +2,12 @@ import threading
 
 import pytest
 
-from optimizer_platform.modules.experiments.domain import Budget, Trial, TrialError, TrialStatus
+from optimizer_platform.modules.experiments.domain import (
+    Budget,
+    Trial,
+    TrialError,
+    TrialStatus,
+)
 from optimizer_platform.modules.registry.domain import (
     CandidateModified,
     Deployment,
@@ -24,14 +29,14 @@ def test_harness_hash_is_stable():
 
 # TDD 2: invalid budgets rejected
 def test_invalid_budget_rejected():
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         Budget(limit_micro_usd=-1)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         Budget(limit_micro_usd=100, currency="JPY")
     b = Budget(limit_micro_usd=100)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         b.reserve(101)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         b.reserve(0)
 
 

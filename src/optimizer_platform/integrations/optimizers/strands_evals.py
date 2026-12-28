@@ -113,14 +113,14 @@ def proposal_from_strands_candidate(
     values = getattr(view, "values", None)
     changed = getattr(view, "changed", None)
     if not isinstance(values, Mapping) or not isinstance(changed, Mapping):
-        raise ValueError("strands candidate must expose mapping values and changed")
+        raise ValueError("strands candidate must expose mapping values and changed")  # noqa: TRY004
     protected: set[str] = set()
     outside: set[str] = set()
     changed_fields: list[str] = []
     config_diff: dict[str, Any] = {}
     for key, sides in changed.items():
         if not isinstance(key, str) or not isinstance(sides, Mapping):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004
                 "strands changed entries must be str -> mapping with 'new'"
             )
         if key in PROTECTED_FIELDS:

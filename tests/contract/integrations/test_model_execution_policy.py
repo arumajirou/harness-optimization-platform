@@ -32,9 +32,10 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Iterator
+from typing import Any
 
 import pytest
 
@@ -229,7 +230,7 @@ def _record_model_call(
 
 
 def _loopback_policy(port: int, **overrides: Any) -> LiveCallPolicy:
-    base = {
+    base: dict[str, Any] = {
         "allow_model_download": True,
         "endpoint": f"https://127.0.0.1:{port}/v1",
         "model_ref": "model-a@v1",
@@ -609,7 +610,9 @@ def test_timeout_holds_reservation_and_suppresses_resend(monkeypatch, tmp_path) 
             idempotency_key="key-timeout",
             request=request,
         )
-        assert store.get_execution_intent("key-timeout").dispatch_state == "PENDING"
+        timeout_intent = store.get_execution_intent("key-timeout")
+        assert timeout_intent is not None
+        assert timeout_intent.dispatch_state == "PENDING"
 
         with _loopback_server() as (port, requests):
             with pytest.raises(ModelBackendError) as raised:
@@ -733,7 +736,7 @@ def test_over_limit_actual_cost_records_debt_without_truncation(
 
 def test_watchdog_gave_up_records_stop_reason(tmp_path) -> None:
     clock = [100.0]
-    launched: list[tuple[str, ...]] = []
+    launched: list = []
     watchdog = ServiceWatchdog(
         tmp_path / "watch-state",
         [

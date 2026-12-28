@@ -8,18 +8,22 @@ optimization or claim real model quality.
 from __future__ import annotations
 
 import math
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
-from optimizer_platform.contracts.capabilities import ALL_CAPABILITIES, AdapterCapabilities
+from optimizer_platform.contracts.capabilities import (
+    ALL_CAPABILITIES,
+    AdapterCapabilities,
+)
 from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.ports import ModelResponse
 from optimizer_platform.contracts.execution import (
     NOT_APPLICABLE,
     CostBreakdown,
     ExecutionRequest,
     ExecutionResult,
 )
+from optimizer_platform.contracts.ports import ModelResponse
 
 
 def _fake_cost(total_micro_usd: int | None) -> CostBreakdown:
@@ -189,21 +193,21 @@ class FakeRunner:
             return self._completed[key]
         self.call_count += 1
         self.calls.append(request)
-        result = self._results_by_hash.get(request.config_hash, self._default_result)
-        if result is None:
+        scripted = self._results_by_hash.get(request.config_hash, self._default_result)
+        if scripted is None:
             raise KeyError(f"no fake execution scripted for {request.config_hash}")
         result = ExecutionResult(
             config_hash=request.config_hash,
             task_revision=request.task_revision,
             environment_revision=request.environment_revision,
-            terminal_status=result.terminal_status,
-            evidence_refs=result.evidence_refs,
-            cost_breakdown=result.cost_breakdown,
-            output=result.output,
+            terminal_status=scripted.terminal_status,
+            evidence_refs=scripted.evidence_refs,
+            cost_breakdown=scripted.cost_breakdown,
+            output=scripted.output,
             idempotency_key=key,
             reservation_id=request.reservation_id,
-            execution_state=result.execution_state,
-            billing_state=result.billing_state,
+            execution_state=scripted.execution_state,
+            billing_state=scripted.billing_state,
         )
         self._completed[key] = result
         return result

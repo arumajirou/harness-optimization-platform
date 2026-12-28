@@ -8,9 +8,9 @@ policy.  SDK-specific types stay outside this module.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from typing import Any, Mapping
-
+from typing import Any
 
 HARNESS_SURFACES = {
     "H01": "task_decomposition",
@@ -34,7 +34,7 @@ HARNESS_SURFACES = {
 
 def _mapping(value: Any, field_name: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
-        raise ValueError(f"{field_name} must be a mapping")
+        raise ValueError(f"{field_name} must be a mapping")  # noqa: TRY004
     return value
 
 
@@ -107,7 +107,7 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
     """Validate editable surfaces without weakening protected policy."""
 
     if not isinstance(config, Mapping):
-        raise ValueError("harness config must be a mapping")
+        raise ValueError("harness config must be a mapping")  # noqa: TRY004
 
     decomposition = config.get("task_decomposition")
     if decomposition is not None:
@@ -281,10 +281,10 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         }
         for index, agent in enumerate(agents):
             value = _mapping(agent, f"agents[{index}]")
-            role = value.get("role")
-            if not isinstance(role, str) or not role or role in roles:
+            agent_role = value.get("role")
+            if not isinstance(agent_role, str) or not agent_role or agent_role in roles:
                 raise ValueError("agents roles must be unique non-empty strings")
-            roles.add(role)
+            roles.add(agent_role)
             _argv(value.get("command"), f"agents[{index}].command")
             if "cost_micro_usd" in value and (
                 isinstance(value["cost_micro_usd"], bool)
@@ -455,7 +455,7 @@ class HarnessConfig:
         object.__setattr__(self, "policy_refs", dict(self.policy_refs))
 
     @classmethod
-    def from_candidate(cls, version) -> "HarnessConfig":
+    def from_candidate(cls, version) -> HarnessConfig:
         return cls(parent_hash=version.parent_hash, config=version.to_payload())
 
     def to_payload(self) -> dict[str, Any]:

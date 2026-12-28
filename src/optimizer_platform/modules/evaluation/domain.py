@@ -11,9 +11,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 from optimizer_platform.contracts.evaluation import (
     EvaluationEvidence,
@@ -213,7 +214,7 @@ def _score(value: Any) -> float:
     if isinstance(value, bool):
         return float(value)
     if not isinstance(value, (int, float)):
-        raise ValueError("score must be numeric")
+        raise ValueError("score must be numeric")  # noqa: TRY004
     result = float(value)
     if not math.isfinite(result) or not 0.0 <= result <= 1.0:
         raise ValueError("score must be finite and between 0 and 1")
@@ -249,7 +250,7 @@ def _normalise_paired_outcomes(value: Any) -> list[PairedTaskOutcome]:
         if value is None:
             raise ValueError("evaluation mapping does not contain pairs")
     if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
-        raise ValueError("paired outcomes must be a sequence")
+        raise ValueError("paired outcomes must be a sequence")  # noqa: TRY004
     pairs: list[PairedTaskOutcome] = []
     for index, item in enumerate(value):
         if isinstance(item, PairedTaskOutcome):
@@ -277,7 +278,7 @@ def _normalise_side(value: Any, *, strict: bool = False) -> list[TaskScore]:
     if isinstance(value, Mapping) and "baseline" in value:
         value = value["baseline"]
     if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
-        raise ValueError("task outcomes must be a sequence")
+        raise ValueError("task outcomes must be a sequence")  # noqa: TRY004
     result: list[TaskScore] = []
     for index, item in enumerate(value):
         if isinstance(item, TaskScore):
@@ -292,8 +293,11 @@ def _normalise_side(value: Any, *, strict: bool = False) -> list[TaskScore]:
                 quality = item.get("success")
             if quality is None:
                 raise ValueError("task outcome is missing a score")
+            # debt3 allowlist: strict mode deliberately passes a missing
+            # task_id through as None (TaskScore does not validate; downstream
+            # treats task_id as an opaque key).  Runtime behavior unchanged.
             score = TaskScore(
-                task_id=task_id,
+                task_id=task_id,  # type: ignore[arg-type]
                 score=quality,
                 task_revision=item.get("task_revision"),
                 success=item.get("success", item.get("verifier_success")),
@@ -594,9 +598,7 @@ def evaluate_gate(
     }
     quality_fail = {"below_quality_floor", "quality_regression"}
     cost_fail = {"cost_improvement_required"}
-    if any(reason in quality_fail for reason in reasons) and not any(reason in quality_hold for reason in reasons):
-        status = GateStatus.FAIL
-    elif any(reason in cost_fail for reason in reasons) and not any(
+    if any(reason in quality_fail for reason in reasons) and not any(reason in quality_hold for reason in reasons) or any(reason in cost_fail for reason in reasons) and not any(
         reason in quality_hold | {"unknown_cost", "no_successful_tasks"} for reason in reasons
     ):
         status = GateStatus.FAIL
@@ -664,7 +666,7 @@ def _hold_report(
 
 def _validate_evidence_envelope(
     evidence: EvaluationEvidence, baseline: ExecutionResult, candidate: ExecutionResult
-) -> list[str]:
+) -> tuple[str, ...]:
     reasons: list[str] = []
     expected = {
         "task_revision": candidate.task_revision,

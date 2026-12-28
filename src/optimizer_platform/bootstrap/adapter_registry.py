@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 
@@ -19,7 +20,7 @@ class AdapterRegistration:
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("adapter name must be a non-empty string")
         if not isinstance(self.enabled, bool):
-            raise ValueError("adapter enabled flag must be boolean")
+            raise ValueError("adapter enabled flag must be boolean")  # noqa: TRY004
         if self.contract_test_result not in {"PASS", "FAIL", "NOT_RUN", "INCONCLUSIVE"}:
             raise ValueError("unknown adapter contract test result")
         if self.enabled and self.contract_test_result != "PASS":

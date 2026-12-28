@@ -22,6 +22,7 @@ import sqlite3
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -116,7 +117,7 @@ class FakeTrial:
         self.params: dict[str, object] = {}
 
     def suggest_categorical(self, name: str, choices) -> str:
-        value = list(choices)[0]
+        value = next(iter(choices))
         self.params[name] = value
         return value
 
@@ -181,10 +182,10 @@ def _task_command() -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        "from pathlib import Path; model=Path('model_ref.txt').read_text().strip(); "
+        ("from pathlib import Path; model=Path('model_ref.txt').read_text().strip(); "
         "text=Path('input.txt').read_text(); "
         "score=0.1 if model == 'base' else (0.9 if text == '10' else 0.8); "
-        "Path('score.txt').write_text(str(score))",
+        "Path('score.txt').write_text(str(score))"),
     )
 
 
@@ -193,7 +194,7 @@ def _build(tmp_path: Path, monkeypatch, *, cost_breakdown=_COST_KNOWN, crash_on_
     monkeypatch.setattr(OptunaOptimizer, "_load_optuna", staticmethod(lambda: module))
     store = SqliteStore(tmp_path / "platform.sqlite")
     command = _task_command()
-    tasks = [
+    tasks: list[dict[str, Any]] = [
         {
             "task_id": f"t{index}",
             "revision": "r1",
@@ -232,8 +233,8 @@ def _build(tmp_path: Path, monkeypatch, *, cost_breakdown=_COST_KNOWN, crash_on_
     verifier_command = (
         sys.executable,
         "-c",
-        "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-        "print(json.dumps({'score': score, 'success': True}))",
+        ("import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+        "print(json.dumps({'score': score, 'success': True}))"),
     )
     verifier = IndependentVerifier(
         verifiers={"score": verifier_command},
@@ -265,7 +266,9 @@ def _build(tmp_path: Path, monkeypatch, *, cost_breakdown=_COST_KNOWN, crash_on_
             original_tell(item, values=values, state=state)
             raise KeyboardInterrupt
 
-        study.tell = telling
+        # debt3 allowlist: test double replaces the fake study's tell method;
+        # the runtime assignment is unchanged.
+        study.tell = telling  # type: ignore[method-assign]
 
     def make_app(*, crash=None, evaluator=None):
         optimizer = OptunaOptimizer(

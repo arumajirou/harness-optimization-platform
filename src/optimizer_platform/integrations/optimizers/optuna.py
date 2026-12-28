@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from optimizer_platform.contracts.candidate import (
     ALLOWED_SEARCH_FIELDS,
@@ -30,7 +30,7 @@ class OptunaOptimizer:
             if field not in ALLOWED_SEARCH_FIELDS or field in PROTECTED_FIELDS:
                 raise ValueError(f"field is not searchable: {field}")
             if not isinstance(raw_spec, Mapping):
-                raise ValueError("search space entries must be mappings")
+                raise ValueError("search space entries must be mappings")  # noqa: TRY004
             spec = dict(raw_spec)
             kind = spec.get("type")
             if kind == "categorical":
@@ -45,7 +45,7 @@ class OptunaOptimizer:
                     or not isinstance(boundary, (int, float))
                     or not math.isfinite(boundary)
                     for boundary in (low, high)
-                ) or low > high:
+                ) or cast(float, low) > cast(float, high):
                     raise ValueError(f"invalid {kind} search space bounds")
                 if kind == "int" and (
                     not isinstance(low, int) or not isinstance(high, int)

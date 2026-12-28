@@ -14,7 +14,6 @@ from optimizer_platform.integrations.telemetry.destination_policy import (
     TelemetryDestinationPolicy,
 )
 
-
 _SECRET_KEY_PARTS = ("secret", "api_key", "apikey", "token", "password", "authorization")
 
 
@@ -140,7 +139,7 @@ class OpikTelemetry:
             return TelemetryResult(status="NOT_RUN", reason="disabled")
         try:
             self._client.log_event(event)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # Exception text can contain credentials or endpoint details.
             return TelemetryResult(status="FAILED", reason=type(exc).__name__)
         return TelemetryResult(status="DELIVERED")

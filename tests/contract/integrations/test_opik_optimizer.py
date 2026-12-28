@@ -31,6 +31,7 @@ import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
+from typing import ClassVar
 
 import pytest
 
@@ -44,13 +45,12 @@ from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.execution import CostBreakdown
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.optimizers.opik_optimizer import (
-    opik_optimizer_sdk_version,
-    proposal_from_opik_optimizer_result,
     full_config_from_opik_optimizer,
     opik_optimizer_result_evidence,
+    opik_optimizer_sdk_version,
+    proposal_from_opik_optimizer_result,
 )
 from optimizer_platform.integrations.telemetry.opik import OpikEventSink, TelemetryError
-
 
 _EVIDENCE: list[dict] = []
 
@@ -207,7 +207,7 @@ def test_bridge_rejects_anomalous_results_without_fabrication():
         score = 0.5
 
     class EmptyMapping:
-        prompt = {}
+        prompt: ClassVar[dict] = {}
         score = 0.5
 
     class EmptyMessages:

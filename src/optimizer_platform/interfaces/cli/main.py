@@ -17,7 +17,11 @@ from optimizer_platform.bootstrap.runtime import (
     build_executable_application,
     load_runtime_config,
 )
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionNotStarted
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionNotStarted,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.local_server import (
@@ -358,7 +362,10 @@ def _ensure_model_server(config_path: Path) -> int:
 def _watch(args: argparse.Namespace) -> int:
     import time
 
-    from optimizer_platform.integrations.models.service_watchdog import ServiceWatchdog, load_watch_config
+    from optimizer_platform.integrations.models.service_watchdog import (
+        ServiceWatchdog,
+        load_watch_config,
+    )
 
     state_dir, targets = load_watch_config(args.config)
     dog = ServiceWatchdog(state_dir, targets)
@@ -414,7 +421,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "acceptance":
-        from optimizer_platform.interfaces.cli.acceptance_status import acceptance_status
+        from optimizer_platform.interfaces.cli.acceptance_status import (
+            acceptance_status,
+        )
 
         if args.acceptance_command == "status":
             try:
@@ -424,7 +433,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             return 0
         # status-v2: explicit ledger first; never hide an explicit-path failure.
-        from optimizer_platform.interfaces.cli.acceptance_status_v2 import acceptance_status_v2
+        from optimizer_platform.interfaces.cli.acceptance_status_v2 import (
+            acceptance_status_v2,
+        )
 
         try:
             payload = acceptance_status_v2(args.ledger)
@@ -509,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
             _print(record)
             return 0
         return 2
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         _print({"error": str(exc)})
         return 1
     finally:

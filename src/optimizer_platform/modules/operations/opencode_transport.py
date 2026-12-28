@@ -54,7 +54,7 @@ class OpenCodeTransport:
             method=method,
             headers={"Authorization": self._auth_header(), "Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310 - loopback only
+        with urllib.request.urlopen(request, timeout=self._timeout) as response:
             return response.read()
 
     def _ensure_session(self) -> str:

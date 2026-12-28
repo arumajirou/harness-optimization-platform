@@ -18,9 +18,10 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any
 from urllib.parse import urlsplit
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -164,7 +165,7 @@ class ServiceWatchdog:
         self._event(target.name, "restart_attempt", attempt=state.restarts)
         try:
             self.start(target.start_command)
-        except Exception as exc:  # the command itself may contain secrets; record only the type
+        except Exception as exc:  # the command itself may contain secrets; record only the type  # noqa: BLE001
             self._event(target.name, "start_failed", error=type(exc).__name__)
             return "start_failed"
         return "restarted"

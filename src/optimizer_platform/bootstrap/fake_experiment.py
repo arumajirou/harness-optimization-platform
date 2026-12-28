@@ -3,18 +3,28 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
-from optimizer_platform.contracts.evaluation import EvaluationEvidence, PairedTaskOutcome
+from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
+from optimizer_platform.contracts.evaluation import (
+    EvaluationEvidence,
+    PairedTaskOutcome,
+)
 from optimizer_platform.contracts.execution import (
     NOT_APPLICABLE,
     CostBreakdown,
     ExecutionResult,
 )
-from optimizer_platform.modules.evaluation.domain import GatePolicy, GateResult, GateStatus, PairedEvaluator, evaluate_gate
 from optimizer_platform.integrations.fakes import FakeRunner
+from optimizer_platform.modules.evaluation.domain import (
+    GatePolicy,
+    GateResult,
+    GateStatus,
+    PairedEvaluator,
+    evaluate_gate,
+)
 from optimizer_platform.modules.experiments.domain import Budget, Trial, TrialStatus
 from optimizer_platform.modules.registry.domain import Deployment, HarnessVersion
-from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 
 
 @dataclass
@@ -34,7 +44,7 @@ def _fake_pairs(baseline_quality: float, candidate_quality: float, sample_count:
     for quality in (baseline_quality, candidate_quality):
         if not 0.0 <= quality <= 1.0:
             raise ValueError("fake quality must be between 0 and 1")
-        values.append(min(sample_count, max(0, int(round(quality * sample_count)))))
+        values.append(min(sample_count, max(0, round(quality * sample_count))))
     baseline_success, candidate_success = values
     pairs = []
     for index in range(sample_count):
@@ -76,15 +86,19 @@ def run_fake_experiment(
     budget = Budget(limit_micro_usd=budget_limit)
     runner = FakeRunner()
     deployment = Deployment()
+    # debt3: the fake path always builds versions carrying a content hash;
+    # the casts are runtime no-ops.
+    baseline_hash = cast(str, baseline.content_hash)
+    candidate_hash = cast(str, candidate.content_hash)
     # Seed the baseline as the initial active version so rollback has a target.
-    deployment.promote(baseline.content_hash, evaluated_hash=baseline.content_hash, expected_generation=0)
+    deployment.promote(baseline_hash, evaluated_hash=baseline_hash, expected_generation=0)
 
     pairs = _fake_pairs(baseline_quality, candidate_quality, sample_count)
     reservation = budget.reserve(1_000_000)
     trial = Trial(
         trial_id="t1",
         experiment_id="e1",
-        candidate_hash=candidate.content_hash,
+        candidate_hash=candidate_hash,
         task_revision="r1",
         attempt=1,
         idempotency_key=f"e1:{candidate.content_hash}:r1:1",
@@ -119,7 +133,7 @@ def run_fake_experiment(
     if gate.status is not GateStatus.PASS:
         return FakeExperimentResult(gate=gate, deployment=deployment, promoted_hash=None, rolled_back_to=None)
 
-    deployment.promote(candidate.content_hash, candidate.content_hash, expected_generation=deployment.generation)
+    deployment.promote(candidate_hash, candidate_hash, expected_generation=deployment.generation)
     promoted = deployment.active_hash
 
     # Simulate a regression and roll back to the previous healthy version.

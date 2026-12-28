@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import pytest
 from pathlib import Path
+
+import pytest
 
 from optimizer_platform.contracts.capabilities import (
     CAP_COST_REPORTING,
@@ -24,7 +25,7 @@ class ContractFakeBackend:
     def __init__(self, response: ModelResponse | None = None, error: Exception | None = None) -> None:
         self.response = response
         self.error = error
-        self.calls = []
+        self.calls: list = []
 
     def capabilities(self):
         return AdapterCapabilities(frozenset({CAP_COST_REPORTING}))
@@ -115,6 +116,7 @@ def test_model_backend_runner_does_not_persist_credential_values(tmp_path) -> No
     result = runner.run(_request({"model_ref": "fake-model", "api_key": "config-secret"}))
 
     assert "config-secret" not in str(result.config)
+    assert result.config is not None
     assert result.config["api_key"] == "[REDACTED]"
 
 

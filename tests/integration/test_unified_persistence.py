@@ -180,7 +180,7 @@ def test_registry_promotion_requires_registered_exact_hash(tmp_path):
         store.promote("missing", "missing", 0)
     version = CandidateVersion(config={"model_ref": "m"})
     store.register(version)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         store.promote(version.hash, "0" * 64, 0)
     store.save_evaluation(
         "e1",

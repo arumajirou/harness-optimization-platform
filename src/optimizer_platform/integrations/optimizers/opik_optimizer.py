@@ -75,9 +75,9 @@ def _canonical_messages(prompt: Any) -> list[dict[str, Any]]:
     elif isinstance(prompt, Mapping):
         data = dict(prompt)
     else:
-        raise ValueError("opik-optimizer prompt must expose to_dict() or be a mapping")
+        raise ValueError("opik-optimizer prompt must expose to_dict() or be a mapping")  # noqa: TRY004
     if not isinstance(data, Mapping):
-        raise ValueError("opik-optimizer prompt payload must be a mapping")
+        raise ValueError("opik-optimizer prompt payload must be a mapping")  # noqa: TRY004
     messages = data.get("messages")
     if not isinstance(messages, list) or not messages:
         raise ValueError("opik-optimizer prompt must carry a non-empty messages list")

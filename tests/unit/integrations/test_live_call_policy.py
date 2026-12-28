@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from optimizer_platform.integrations.models.live_call_policy import LiveCallPolicy
@@ -112,6 +114,6 @@ def test_live_call_policy_does_not_enable_model_download() -> None:
         ),
     ],
 )
-def test_live_call_policy_rejects_unsafe_boundary(config: object, message: str) -> None:
+def test_live_call_policy_rejects_unsafe_boundary(config: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         LiveCallPolicy.from_mapping(config).validate()

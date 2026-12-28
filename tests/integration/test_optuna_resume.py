@@ -191,8 +191,8 @@ def _runtime_config(tmp_path: Path, *, low: int = 1, high: int = 8, base_url: st
     verifier = [
         sys.executable,
         "-c",
-        "import json; from pathlib import Path; data=json.loads(Path('response.txt').read_text()); "
-        "print(json.dumps({'score': data['score'], 'success': True}))",
+        ("import json; from pathlib import Path; data=json.loads(Path('response.txt').read_text()); "
+        "print(json.dumps({'score': data['score'], 'success': True}))"),
     ]
     tasks = [
         {
@@ -253,7 +253,7 @@ def _spawn(script: Path, db: Path, config: Path, experiment_id: str) -> subproce
     env["PYTHONPATH"] = str(SRC)
     env["NO_PROXY"] = "127.0.0.1,localhost"
     env["no_proxy"] = "127.0.0.1,localhost"
-    return subprocess.run(
+    return subprocess.run(  # noqa: PLW1510
         [sys.executable, str(script), str(db), str(config), experiment_id],
         capture_output=True,
         text=True,

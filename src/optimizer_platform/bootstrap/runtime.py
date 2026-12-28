@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Mapping
+from typing import Any
 from urllib.parse import urlparse
 
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 from optimizer_platform.contracts.execution import COST_CATEGORIES, CostBreakdown
-from optimizer_platform.contracts.reconciliation import TrialBindingStore, TrialReconciler
+from optimizer_platform.contracts.reconciliation import (
+    TrialBindingStore,
+    TrialReconciler,
+)
 from optimizer_platform.contracts.study import StudyResumer
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.model_runner import ModelBackendRunner
-from optimizer_platform.integrations.models.openai_compatible import OpenAICompatibleModelBackend
+from optimizer_platform.integrations.models.openai_compatible import (
+    OpenAICompatibleModelBackend,
+)
 from optimizer_platform.integrations.optimizers.optuna_adapter import OptunaOptimizer
 from optimizer_platform.integrations.sandboxes.local_harness import LocalHarnessExecutor
 
@@ -248,11 +254,11 @@ def _strands_optimizer(
         try:
             import strands_evals.optimization as _optimization  # type: ignore[import-not-found]
             from strands_evals.case import Case as _Case  # type: ignore[import-not-found]
-            from strands_evals.experiment import (  # type: ignore[import-not-found]
-                Experiment as _Experiment,
-            )
             from strands_evals.evaluators.deterministic import (  # type: ignore[import-not-found]
                 Contains as _Contains,
+            )
+            from strands_evals.experiment import (  # type: ignore[import-not-found]
+                Experiment as _Experiment,
             )
         except ImportError as exc:  # pragma: no cover - depends on extra
             raise RuntimeError(

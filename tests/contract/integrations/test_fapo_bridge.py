@@ -105,7 +105,7 @@ def _stage_outputs(*, omit: tuple[str, ...] = (), extra_stage: Any = None):
 
 
 def _cost(**overrides: Any) -> CostBreakdown:
-    base = {
+    base: dict[str, Any] = {
         "target_agent": NOT_APPLICABLE,
         "candidate_generation": NOT_APPLICABLE,
         "reflection": NOT_APPLICABLE,

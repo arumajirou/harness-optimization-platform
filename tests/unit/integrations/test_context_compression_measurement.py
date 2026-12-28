@@ -1,6 +1,8 @@
 import pytest
 
-from optimizer_platform.integrations.context_compression.measurement import measure_output
+from optimizer_platform.integrations.context_compression.measurement import (
+    measure_output,
+)
 
 
 def test_measurement_passes_only_with_smaller_output_and_all_markers():

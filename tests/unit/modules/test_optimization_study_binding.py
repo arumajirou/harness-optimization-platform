@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from optimizer_platform.contracts.study import SearchSpecMismatchError, StudyBinding
@@ -12,7 +14,7 @@ from optimizer_platform.modules.optimization.domain import (
 
 
 def _binding(**overrides) -> StudyBinding:
-    data = {
+    data: dict[str, Any] = {
         "binding_id": "b1",
         "experiment_id": "e",
         "optimizer_id": "optuna",

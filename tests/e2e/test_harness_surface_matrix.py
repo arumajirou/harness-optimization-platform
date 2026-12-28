@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from optimizer_platform.contracts.capabilities import UnsupportedCapability
 from optimizer_platform.contracts.candidate import CandidateProposal, ProposalRejected
+from optimizer_platform.contracts.capabilities import UnsupportedCapability
 from optimizer_platform.contracts.execution import ExecutionRequest
 from optimizer_platform.contracts.harness import validate_harness_config
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
@@ -28,15 +28,14 @@ from optimizer_platform.modules.optimization.surface_matrix import (
     G4_REAL_CONTAINER_STATUS,
     MAIN_COMMAND,
     SCORE_COMMAND,
-    SURFACE_IDS,
     SURFACE_FIELD,
+    SURFACE_IDS,
     BehaviorDelta,
     SurfaceRow,
     build_matrix,
     compare_executions,
     decide,
 )
-
 
 # --------------------------------------------------------------------------
 # fixtures

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.candidate import (  # noqa: F401 - canonical_hash is re-exported as part of the registry surface (sqlite_store/tests import it from here)
     CandidateVersion,

@@ -8,6 +8,7 @@ from optimizer_platform.modules.operations.goal_run import (
     GoalRun,
     TurnOutcome,
     drive,
+    make_turn,
 )
 
 
@@ -130,9 +131,6 @@ def test_drive_stops_at_the_budget_instead_of_looping_forever():
 def test_drive_returns_a_permission_question_to_the_operator():
     final = drive(_run(Checks()), lambda prompt: TurnOutcome(progressed=True, needs_permission=True))
     assert final is Decision.ASK_PERMISSION
-
-
-from optimizer_platform.modules.operations.goal_run import make_turn  # noqa: E402
 
 
 def test_turn_progress_comes_from_state_change_not_reply_text():

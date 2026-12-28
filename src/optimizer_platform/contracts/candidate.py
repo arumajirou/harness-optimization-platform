@@ -10,9 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.execution import CostBreakdown
@@ -172,7 +173,7 @@ class CandidateProposal:
         capabilities.require(self.required_capabilities)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "CandidateProposal":
+    def from_dict(cls, data: Mapping[str, Any]) -> CandidateProposal:
         """Compatibility constructor for the original field-only proposal API."""
 
         return cls(
@@ -226,7 +227,7 @@ class CandidateVersion:
         *,
         parent_hash: str | None = None,
         optimizer_source: str | None = None,
-    ) -> "CandidateVersion":
+    ) -> CandidateVersion:
         return CandidateVersion(
             parent_hash=self.hash if parent_hash is None else parent_hash,
             optimizer_source=self.optimizer_source if optimizer_source is None else optimizer_source,

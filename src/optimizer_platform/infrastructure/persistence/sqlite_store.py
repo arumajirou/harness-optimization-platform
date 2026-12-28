@@ -6,11 +6,12 @@ import json
 import sqlite3
 import threading
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateVersion, canonical_hash
 from optimizer_platform.contracts.evaluation import EvaluationReport
@@ -29,7 +30,11 @@ from optimizer_platform.contracts.reconciliation import (
 )
 from optimizer_platform.contracts.study import StudyBinding
 from optimizer_platform.modules.experiments.domain import BudgetError, TrialError
-from optimizer_platform.modules.registry.domain import CandidateModified, Deployment, PromotionConflict
+from optimizer_platform.modules.registry.domain import (
+    CandidateModified,
+    Deployment,
+    PromotionConflict,
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS deployments (
@@ -192,7 +197,7 @@ CREATE TABLE IF NOT EXISTS confirmation_evaluations (
 
 
 def _utcnow() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _json_default(value: Any) -> Any:
@@ -1211,9 +1216,11 @@ class SqliteStore:
                 "SELECT report_json FROM evaluations WHERE candidate_hash = ?", (candidate_hash,)
             ).fetchall()
             has_passing_evaluation = any(
-                (lambda report: report.gate_status == "PASS" and report.candidate_hash == candidate_hash
-                 and bool(report.evidence_id) and bool(report.task_revision)
-                 and bool(report.environment_revision))(_report_from_dict(json.loads(row[0])))
+                (report := _report_from_dict(json.loads(row[0]))).gate_status == "PASS"
+                and report.candidate_hash == candidate_hash
+                and bool(report.evidence_id)
+                and bool(report.task_revision)
+                and bool(report.environment_revision)
                 for row in evaluation_rows
             )
             baseline_bootstrap = False

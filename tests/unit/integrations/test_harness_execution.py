@@ -30,7 +30,7 @@ def _request(command: tuple[str, ...], config: dict, tmp_path) -> ExecutionReque
 
 
 def test_retry_repeats_only_known_nonzero_exit(tmp_path) -> None:
-    command = (
+    command: tuple[str, ...] = (
         sys.executable,
         "-c",
         "from pathlib import Path; p=Path('count'); n=int(p.read_text()) if p.exists() else 0; p.write_text(str(n+1)); raise SystemExit(1 if n == 0 else 0)",
@@ -49,7 +49,7 @@ def test_retry_repeats_only_known_nonzero_exit(tmp_path) -> None:
 
 
 def test_timeout_is_not_blindly_retried(tmp_path) -> None:
-    command = (sys.executable, "-c", "import time; time.sleep(1)")
+    command: tuple[str, ...] = (sys.executable, "-c", "import time; time.sleep(1)")
     runner = LocalSandboxRunner(tmp_path, allowed_commands={command})
     result = runner.run(
         _request(
@@ -66,7 +66,7 @@ def test_timeout_is_not_blindly_retried(tmp_path) -> None:
 
 
 def test_context_limit_and_diff_scope_are_enforced(tmp_path) -> None:
-    command = (
+    command: tuple[str, ...] = (
         sys.executable,
         "-c",
         "from pathlib import Path; Path('output.txt').write_text('ok'); Path('forbidden.txt').write_text('bad')",
@@ -89,7 +89,7 @@ def test_context_limit_and_diff_scope_are_enforced(tmp_path) -> None:
 
 
 def test_unsafe_memory_policy_is_rejected_before_workspace_creation(tmp_path) -> None:
-    command = (sys.executable, "-c", "pass")
+    command: tuple[str, ...] = (sys.executable, "-c", "pass")
     runner = LocalSandboxRunner(tmp_path, allowed_commands={command})
     with pytest.raises(ValueError, match="test split"):
         runner.run(

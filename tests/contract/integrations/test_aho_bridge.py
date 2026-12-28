@@ -152,7 +152,7 @@ def _load_evidence() -> dict[str, Any]:
 
 
 def _cost(**overrides: Any) -> CostBreakdown:
-    base = {
+    base: dict[str, Any] = {
         "target_agent": NOT_APPLICABLE,
         "candidate_generation": NOT_APPLICABLE,
         "reflection": NOT_APPLICABLE,
@@ -601,7 +601,7 @@ def test_counterexample_benchmark_version_mismatch_is_rejected() -> None:
 
     # Evaluator layer (F06 reuse): a different environment revision holds the
     # gate instead of silently comparing across environments.
-    _, _, run, version, baseline, candidate_result, _, _ = _run_one(
+    _, _, _run, _version, baseline, candidate_result, _, _ = _run_one(
         kind="prompt", scores=PROMPT_SCORES
     )
     drifted = dataclasses.replace(candidate_result, environment_revision="env-OTHER")
@@ -635,7 +635,7 @@ def test_counterexample_upstream_score_only_cannot_be_adopted() -> None:
     run = run_candidate(client, parent, {}, kind="prompt", benchmark=benchmark)
     version = restore_candidate(parent, run)
     runner = _FakeBenchmarkRunner(PROMPT_SCORES, 400_000)
-    baseline, candidate_result = run_fixed_benchmark(
+    _baseline, candidate_result = run_fixed_benchmark(
         runner=runner,
         parent=parent,
         candidate=version,

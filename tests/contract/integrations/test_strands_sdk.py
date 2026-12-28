@@ -52,13 +52,13 @@ from optimizer_platform.contracts.study import (
 )
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
-from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 from optimizer_platform.integrations.optimizers.strands_evals import (
     StrandsEvalsOptimizer,
     StrandsStudySession,
     full_config_from_strands,
     proposal_from_strands_candidate,
 )
+from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 
 _EVIDENCE: list[dict] = []
 
@@ -361,10 +361,10 @@ def _task_command():
     return (
         sys.executable,
         "-c",
-        "from pathlib import Path; model=Path('model_ref.txt').read_text().strip(); "
+        ("from pathlib import Path; model=Path('model_ref.txt').read_text().strip(); "
         "text=Path('input.txt').read_text(); "
         "score=0.1 if model == 'base' else (0.9 if text == '10' else 0.8); "
-        "Path('score.txt').write_text(str(score))",
+        "Path('score.txt').write_text(str(score))"),
     )
 
 
@@ -415,8 +415,8 @@ def _make_app(tmp_path: Path, store: SqliteStore, session: StrandsStudySession):
     verifier_command = (
         sys.executable,
         "-c",
-        "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-        "print(json.dumps({'score': score, 'success': True}))",
+        ("import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+        "print(json.dumps({'score': score, 'success': True}))"),
     )
     verifier = IndependentVerifier(
         verifiers={"score": verifier_command},
@@ -804,8 +804,8 @@ def _real_sdk_setup():
     """
 
     from strands_evals.case import Case
-    from strands_evals.experiment import Experiment
     from strands_evals.evaluators.deterministic import Contains
+    from strands_evals.experiment import Experiment
     from strands_evals.optimization.declaration.markers import OneOf
     from strands_evals.optimization.setup.budget import Budget
     from strands_evals.optimization.setup.splits import Split
@@ -915,7 +915,7 @@ def test_real_sdk_execution_independent_evaluation_and_resume_tracking(
             cost_breakdown=_COST_KNOWN,  # operator-declared; SDK usage is unpriced
         )
         session.resume_study(store, "e8")
-        app_a, runner_a, budget_a = _make_app(tmp_path, store, session)
+        app_a, runner_a, _budget_a = _make_app(tmp_path, store, session)
         result_a = app_a.run_executable("e8")
 
         assert result_a.gate_status == "PASS"  # independent evaluation passed

@@ -11,7 +11,10 @@ from pathlib import Path
 import pytest
 
 from optimizer_platform.contracts.execution import ExecutionNotStarted
-from optimizer_platform.integrations.models.local_server import LocalModelServer, ModelServerConfig
+from optimizer_platform.integrations.models.local_server import (
+    LocalModelServer,
+    ModelServerConfig,
+)
 
 FLAKY_SERVER = Path(__file__).resolve().parents[2] / "examples/local_model_server/flaky_server.py"
 

@@ -52,7 +52,7 @@ NOW = "2026-12-28"
 
 
 class _RecordingTrace:
-    def __init__(self, client: "RecordingClient", kwargs: dict[str, Any]) -> None:
+    def __init__(self, client: RecordingClient, kwargs: dict[str, Any]) -> None:
         self.client = client
         self.kwargs = kwargs
 
@@ -128,8 +128,8 @@ def test_sbom_report_cli_is_deterministic_and_detects_lock_changes(tmp_path: Pat
     env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")}
     command = [sys.executable, str(SBOM_SCRIPT), "--lock", str(LOCK_PATH)]
 
-    first = subprocess.run(command, capture_output=True, text=True, cwd=REPO_ROOT, env=env)
-    second = subprocess.run(command, capture_output=True, text=True, cwd=REPO_ROOT, env=env)
+    first = subprocess.run(command, capture_output=True, text=True, cwd=REPO_ROOT, env=env)  # noqa: PLW1510
+    second = subprocess.run(command, capture_output=True, text=True, cwd=REPO_ROOT, env=env)  # noqa: PLW1510
     assert first.returncode == 0, first.stderr
     assert second.returncode == 0, second.stderr
     assert first.stdout == second.stdout  # byte-identical, deterministic output
@@ -144,7 +144,7 @@ def test_sbom_report_cli_is_deterministic_and_detects_lock_changes(tmp_path: Pat
     assert tampered_text != LOCK_PATH.read_text(encoding="utf-8")
     tampered_lock = tmp_path / "tampered.lock"
     tampered_lock.write_text(tampered_text, encoding="utf-8")
-    tampered = subprocess.run(
+    tampered = subprocess.run(  # noqa: PLW1510
         [sys.executable, str(SBOM_SCRIPT), "--lock", str(tampered_lock)],
         capture_output=True,
         text=True,

@@ -111,6 +111,7 @@ def test_runtime_config_builds_local_application_and_persists_execution_spec(tmp
     assert isinstance(application.runner, LocalSandboxRunner)
     assert isinstance(application.evaluator, IndependentVerifier)
     spec = store.get_experiment("e")
+    assert spec is not None
     assert spec["execution_mode"] == "executable"
     assert spec["tasks"][0]["task_id"] == "t1"
     assert spec["verifier_revision"] == "verifier-1"

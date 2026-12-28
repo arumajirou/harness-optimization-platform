@@ -101,7 +101,7 @@ def _request(
 
 
 def _cost(**overrides: Any) -> CostBreakdown:
-    base = {
+    base: dict[str, Any] = {
         "target_agent": NOT_APPLICABLE,
         "candidate_generation": NOT_APPLICABLE,
         "reflection": NOT_APPLICABLE,
@@ -240,7 +240,7 @@ def _run_pipeline(
     accounting = Budget(limit_micro_usd=LIMIT)
     request = _request()
 
-    job, outcome = start_job(client, registry, JOB_ID, request)
+    job, _outcome = start_job(client, registry, JOB_ID, request)
     rollout = run_rollout(
         client,
         request,
@@ -280,7 +280,7 @@ def test_fake_job_recovers_from_registered_checkpoint_after_boundary_interrupt()
     None
 ):
     # Given: a dedicated fake environment with a fixed-version client
-    client, registry, accounting, job, rollout, evidence, reservations = _run_pipeline()
+    client, _registry, accounting, job, _rollout, evidence, _reservations = _run_pipeline()
 
     assert isinstance(job, TrainingJob)
     assert job.revision == PINNED_REVISION
@@ -315,7 +315,7 @@ def test_fake_job_recovers_from_registered_checkpoint_after_boundary_interrupt()
 
 
 def test_training_and_inference_costs_are_settled_on_separate_budgets() -> None:
-    client, registry, accounting, job, rollout, evidence, reservations = _run_pipeline()
+    _client, _registry, accounting, job, rollout, _evidence, reservations = _run_pipeline()
 
     # Learning and inference are recorded on separate CostBreakdowns and
     # settled on separate reservations (F05 reserve/settle path).

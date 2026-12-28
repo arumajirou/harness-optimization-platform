@@ -11,10 +11,10 @@ from __future__ import annotations
 import http.client
 import json
 import os
-import socket
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 from urllib.parse import urlparse
 
 from optimizer_platform.contracts.capabilities import (
@@ -24,7 +24,6 @@ from optimizer_platform.contracts.capabilities import (
     UnsupportedCapability,
 )
 from optimizer_platform.contracts.ports import ModelResponse, ToolCall
-
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
@@ -341,7 +340,7 @@ class OpenAICompatibleModelBackend:
                     return self._parse_response(response.read(), selected_model)
             except urllib.error.HTTPError as exc:
                 raise ModelBackendError(f"model HTTP {exc.code}; request state is unknown") from exc
-            except (TimeoutError, socket.timeout) as exc:
+            except TimeoutError as exc:
                 raise ModelBackendError("model timeout; request state is unknown") from exc
             except urllib.error.URLError as exc:
                 if self._connection_refused(exc) and attempt + 1 < self._max_attempts:

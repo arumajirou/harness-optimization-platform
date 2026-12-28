@@ -106,7 +106,7 @@ def _load_evidence() -> dict[str, Any]:
 
 
 def _cost(**overrides: Any) -> CostBreakdown:
-    base = {
+    base: dict[str, Any] = {
         "target_agent": NOT_APPLICABLE,
         "candidate_generation": NOT_APPLICABLE,
         "reflection": NOT_APPLICABLE,

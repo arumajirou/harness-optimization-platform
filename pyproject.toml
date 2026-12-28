@@ -51,3 +51,38 @@ files = [
 [[tool.mypy.overrides]]
 module = ["yaml.*"]
 ignore_missing_imports = true
+
+# Debt3: the pinned tools venv (f04-tools-venv: ruff/mypy/ty only) carries no
+# project SDKs. These modules are absent there exactly like yaml was in F04
+# (missing stub = environment fact, recorded in debt3-report.md). CI installs
+# pytest/hypothesis via pip ([dev] extra) and the optuna/opik SDKs in the oss
+# venv; the gate scope above (8 files) imports none of them, so this override
+# extends whole-tree measurability only and never weakens the gate.
+[[tool.mypy.overrides]]
+module = [
+  "pytest", "pytest.*",
+  "hypothesis", "hypothesis.*",
+  "optuna", "optuna.*",
+  "opik", "opik.*",
+  "opik_optimizer", "opik_optimizer.*",
+  "strands_evals", "strands_evals.*",
+  "numpy", "numpy.*",
+  "statsmodels", "statsmodels.*",
+]
+ignore_missing_imports = true
+
+# Debt3: test-internal sibling imports (``from test_port_orchestration import
+# _create`` etc.) resolve at runtime through pytest's sys.path insertion of the
+# test file's directory (no __init__.py, rootdir-prepend convention); mypy's
+# search paths do not include the test directories. Same environment fact as
+# above: recorded here, gate scope untouched. numpy/statsmodels belong to the
+# F06 holdout-comparison script (pinned for comparison only, Ruling B: not a
+# gate; see f06-report.md).
+[[tool.mypy.overrides]]
+module = [
+  "test_local_harness",
+  "test_port_orchestration",
+  "test_executable_cli",
+  "test_db_backup_restore",
+]
+ignore_missing_imports = true

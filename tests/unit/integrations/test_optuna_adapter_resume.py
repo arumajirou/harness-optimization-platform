@@ -26,7 +26,7 @@ class FakeTrial:
         self.params: dict[str, object] = {}
 
     def suggest_categorical(self, name: str, choices) -> str:
-        value = list(choices)[0]
+        value = next(iter(choices))
         self.params[name] = value
         return value
 
@@ -225,7 +225,9 @@ def test_wrapped_storage_race_retries_and_converges(monkeypatch) -> None:
             raise error
         return original_create(**kwargs)
 
-    module.create_study = flaky_create
+    # debt3 allowlist: test double replaces the fake module's SDK function;
+    # the runtime assignment is unchanged.
+    module.create_study = flaky_create  # type: ignore[method-assign]
     monkeypatch.setattr(OptunaOptimizer, "_load_optuna", staticmethod(lambda: module))
 
     store = FakeBindingStore()
@@ -266,7 +268,9 @@ def test_wrapped_operational_storage_race_retries_and_converges(monkeypatch) -> 
             raise error
         return original_create(**kwargs)
 
-    module.create_study = flaky_create
+    # debt3 allowlist: test double replaces the fake module's SDK function;
+    # the runtime assignment is unchanged.
+    module.create_study = flaky_create  # type: ignore[method-assign]
     monkeypatch.setattr(OptunaOptimizer, "_load_optuna", staticmethod(lambda: module))
 
     store = FakeBindingStore()
@@ -306,7 +310,9 @@ def test_creator_retry_after_lost_bootstrap_race_creates_study(monkeypatch) -> N
             raise WrappedOperationalError("table alembic_version already exists")
         return original_create(**kwargs)
 
-    module.create_study = flaky_create
+    # debt3 allowlist: test double replaces the fake module's SDK function;
+    # the runtime assignment is unchanged.
+    module.create_study = flaky_create  # type: ignore[method-assign]
     monkeypatch.setattr(OptunaOptimizer, "_load_optuna", staticmethod(lambda: module))
 
     store = FakeBindingStore()

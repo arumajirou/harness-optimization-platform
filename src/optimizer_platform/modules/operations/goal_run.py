@@ -14,9 +14,9 @@ The controller has no SDK or network dependency.  The agent turn is injected.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Callable
 
 
 class Decision(str, Enum):

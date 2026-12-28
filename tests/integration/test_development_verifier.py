@@ -40,7 +40,10 @@ def _require_tool(name: str) -> str:
             "(see docs/implementation/DEV_VERIFY.md). Failing instead of "
             "skipping because a skip is not a pass."
         )
-    return path
+    # debt3 allowlist: pytest.fail() always raises (NoReturn), but pytest is
+    # unresolved in the pinned tools venv so mypy cannot see it; the ignore is
+    # a runtime no-op.
+    return path  # type: ignore[return-value]
 
 
 RUFF = _require_tool("ruff")
@@ -130,7 +133,7 @@ def _run_dev_verify(
     ]
     if extra:
         cmd.extend(extra)
-    return subprocess.run(
+    return subprocess.run(  # noqa: PLW1510
         cmd, capture_output=True, text=True, timeout=600, cwd=str(REPO_ROOT)
     )
 
@@ -287,7 +290,7 @@ def test_missing_tool_is_a_failure_not_a_skip(tmp_path):
         "--lock",
         str(project / "uv.lock"),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=str(REPO_ROOT))
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=str(REPO_ROOT))  # noqa: PLW1510
     assert proc.returncode == 1
     evidence = _load_evidence(project)
     checks = evidence["checks"]

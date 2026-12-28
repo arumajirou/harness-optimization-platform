@@ -3,6 +3,7 @@
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
 
 import pytest
 
@@ -10,7 +11,7 @@ from optimizer_platform.modules.operations.opencode_transport import OpenCodeTra
 
 
 class _Fake(BaseHTTPRequestHandler):
-    calls: list = []
+    calls: ClassVar[list] = []
     reply_text = "NEED_PERMISSION: push"
 
     def log_message(self, *args):

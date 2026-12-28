@@ -183,7 +183,9 @@ def test_feedback_intent_state_update_uses_expected_revision(tmp_path) -> None:
         told = store.set_feedback_intent_state(intent.intent_id, "TOLD", expected_revision=1)
         assert told is not None and told.revision == 2 and told.state == "TOLD"
         assert store.set_feedback_intent_state(intent.intent_id, "RECONCILE", expected_revision=1) is None
-        assert store.get_feedback_intent(binding.binding_id).state == "TOLD"
+        persisted = store.get_feedback_intent(binding.binding_id)
+        assert persisted is not None
+        assert persisted.state == "TOLD"
     finally:
         store.close()
 

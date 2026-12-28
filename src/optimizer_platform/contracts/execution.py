@@ -105,7 +105,7 @@ class CostBreakdown:
         return any(getattr(self, category) is None for category in COST_CATEGORIES)
 
     @classmethod
-    def from_total(cls, total_micro_usd: int | None) -> "CostBreakdown":
+    def from_total(cls, total_micro_usd: int | None) -> CostBreakdown:
         """Declare only the target-agent total; other categories remain unknown.
 
         Callers must explicitly declare categories that are not applicable or

@@ -204,7 +204,7 @@ def test_cli_resolves_bundled_ledger_from_other_cwd(tmp_path: Path, monkeypatch)
 def test_installed_cli_subprocess_from_other_cwd(tmp_path: Path) -> None:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO_ROOT / "src")
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: PLW1510
         [sys.executable, "-m", CLI_MODULE, "acceptance", "status-v2"],
         cwd=str(tmp_path),
         env=env,
@@ -221,7 +221,7 @@ def test_installed_cli_subprocess_from_other_cwd(tmp_path: Path) -> None:
 def test_installed_cli_strict_subprocess_returns_nonzero(tmp_path: Path) -> None:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO_ROOT / "src")
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: PLW1510
         [sys.executable, "-m", CLI_MODULE, "acceptance", "status-v2", "--strict"],
         cwd=str(tmp_path),
         env=env,

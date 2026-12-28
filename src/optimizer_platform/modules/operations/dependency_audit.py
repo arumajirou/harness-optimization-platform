@@ -9,8 +9,9 @@ parser and no advisory fetch.  A missing or expired audit database yields
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 SCHEMA_VERSION = 1
 
@@ -84,13 +85,13 @@ def sbom_from_lock(lock: Mapping[str, Any], lock_digest: str) -> dict[str, Any]:
     requires_dist = metadata.get("requires-dist", [])
     provides_extras = metadata.get("provides-extras", [])
     if not isinstance(requires_dist, list) or not isinstance(provides_extras, list):
-        raise ValueError("lock root metadata is malformed")
+        raise ValueError("lock root metadata is malformed")  # noqa: TRY004
 
     def seeds(extra: str | None) -> list[str]:
         wanted: list[str] = []
         for requirement in requires_dist:
             if not isinstance(requirement, Mapping):
-                raise ValueError("lock requires-dist entry is malformed")
+                raise ValueError("lock requires-dist entry is malformed")  # noqa: TRY004
             name = requirement.get("name")
             marker = requirement.get("marker", "")
             if extra is None:
@@ -165,10 +166,10 @@ def _validate_audit_db(audit_db: Mapping[str, Any]) -> None:
             raise ValueError(f"audit db field is required: {key}")
     entries = audit_db.get("entries")
     if not isinstance(entries, list):
-        raise ValueError("audit db entries must be a list")
+        raise ValueError("audit db entries must be a list")  # noqa: TRY004
     for entry in entries:
         if not isinstance(entry, Mapping):
-            raise ValueError("audit db entry is malformed")
+            raise ValueError("audit db entry is malformed")  # noqa: TRY004
         for key in ("id", "package", "severity", "summary"):
             if not isinstance(entry.get(key), str) or not entry[key]:
                 raise ValueError(f"audit db entry field is required: {key}")

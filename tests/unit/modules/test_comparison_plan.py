@@ -13,8 +13,8 @@ import dataclasses
 import pytest
 
 from optimizer_platform.modules.evaluation.domain import (
-    GatePolicy,
     ComparisonPlan,
+    GatePolicy,
     split_task_digest,
     task_identity_duplicates,
 )

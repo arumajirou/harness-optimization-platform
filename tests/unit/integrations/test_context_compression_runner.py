@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from optimizer_platform.integrations.context_compression.runner import IsolatedCommandRunner
+from optimizer_platform.integrations.context_compression.runner import (
+    IsolatedCommandRunner,
+)
 
 
 def _runner(tmp_path: Path) -> IsolatedCommandRunner:

@@ -292,6 +292,7 @@ def _load_execution() -> dict[str, Any]:
             if code != 0:
                 violations.append(f"create f17-main exit {code}")
             spec = store.get_experiment("f17-main")
+            assert spec is not None
             baseline_hash = spec["baseline_hash"]
             candidate_hash = spec["candidate_hash"]
             if store.active() is None:
@@ -299,7 +300,7 @@ def _load_execution() -> dict[str, Any]:
                 store.promote(
                     baseline_hash, baseline_hash, store.load_deployment().generation
                 )
-            code_m, payload_m = _cli(db, "experiment", "run", "--id", "f17-main")
+            _code_m, payload_m = _cli(db, "experiment", "run", "--id", "f17-main")
             if payload_m.get("gate") != "PASS":
                 violations.append(f"main gate {payload_m.get('gate')} != PASS")
             if not payload_m.get("promoted"):
@@ -312,7 +313,7 @@ def _load_execution() -> dict[str, Any]:
             code_g, _ = _cli(db, *_create_args("f17-regress", plan, 0.5))
             if code_g != 0:
                 violations.append(f"create f17-regress exit {code_g}")
-            code_r, payload_r = _cli(db, "experiment", "run", "--id", "f17-regress")
+            _code_r, payload_r = _cli(db, "experiment", "run", "--id", "f17-regress")
             if payload_r.get("gate") == "PASS" or payload_r.get("promoted"):
                 violations.append("regression candidate passed/promoted")
             if store.active() != candidate_hash:
@@ -500,7 +501,7 @@ def _ci_evidence() -> dict[str, Any] | None:
 
 
 def _manifest_inputs() -> tuple[
-    dict[str, Any], dict[str, Any], dict[str, Any], list[dict]
+    dict[str, Any], dict[str, Any], list[dict[str, Any]], Any
 ]:
     v2 = acceptance_status_v2(LEDGER, repo_root=REPO_ROOT)
     lock_digest = hashlib.sha256(LOCK.read_bytes()).hexdigest()

@@ -17,18 +17,18 @@ G4 (not permitted) and is recorded ``NOT_RUN`` — never counted as a pass.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Protocol
 
-from optimizer_platform.contracts.capabilities import UnsupportedCapability
 from optimizer_platform.contracts.candidate import (
     CandidateProposal,
     ProposalRejected,
     canonical_hash,
 )
+from optimizer_platform.contracts.capabilities import UnsupportedCapability
 from optimizer_platform.contracts.execution import ExecutionRequest, ExecutionResult
 from optimizer_platform.modules.tasks.domain import select_tasks_for_config
-
 
 # --------------------------------------------------------------------------
 # surfaces (HARNESS_OPTIMIZATION.md H01–H16) and their editable config field

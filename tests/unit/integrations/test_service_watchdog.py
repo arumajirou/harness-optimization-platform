@@ -4,7 +4,10 @@ import json
 
 import pytest
 
-from optimizer_platform.integrations.models.service_watchdog import ServiceWatchdog, WatchTarget
+from optimizer_platform.integrations.models.service_watchdog import (
+    ServiceWatchdog,
+    WatchTarget,
+)
 
 ROUTER = WatchTarget(
     name="router",
@@ -135,6 +138,7 @@ def test_start_failure_is_recorded_without_the_command(tmp_path, fake):
 
 def test_a_401_from_the_probe_counts_as_running(monkeypatch):
     import urllib.error
+
     from optimizer_platform.integrations.models import service_watchdog as module
 
     class Unauthorized:

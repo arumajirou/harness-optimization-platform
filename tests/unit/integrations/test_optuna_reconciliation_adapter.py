@@ -39,7 +39,7 @@ class FakeTrial:
         self.params: dict[str, object] = {}
 
     def suggest_categorical(self, name: str, choices) -> str:
-        value = list(choices)[0]
+        value = next(iter(choices))
         self.params[name] = value
         return value
 
@@ -389,8 +389,8 @@ def test_reconcile_marks_matching_told_without_resending(module) -> None:
 
     # Simulate the crash window: the notification landed but the TOLD
     # bookkeeping did not (the process died right after study.tell).
-    store.intents[list(store.intents)[0]]["state"] = "TELL_PENDING"
-    store.intents[list(store.intents)[0]]["revision"] = 1
+    store.intents[next(iter(store.intents))]["state"] = "TELL_PENDING"
+    store.intents[next(iter(store.intents))]["revision"] = 1
     row = store.bindings[0]
     row["state"] = "TELL_PENDING"
 

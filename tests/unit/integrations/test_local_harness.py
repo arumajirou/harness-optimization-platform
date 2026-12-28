@@ -6,7 +6,12 @@ from pathlib import Path
 import pytest
 
 from optimizer_platform.contracts.capabilities import UnsupportedCapability
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionRequest, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionRequest,
+    ExecutionResult,
+)
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 

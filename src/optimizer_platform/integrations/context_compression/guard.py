@@ -11,14 +11,13 @@ import os
 import re
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
-
 
 MIN_BYTES = 1000
-_COMMIT = re.compile(rb"^commit ([0-9a-f]{40})\b.*$", re.M)
-_PYTEST = re.compile(rb"^=+ (test session starts|FAILURES|ERRORS|short test summary info) =+\s*$", re.M)
+_COMMIT = re.compile(rb"^commit ([0-9a-f]{40})\b.*$", re.MULTILINE)
+_PYTEST = re.compile(rb"^=+ (test session starts|FAILURES|ERRORS|short test summary info) =+\s*$", re.MULTILINE)
 _LOG_LINE = re.compile(rb"^\[?(\d{4}-\d\d-\d\d[T ]\d\d:\d\d|(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b)")
 _IMPORTANT = re.compile(
     rb"^E\s"
@@ -68,7 +67,7 @@ def _commit_lines(raw: bytes) -> bytes:
     ends = [header.start() for header in headers[1:]] + [len(raw)]
     lines = []
     for header, end in zip(headers, ends):
-        subject = re.search(rb"^    (\S.*)$", raw[header.end():end], re.M)
+        subject = re.search(rb"^    (\S.*)$", raw[header.end():end], re.MULTILINE)
         lines.append(header[1] + (b" " + subject[1] if subject else b""))
     return b"\n".join(lines)
 

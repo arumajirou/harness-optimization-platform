@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Mapping
+from typing import Any, cast
 
 from optimizer_platform.contracts.candidate import CandidateVersion
-from optimizer_platform.contracts.evaluation import EvaluationEvidence, EvaluationReport, PairedTaskOutcome
+from optimizer_platform.contracts.evaluation import (
+    EvaluationEvidence,
+    EvaluationReport,
+    PairedTaskOutcome,
+)
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.execution import (
     COST_CATEGORIES,
@@ -27,7 +32,11 @@ from optimizer_platform.contracts.ports import (
     HarnessRunner,
     Optimizer,
 )
-from optimizer_platform.contracts.reconciliation import ReconciliationOutcome, TrialReconciler
+from optimizer_platform.contracts.reconciliation import (
+    ReconciliationOutcome,
+    TrialBindingStore,
+    TrialReconciler,
+)
 from optimizer_platform.modules.evaluation.domain import GatePolicy
 from optimizer_platform.modules.optimization.domain import compose_candidate
 from optimizer_platform.modules.tasks.domain import select_tasks_for_config
@@ -86,9 +95,19 @@ class ExperimentRunner:
         self.runner = runner
         self.evaluator = evaluator
         self.optimizer = optimizer
-        self.budget = budget if budget is not None else store  # type: ignore[assignment]
-        self.registry = registry if registry is not None else store  # type: ignore[assignment]
-        self.events = events if events is not None else store  # type: ignore[assignment]
+        # debt3: the port fallback deliberately reuses the store object (duck
+        # typing); the casts are runtime no-ops that declare the intended port
+        # types.  A concrete store lacking a method still raises AttributeError
+        # exactly as before (some call sites swallow it best-effort).
+        self.budget: BudgetAccounting = (
+            budget if budget is not None else cast(BudgetAccounting, store)
+        )
+        self.registry: CandidateRegistry = (
+            registry if registry is not None else cast(CandidateRegistry, store)
+        )
+        self.events: EventStore = (
+            events if events is not None else cast(EventStore, store)
+        )
 
     def _policy(self, spec: dict[str, Any]) -> GatePolicy:
         return GatePolicy(
@@ -241,7 +260,7 @@ class ExperimentRunner:
         # Telemetry is best-effort and must not roll back a business transaction.
         try:
             self.events.append(Event(experiment_id=experiment_id, kind=kind, payload=payload))  # type: ignore[attr-defined]
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
 
     def _trial_for_key(self, experiment_id: str, key: str) -> dict[str, Any] | None:
@@ -350,7 +369,7 @@ class ExperimentRunner:
             self._save_execution(spec["experiment_id"], result)
         try:
             self.budget.hold_unknown(reservation_id)
-        except Exception:
+        except Exception:  # noqa: S110, BLE001
             pass
         self.store.finalize_trial(trial_id, status, result.cost_micro_usd if result else None)
         report = EvaluationReport(
@@ -507,7 +526,7 @@ class ExperimentRunner:
         if callable(method):
             try:
                 method(idempotency_key, state)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # Preserve the original execution/recovery error.
                 return
 
@@ -583,11 +602,11 @@ class ExperimentRunner:
             reservation_id = result.reservation_id
             if result.cost_micro_usd is not None and not result.requires_reconciliation:
                 if reservation_id in open_reservations:
-                    self.budget.settle(reservation_id, result.cost_micro_usd)
+                    self.budget.settle(cast(str, reservation_id), result.cost_micro_usd)
                 elif reservation_id not in settled_reservations:
                     raise ExecutionReconciliationRequired(key)
             elif reservation_id in open_reservations:
-                self.budget.hold_unknown(reservation_id)
+                self.budget.hold_unknown(cast(str, reservation_id))
             return result
         ensure_resumable_dispatch(self.store, key)
         amount = spec.get(
@@ -642,7 +661,7 @@ class ExperimentRunner:
                 self._mark_intent(key, "UNCERTAIN")
                 try:
                     self.budget.hold_unknown(reservation_id)
-                except Exception:
+                except Exception:  # noqa: S110, BLE001
                     pass
             else:
                 self.store.release_reservation(reservation_id)  # type: ignore[attr-defined]
@@ -676,8 +695,8 @@ class ExperimentRunner:
         outcome: ReconciliationOutcome | None = None
         if self.optimizer is not None and isinstance(self.optimizer, TrialReconciler):
             try:
-                outcome = self.optimizer.reconcile(self.store, experiment_id)
-            except Exception:
+                outcome = self.optimizer.reconcile(cast(TrialBindingStore, self.store), experiment_id)
+            except Exception:  # noqa: BLE001
                 outcome = None
                 self._event(experiment_id, "reconciliation_failed", {})
             if outcome is not None:
@@ -713,7 +732,8 @@ class ExperimentRunner:
                 # The reconciled best TOLD trial drives the confirmation when
                 # the search identified one; otherwise the last local trial.
                 preferred = outcome.best_candidate_hash if outcome is not None else None
-                candidate = self.registry.get(preferred) if preferred else None  # type: ignore[attr-defined]
+                # debt3 allowlist: the lookup may miss (None) — guarded right below.
+                candidate = self.registry.get(preferred) if preferred else None  # type: ignore[assignment]
                 if candidate is None:
                     candidate = self.registry.get(existing_trials[-1]["candidate_hash"])  # type: ignore[attr-defined]
                 if candidate is None:
@@ -740,7 +760,7 @@ class ExperimentRunner:
             return RunResult(
                 "INCONCLUSIVE", ("execution_not_started",), False, candidate.hash
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             return RunResult(
                 "INCONCLUSIVE",
                 ("baseline_execution_uncertain", "unknown_cost"),
@@ -832,14 +852,14 @@ class ExperimentRunner:
                         snapshot = self.budget.snapshot(experiment_id)
                         if reservation_reference in snapshot.get("open_reservations", ()):
                             self.budget.settle(
-                                reservation_reference, persisted.cost_micro_usd
+                                cast(str, reservation_reference), persisted.cost_micro_usd
                             )
                         self.store.finalize_trial(  # type: ignore[attr-defined]
                             existing["trial_id"],
                             persisted.terminal_status,
                             persisted.cost_micro_usd,
                         )
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         return RunResult(
                             "INCONCLUSIVE",
                             ("budget_reconciliation_required",),
@@ -965,7 +985,7 @@ class ExperimentRunner:
                 "EXECUTION_UNCERTAIN",
                 (reason, "unknown_cost"),
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             return self._uncertain(
                 spec,
                 candidate.hash,
@@ -987,7 +1007,7 @@ class ExperimentRunner:
             )
         try:
             self.budget.settle(reservation_id, result.cost_micro_usd)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return self._uncertain(
                 spec,
                 candidate.hash,
@@ -1004,7 +1024,7 @@ class ExperimentRunner:
         if proposal is not None and self.optimizer is not None:
             try:
                 self.optimizer.tell(proposal, report)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 self._event(
                     experiment_id,
                     "optimizer_feedback_failed",
@@ -1047,7 +1067,8 @@ class ExperimentRunner:
                 # The trial is the durable record of the proposal already made.
                 # Do not ask the optimizer again while resuming this attempt.
                 persisted_hash = existing_trials[-1]["candidate_hash"]
-                candidate = self.registry.get(persisted_hash)  # type: ignore[attr-defined]
+                # debt3 allowlist: the lookup may miss (None) — guarded right below.
+                candidate = self.registry.get(persisted_hash)  # type: ignore[assignment]
                 if candidate is None:
                     raise ValueError(f"missing persisted candidate {persisted_hash}")
                 existing = existing_trials[-1]
@@ -1176,11 +1197,13 @@ class ExperimentRunner:
                     if can_recover:
                         try:
                             if target_reservation in open_ids:
-                                self.budget.settle(target_reservation, persisted.cost_micro_usd)
+                                self.budget.settle(
+                                    cast(str, target_reservation), persisted.cost_micro_usd
+                                )
                             self.store.finalize_trial(
                                 existing["trial_id"], persisted.terminal_status, persisted.cost_micro_usd
                             )
-                        except Exception:
+                        except Exception:  # noqa: BLE001
                             return RunResult(
                                 "INCONCLUSIVE",
                                 ("budget_reconciliation_required",),
@@ -1207,7 +1230,9 @@ class ExperimentRunner:
         trial_id = f"{experiment_id}-{candidate.hash[:12]}-t{attempt}"
         reserve_trial = getattr(self.store, "reserve_trial", None)
         if restarting:
-            trial_id = existing["trial_id"]
+            # debt3: restarting implies a START_FAILED trial was persisted for
+            # this key, so `existing` is the resumed trial (runtime invariant).
+            trial_id = cast(dict[str, Any], existing)["trial_id"]
             reservation_id = self.store.restart_trial(trial_id, reservation_amount)  # type: ignore[attr-defined]
         elif callable(reserve_trial):
             reservation_id = reserve_trial(
@@ -1262,7 +1287,7 @@ class ExperimentRunner:
                 )
             record_start_failure(trial_id)
             return RunResult("INCONCLUSIVE", ("execution_not_started",), restarting, candidate.hash)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return self._uncertain(
                 spec, candidate.hash, trial_id, reservation_id, None, "EXECUTION_UNCERTAIN",
                 ("execution_uncertain", "unknown_cost"),
@@ -1304,7 +1329,7 @@ class ExperimentRunner:
             if result.cost_micro_usd is not None and result.billing_state == "REPORTED":
                 try:
                     self.budget.settle(reservation_id, result.cost_micro_usd)
-                except Exception:
+                except Exception:  # noqa: S110, BLE001
                     pass
             return self._uncertain(
                 spec, candidate.hash, trial_id, reservation_id, result, "EXECUTION_UNCERTAIN",
@@ -1316,7 +1341,7 @@ class ExperimentRunner:
         self._save_execution(experiment_id, result)
         try:
             self.budget.settle(reservation_id, result.cost_micro_usd)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return self._uncertain(
                 spec, candidate.hash, trial_id, reservation_id, result, "BILLING_UNCERTAIN",
                 ("budget_settlement_failed", "unknown_cost"),
@@ -1330,7 +1355,7 @@ class ExperimentRunner:
         if proposal is not None and self.optimizer is not None:
             try:
                 self.optimizer.tell(proposal, report)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 self._event(experiment_id, "optimizer_feedback_failed", {"proposal": proposal.optimizer_source})
 
         promoted = self._promote_if_pass(experiment_id, candidate, report)

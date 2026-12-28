@@ -79,7 +79,7 @@ def _resolve_ledger(ledger_path: Path | None, repo_root: Path) -> Path:
 def _read_raw(path: Path) -> list[dict[str, Any]]:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
-        raise ValueError(f"{path}: ledger must be a top-level list of entries")
+        raise ValueError(f"{path}: ledger must be a top-level list of entries")  # noqa: TRY004
     return [item for item in raw if isinstance(item, dict)]
 
 

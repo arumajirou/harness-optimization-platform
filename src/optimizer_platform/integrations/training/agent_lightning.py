@@ -47,7 +47,7 @@ class AgentLightningTraining:
             return TrainingResult(status="NOT_RUN", reason="disabled")
         try:
             result = self._client.train(request)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # Do not propagate client messages that may contain secrets.
             return TrainingResult(status="FAILED", reason=type(exc).__name__)
         if not isinstance(result, TrainingResult):

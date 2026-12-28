@@ -9,6 +9,7 @@ import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 from optimizer_platform.integrations.context_compression.audit import (
     CommandCompressionAdapter,
@@ -96,15 +97,17 @@ def main(argv: list[str] | None = None) -> int:
         else:
             # The catalog fixture is deliberately the same bytes for every
             # candidate; candidates that are not executable remain NOT_RUN.
-            from optimizer_platform.integrations.context_compression.fake import FAKE_BASELINE as catalog_baseline
+            from optimizer_platform.integrations.context_compression.fake import (
+                FAKE_BASELINE as catalog_baseline,
+            )
 
             candidates = _catalog_entries(args.execute, args.output.parent, catalog_baseline)
         report = build_report(args.run_id, candidates, args.mode)
         write_report(report, args.output)
         print(json.dumps(report, indent=2, ensure_ascii=False))
-        summary = report["summary"]
+        summary = cast(dict[str, Any], report["summary"])
         return 0 if summary.get("PASS", 0) > 0 and summary.get("FAIL", 0) == 0 else 1
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         # Do not include exception text: subprocess arguments can contain secrets.
         print(json.dumps({"error": type(exc).__name__}))
         return 1
