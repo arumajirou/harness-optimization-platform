@@ -9,6 +9,7 @@
 - 完了基準: `docs/implementation/FINAL_ACCEPTANCE.md`（O01–O08 / C01–C10 / P01–P15）。
 - 実行証跡: `var/runs/remaining-implementation-20261227/RUN_LOG.md`、`.superpowers/sdd/2026-12-27-local-extended-harness-executors/progress.md`。
 - 判定は「code/tests の証拠」にのみ基づく。研究資料・接続候補・fake/mock の成功を実接続や完了とみなさない。
+- 状態の時制: §2.5・§4・§8 の状態は 2026-12-27 時点（本書コミット時）のスナップショット。現在の検証済み状態の単一情報源は `catalog/acceptance_ledger.yaml`（`PYTHONPATH=src python3 -m optimizer_platform.interfaces.cli.main acceptance status`）。M1/M2・P01–P15 のその後の充足は ledger を参照。
 
 ## 1. 目的・非目標・制約
 

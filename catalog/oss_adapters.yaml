@@ -1,12 +1,14 @@
 schema_version: 1
-verified_at: 2026-12-27
+verified_at: 2026-12-28
 selection:
   first_optimization_path: optuna
   optional_observation: opik
-  note: Official repositories, fixed HEAD commits and licenses were inspected. Optuna (I4) and Opik (I2) have executed fixed-version offline contracts; Strands executed a fixed-version offline integration in a dedicated venv (I2, F08). The remaining entries are fake-upstream contract bridges only (I1) — real SDK/live sides are NOT_RUN. No entry is claimed as a live integration.
+  note: Official repositories, fixed HEAD commits and licenses were inspected. Optuna (I4) and Opik (I2) have executed fixed-version offline contracts; Strands executed a fixed-version offline integration in a dedicated venv (I2, F08). gepa/agentopt/dspy_gepa are registered at I1 (injected-client fake contract PASS, real SDK mapping NOT_RUN). The remaining entries are fake-upstream contract bridges only (I1) — real SDK/live sides are NOT_RUN. No entry is claimed as a live integration.
   note_history:
     - note: Official repositories, fixed HEAD commits and licenses were inspected. Only Optuna and Opik have executed fixed-version offline contracts; other entries are not claimed as real integrations.
       as_of: "2026-12-27"
+    - note: Official repositories, fixed commits and licenses were inspected. Optuna and Opik have executed fixed-version offline project-adapter contracts; gepa/agentopt/dspy_gepa are registered at I1 (injected-client fake contract PASS, real SDK mapping NOT_RUN). No entry is claimed as a live integration.
+      as_of: "2026-12-28"
 # stage_evidence paths under var/ are run-local (var/ は Git 管理外・git_tracked: false)。
 # 機械可読の権威アンカーは commit SHA（Git 管理・.superpowers/sdd/FOLLOWUP_PLAN/f17-sha-tracking.md 追跡表）。
 # F17（controller決定済み）: catalog stage 更新＋履歴保持で一括处理。v1 台帳（acceptance_ledger.yaml・83行）は履歴として不変。
@@ -161,3 +163,39 @@ candidates:
         report: var/runs/acceptance-followup-20261228/f15-report.md
         evidence: var/runs/acceptance-followup-20261228/f15-evidence.json
         git_tracked: false
+  - id: gepa
+    source_url: https://github.com/gepa-ai/gepa
+    revision: a1c0d0339aaac1b547448c3b7f0aa7eab63ecc47
+    revision_label: "0.1.4"
+    license: MIT
+    api: project adapter `GEPAOptimizer` (injected ClientOptimizer); official `gepa.optimize` reviewed at fixed revision
+    capabilities: []
+    integration_stage: I1
+    status: FAKE_CLIENT_CONTRACT_PASS_REAL_SDK_NOT_RUN
+    install_command: "python -m pip install 'gepa==0.1.4'"
+    contract_command: "PYTHONPATH=src python3 -m pytest tests/contract/integrations/test_remaining_optimizers.py -o addopts='' -q -k 'gepa and not dspy'"
+    blocker: Real GEPA SDK mapping in the project adapter is NOT_RUN; raw SDK offline smoke with fake LMs succeeded 2026-12-28 (not a project integration contract). I3/I4 live not authorized.
+  - id: agentopt
+    source_url: https://github.com/AgentOptimizer/agentopt
+    revision: 35aca94633ba8949ec6ee5e4f6283198d132c8dc
+    revision_label: "0.2.0"
+    license: Apache-2.0
+    api: project adapter `AgentOptimizer` (module agent_optimizer, injected ClientOptimizer); official package `agentopt-py` 0.2.0 reviewed at fixed revision
+    capabilities: []
+    integration_stage: I1
+    status: FAKE_CLIENT_CONTRACT_PASS_REAL_SDK_NOT_RUN
+    install_command: "python -m pip install 'agentopt-py==0.2.0'"
+    contract_command: "PYTHONPATH=src python3 -m pytest tests/contract/integrations/test_remaining_optimizers.py -o addopts='' -q -k agent_optimizer"
+    blocker: Real AgentOpt SDK/CLI mapping and model calls are NOT_RUN; fixed-version install and import smoke succeeded 2026-12-28. I3/I4 live not authorized.
+  - id: dspy_gepa
+    source_url: https://github.com/stanfordnlp/dspy
+    revision: d6efe94560c759487afc4c7f746f3cd9ad74e128
+    revision_label: "3.5.1"
+    license: MIT
+    api: project adapter `DspyGEPOptimizer` (module dspy, injected ClientOptimizer); official `dspy.teleprompt.GEPA` reviewed at fixed revision
+    capabilities: []
+    integration_stage: I1
+    status: FAKE_CLIENT_CONTRACT_PASS_REAL_SDK_NOT_RUN
+    install_command: "python -m pip install 'dspy==3.5.1'"
+    contract_command: "PYTHONPATH=src python3 -m pytest tests/contract/integrations/test_remaining_optimizers.py -o addopts='' -q -k dspy"
+    blocker: Real DSPy GEPA SDK mapping is NOT_RUN; fixed-version install and import smoke succeeded 2026-12-28. I3/I4 live not authorized.
