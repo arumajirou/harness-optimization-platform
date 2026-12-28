@@ -29,6 +29,7 @@ class ModelResponse:
     cost_micro_usd: int | None = None
     usage: dict[str, Any] | None = None
     cost_basis: str | None = None
+    request_id: str | None = None
 
 
 @runtime_checkable

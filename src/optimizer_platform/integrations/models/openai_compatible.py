@@ -161,12 +161,15 @@ class OpenAICompatibleModelBackend:
         response_model = payload.get("model", model_ref)
         if not isinstance(response_model, str) or not response_model:
             response_model = model_ref
+        raw_request_id = payload.get("id")
+        request_id = raw_request_id if isinstance(raw_request_id, str) and raw_request_id else None
         return ModelResponse(
             text=content,
             model_ref=response_model,
             cost_micro_usd=cost,
             usage=usage or None,
             cost_basis=basis,
+            request_id=request_id,
         )
 
     def _open(self, request: urllib.request.Request):

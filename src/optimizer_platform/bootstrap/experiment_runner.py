@@ -36,6 +36,28 @@ SAMPLE_COUNT = 10
 MAX_START_ATTEMPTS = 3
 
 
+def ensure_resumable_dispatch(store: Any, idempotency_key: str) -> ExecutionResult | None:
+    """Persisted-boundary guard against blind redispatch (A06).
+
+    Returns the persisted outcome when one exists.  When no outcome is
+    persisted and an execution intent exists in any state other than
+    START_FAILED, the previous dispatch may have been accepted upstream:
+    raise ExecutionReconciliationRequired so the caller reconciles instead
+    of redispatching -- never with a different model either.
+    """
+    get_execution = getattr(store, "get_execution", None)
+    result = get_execution(idempotency_key) if callable(get_execution) else None
+    if result is not None and result.idempotency_key != idempotency_key:
+        raise ValueError("persisted execution idempotency key mismatch")
+    if result is not None:
+        return result
+    get_intent = getattr(store, "get_execution_intent", None)
+    intent = get_intent(idempotency_key) if callable(get_intent) else None
+    if intent is not None and intent.dispatch_state != "START_FAILED":
+        raise ExecutionReconciliationRequired(idempotency_key)
+    return None
+
+
 @dataclass(frozen=True)
 class RunResult:
     gate_status: str
@@ -508,15 +530,7 @@ class ExperimentRunner:
                 task=task,
                 idempotency_key=f"{request.idempotency_key}:{task_id}",
             )
-            result = self._get_execution(experiment_id, subtask_request.idempotency_key)
-            get_intent = getattr(self.store, "get_execution_intent", None)
-            intent = get_intent(subtask_request.idempotency_key) if callable(get_intent) else None
-            if (
-                result is None
-                and intent is not None
-                and intent.dispatch_state != "START_FAILED"
-            ):
-                raise ExecutionReconciliationRequired(subtask_request.idempotency_key)
+            result = ensure_resumable_dispatch(self.store, subtask_request.idempotency_key)
             try:
                 if result is None:
                     result = self._dispatch(experiment_id, subtask_request)
@@ -575,10 +589,7 @@ class ExperimentRunner:
             elif reservation_id in open_reservations:
                 self.budget.hold_unknown(reservation_id)
             return result
-        get_intent = getattr(self.store, "get_execution_intent", None)
-        intent = get_intent(key) if callable(get_intent) else None
-        if intent is not None and intent.dispatch_state != "START_FAILED":
-            raise ExecutionReconciliationRequired(key)
+        ensure_resumable_dispatch(self.store, key)
         amount = spec.get(
             "baseline_reservation_micro_usd", spec.get("reservation_micro_usd", 1_000_000)
         )

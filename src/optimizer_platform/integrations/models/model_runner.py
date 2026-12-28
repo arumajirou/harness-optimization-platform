@@ -133,6 +133,7 @@ class ModelBackendRunner:
             "model_ref": _safe_text(response.model_ref),
             "usage": response.usage,
             "cost_basis": response.cost_basis,
+            "request_id": response.request_id,
             "applied_surfaces": sorted(request.config),
         }
         cost = self._cost(response)
