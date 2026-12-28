@@ -646,10 +646,24 @@
     skip≠PASS 踏襲（NOT_RUN/BLOCKED/FAIL は分子不入）。
 - id: P14
   category: P
-  status: NOT_RUN
-  evidence: []
-  recorded_at: "2026-12-27"
-  note: "pending full-completion Tasks 10–15; required CI success, no unintended skips in real OSS jobs, release manifest and reproduction info preserved per docs/implementation/FINAL_ACCEPTANCE.md"
+  status: PASS
+  evidence:
+    - docs/releases/MANIFEST.md
+    - .github/workflows/ci.yml
+    - var/runs/full-completion-20261227/RUN_LOG.md
+  recorded_at: "2026-12-28"
+  note: |
+    P14 verified 2026-12-28 (Task 14, base HEAD fe279f9)。CI 確認（読み取りのみ、
+    push/dispatch なし）: git fetch origin exit 0、gh run list --workflow ci.yml --limit 5
+    → 5/5 success。最新 run 52091126503（headSha 6a75561、PR #11）success。
+    origin/main HEAD adc3bc9（PR #11 merge）の tree == 6a75561 の tree ==
+    6999613093f77ffbe9df38c316d09940cb083abd（実測）→ main 内容は CI 成功 run で検証済み。
+    ci.yml は pull_request/workflow_dispatch trigger のみ → main ブランチ単体の run は
+    存在しない（gh run list --branch main 空、実測）。skip 監査: 既定 job の skip 3件は
+    optional 依存（optuna×2/opik×1）の importorskip で意図的、oss-contract job が充足。
+    MANIFEST.md: HEAD/version/依存 lock/両 job コマンド/再現 venv 手順/環境 digest/既知制限
+    をすべて実測・実ファイル由来で記載。限界: branch docs/full-completion 未 push、
+    CI 記録は origin/main 時点、live 未検証。skip≠PASS 踏襲（NOT_RUN/BLOCKED/FAIL は分子不入）。
 - id: P15
   category: P
   status: NOT_RUN
