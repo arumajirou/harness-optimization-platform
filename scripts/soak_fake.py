@@ -142,9 +142,10 @@ def soak(task_count: int) -> dict[str, Any]:
                 )
             if payload_u.get("promoted"):
                 violations.append("unknown-cost experiment promoted")
-            if store.active() != baseline_hash:
+            active_after_unknown = store.active()
+            if active_after_unknown != baseline_hash:
                 violations.append(
-                    f"active {store.active()} != baseline {baseline_hash} after unknown run"
+                    f"active {active_after_unknown} != baseline {baseline_hash} after unknown run"
                 )
             unknown_trials = store.list_trials(UNKNOWN_ID)
             unknown_status = unknown_trials[0]["status"] if unknown_trials else None
@@ -197,6 +198,8 @@ def soak(task_count: int) -> dict[str, Any]:
                 )
 
             # --- criterion 2: every main trial terminal ---
+            if len(trials_after) < 1:
+                violations.append("no trials after re-run (vacuous pass)")
             non_terminal = [
                 trial["trial_id"]
                 for trial in trials_after
@@ -246,7 +249,7 @@ def soak(task_count: int) -> dict[str, Any]:
             "unknown_held_micro_usd": unknown_budget["open_total"],
         },
         "duplicate_dispatch": {
-            "rerun_resumed": True,
+            "rerun_resumed": bool(payload_r.get("resumed")),
             "trials": len(trials_after),
             "trial_statuses": [trial["status"] for trial in trials_after],
             "settled_before_micro_usd": budget_before["settled_total"],
@@ -258,11 +261,11 @@ def soak(task_count: int) -> dict[str, Any]:
             "reasons": payload_u.get("reasons"),
             "promoted": bool(payload_u.get("promoted")),
             "trial_status": unknown_status,
-            "active_is_baseline": True,
+            "active_is_baseline": active_after_unknown == baseline_hash,
         },
         "rollback": {
             "cycles": 1,
-            "active_restored_to_baseline": True,
+            "active_restored_to_baseline": deployment.active_hash == baseline_hash,
             "generation_after": rollback_generation,
         },
         "violations": violations,

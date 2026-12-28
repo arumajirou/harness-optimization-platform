@@ -19,7 +19,7 @@ live 承認後に再記録する（未確定項目は「未定」と明記）。
 | trial 状態 | `experiment status --id <id>` | `trials[].status`（終端: SUCCEEDED/FAILED/TIMED_OUT/CANCELLED）、dispatch 状態（PENDING/DISPATCHING/DISPATCHED/COMPLETED/UNCERTAIN/START_FAILED）、`idempotency_key` |
 | budget | 同上 `budget` | `settled_total` / `open_total` / `open_reservations` / `settled_reservations` / `unknown_reservations`、experiment の `budget_limit` |
 | deployment | `deployment status` | active/previous/generation・history |
-| モデルサーバー | `model-server ensure --config <json>` | `state`（例: already_running）/`attempts`/`pid`。PID は `<log_path>.pid`、出力は `log_path` |
+| モデルサーバー | `model-server ensure --config <json>` | `state`（例: already_running）/`attempts`/`pid`。PID は `<log_path>.pid`、log_path は設定字段 |
 | watchdog | `model-server watch --config <json> [--once] [--interval s]` | 異常終了のみ再起動（`max_restarts` 予算）、意図的停止は再起動しない |
 | telemetry イベント | `Event`（kind: trial_started/trial_finished/promotion/rollback/telemetry）と `TelemetryResult` | `status`: DELIVERED/FAILED/NOT_RUN。telemetry は観察のみで実験トランザクションを変えない。Opik sink は任意（redaction 境界あり） |
 | ledger 進捗 | `acceptance status` | エントリとカテゴリ別 progress |
@@ -43,7 +43,7 @@ live 承認後に再記録する（未確定項目は「未定」と明記）。
   （記録され、以後 再起動しない）。解除は `model-server watch-resume`（意図的停止マーカーと
   再起動予算をクリア）。
 - **既存 process には一切触れない**（停止・干渉禁止）。実モデルサーバーの停止手順: **未定**（live 承認後）。
-- Docker 等の実隔離・GPU・live training は個別承認ゲート对象で、runbook の範囲外。
+- Docker 等の実隔離・GPU・live training は個別承認ゲート対象で、runbook の範囲外。
 
 ## 4. 復旧手順
 
@@ -61,7 +61,7 @@ live 承認後に再記録する（未確定項目は「未定」と明記）。
    照合ロジックの実体: `src/optimizer_platform/modules/experiments/reconciliation.py`。
    unknown cost は zero cost にせず、`--cost-unknown` 作成の experiment は `INCONCLUSIVE`/exit 1 が設計動作。
 6. **復旧時間の計測**: 試行では停止→復旧サイクル 0.477s（中間 status 確認含む。§6 実測値）。
-   実障害での復旧時間計測: **未定**（live 運用後、P09 と together）。
+   実障害での復旧時間計測: **未定**（live 運用後、P09 と同時）。
 
 ## 5. 担当・エスカレーション
 

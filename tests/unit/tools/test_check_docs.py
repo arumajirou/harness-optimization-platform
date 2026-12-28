@@ -69,3 +69,23 @@ def test_directory_without_links_reports_zero_checked(tmp_path):
 def test_empty_directory_yields_zero(tmp_path):
     assert check_docs.scan_markdown_links(tmp_path) == (0, [])
     assert check_docs.parse_yaml_files(tmp_path) == (0, [])
+
+
+def test_unclosed_fence_warning(tmp_path):
+    """Unclosed fence should be detected and reported as warning."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    # File with unclosed fence
+    (docs / "bad_fence.md").write_text(
+        "# Example\n\n```python\nprint('hello')\n\nNo closing fence.\n",
+        encoding="utf-8",
+    )
+    # File with properly closed fence
+    (docs / "good_fence.md").write_text(
+        "# Example\n\n```python\nprint('hello')\n```\n\nDone.\n",
+        encoding="utf-8",
+    )
+    unclosed = check_docs.check_unclosed_fences(tmp_path)
+    assert len(unclosed) == 1
+    assert "bad_fence.md" in unclosed[0]
+    assert "good_fence.md" not in unclosed[0]

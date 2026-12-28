@@ -209,6 +209,7 @@ def test_extended_runtime_candidate_e2e(tmp_path) -> None:
         # its evidence must not claim they were applied.
         baseline_run = store.get_execution(baseline_key)
         assert baseline_run is not None
+        assert len(baseline_run.output) == 2
         for output in baseline_run.output:
             assert output["applied_surfaces"] == ["model_ref"]
             assert "planning" not in output and "memory" not in output

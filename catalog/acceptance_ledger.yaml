@@ -608,7 +608,7 @@
     (gate not editable)、memory executor の test-split/secret 拒否
     (test_local_extended_harness.py:181/:223)。パラメータ事前固定: GatePolicy
     tolerance/min_samples=2/confidence_level=0.95/min_cost_reduction を検証
-    (domain.py:32-36)、test_paired_evaluation.py:114 (policy validated)/:120
+    (domain.py:32-37)、test_paired_evaluation.py:114 (policy validated)/:120
     (Student-t small samples)/:81 (insufficient samples inconclusive)。Focused
     re-run 2026-12-28: 13 passed exit 0 (test_paired_evaluation +
     test_evaluation_execution_optimization)。
@@ -621,7 +621,7 @@
   status: NOT_RUN
   evidence: []
   recorded_at: "2026-12-28"
-  note: "recorded 2026-12-28 (Task 15) NOT_RUN; 照合 CLI は deferred（別計画）— CLI に reconcile サブコマンドなし（interfaces/cli/main.py の add_parser 一覧に無し、実測）、open/unknown reservation の手動照合は modules/experiments/reconciliation.py（BudgetBillingReconciliation）経由（RUNBOOK 参照）。既存 offline 動作証拠（P07 全範囲ではない）: 実測 usage vs 予算/超過 settlement (tests/unit/modules/test_budget_accounting.py:13/:21/:32)、同時予約 (test_registry_and_experiments.py:47/:83、test_execution_intent.py:84)、未知請求 hold (test_budget_accounting.py:32、test_db_backup_restore.py:293)。実コストでの実測 usage は live 実行を要す（P05/P09 とともに gated）。skip≠PASS 踏襲。"
+  note: "recorded 2026-12-28 (Task 15) NOT_RUN; 照合 CLI は deferred（別計画）— CLI に reconcile サブコマンドなし（interfaces/cli/main.py の add_parser 一覧に無し、実測）、open/unknown reservation の手動照合は modules/experiments/reconciliation.py（BudgetBillingReconciliation）経由（RUNBOOK 参照）。既存 offline 動作証拠（P07 全範囲ではない）: 実測 usage vs 予算/超過 settlement (tests/unit/modules/test_budget_accounting.py:13/:21/:32)、同時予約 (test_registry_and_experiments.py:47、test_execution_intent.py:84)、未知請求 hold (test_budget_accounting.py:32、test_db_backup_restore.py:293)。実コストでの実測 usage は live 実行を要す（P05/P09 とともに gated）。skip≠PASS 踏襲。"
 - id: P08
   category: P
   status: PASS
@@ -693,6 +693,7 @@
   recorded_at: "2026-12-28"
   note: |
     P12 offline fake soak verified 2026-12-28 (Task 12, base HEAD 0049e7f).
+    1 evaluation trial × 100 paired outcomes（Ruling 21 Option A）。
     100 fake task via CLI evaluation path (Ruling 21 Option A): fake backend,
     temporary DB, no network/live calls, own processes only. Criteria fixed
     BEFORE execution (var/runs/full-completion-20261227/RUN_LOG.md Task 12

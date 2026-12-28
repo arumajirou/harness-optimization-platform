@@ -36,6 +36,26 @@ def _strip_code(text: str) -> str:
     return re.sub(r"(`+)(.*?)\1", "", "\n".join(kept), flags=re.DOTALL)
 
 
+def _has_unclosed_fence(text: str) -> bool:
+    """Return True if the markdown text has an unclosed fence at EOF."""
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(_FENCE_PREFIXES):
+            in_fence = not in_fence
+    return in_fence
+
+
+def check_unclosed_fences(root: Path) -> list[str]:
+    """Return ``"<display>: unclosed fence"`` for every markdown file under *root*
+    that ends with a fence still open.  Used by the CLI to emit a warning;
+    does not affect exit code or link/yaml counts."""
+    warnings: list[str] = []
+    for path in sorted(root.rglob("*.md")):
+        if _has_unclosed_fence(path.read_text(encoding="utf-8")):
+            warnings.append(f"{path}: unclosed fence")
+    return warnings
+
+
 def _is_external(target: str) -> bool:
     """True for anchors and URI schemes (http, mailto, ...) that are not local files."""
     if not target or target.startswith("#"):
@@ -142,6 +162,10 @@ def main() -> int:
         print(f"missing: {entry}")
     for entry in failures:
         print(f"yaml-failed: {entry}")
+    # Unclosed fence warning (does not affect exit code or counts)
+    fence_warnings = check_unclosed_fences(repo_root)
+    for entry in fence_warnings:
+        print(f"warning: {entry}")
     return 1 if missing or failures else 0
 
 
