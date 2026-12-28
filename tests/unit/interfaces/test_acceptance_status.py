@@ -117,15 +117,18 @@ def test_progress_formula() -> None:
     assert progress["RHA"] == recount({"RHA"})
     assert progress["OSS"] == recount({"OSS"})
     assert progress["release"] == recount({"O", "C", "P"})
-    # Ledger state after Task 14 (P14 PASS): 41 complete + A15-contract of
-    # 42 RHA entries, optuna/opik of 8 OSS entries, C06 + P01 + P08 + P12 +
-    # P13 + P14 of 33 release. Conscious pin update paired with the ledger
-    # change (P14 NOT_RUN -> PASS, release manifest + CI verification record);
-    # the recount assertions above and the 83-entry pin are the real
-    # invariants and stay unchanged (never silenced).
+    # Ledger state after Task 15 (P06 + P15 PASS): 41 complete + A15-contract
+    # of 42 RHA entries, optuna/opik of 8 OSS entries, C06 + P01 + P06 + P08
+    # + P12 + P13 + P14 + P15 of 33 release. Conscious pin update paired with
+    # the ledger change (P06 NOT_RUN -> PASS: separation enforcement +
+    # pre-fixed gate parameters evidenced; P15 NOT_RUN -> PASS: H01-H16
+    # executor application + applied-surface metadata evidenced; P09/P10/P11
+    # NOT_RUN -> BLOCKED approval/resource gates keep the numerator unchanged);
+    # the recount assertions above and the 83-entry pin are the real invariants
+    # and stay unchanged (never silenced).
     assert progress["RHA"] == {"passed": 41, "total": 42}
     assert progress["OSS"] == {"passed": 2, "total": 8}
-    assert progress["release"] == {"passed": 6, "total": 33}
+    assert progress["release"] == {"passed": 8, "total": 33}
     assert len(entries) == 83
 
 

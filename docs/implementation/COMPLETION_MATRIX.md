@@ -1,10 +1,12 @@
 # Requirement-to-evidence matrix
 
-Verified through 2026-12-27. `implemented` means code exists; `verified` means the cited test or execution passed; `complete (local scope)` means verified within the approved local acceptance scope only. `blocked` and `deferred` items are not completed. Fake/mock evidence is distinguished from live upstream validation.
+Verified through 2026-12-28 (Task 15 ledger/matrix pass; 2026-12-27 full re-verification below). `implemented` means code exists; `verified` means the cited test or execution passed; `complete (local scope)` means verified within the approved local acceptance scope only. `blocked` and `deferred` items are not completed. Fake/mock evidence is distinguished from live upstream validation.
 
-読み方: 本 matrix は 2026-12-27 再検証で更新。41項目（R/H/A）の現行詳細は `docs/integrations/REMAINING_STATUS.md`、OSS アダプター状況は `catalog/oss_adapters.yaml` と `docs/integrations/OSS_ADAPTER_STATUS.md`、機械可読集計は acceptance ledger（`docs/superpowers/plans/2026-12-27-full-completion.md` の Task 9 で新設**予定**）を正とする。
+読み方: 本 matrix は 2026-12-27 再検証で更新。41項目（R/H/A）の現行詳細は `docs/integrations/REMAINING_STATUS.md`、OSS アダプター状況は `catalog/oss_adapters.yaml` と `docs/integrations/OSS_ADAPTER_STATUS.md`、機械可読集計は acceptance ledger `catalog/acceptance_ledger.yaml`（Task 9 で新設済み、Task 15 で全エントリ充足）を正とする。
 
-基準差異の注記: 本 matrix の H01/H04/H08/H12/H13/H15/H16・R02/R10・A07/A14 の "partial" は **full scope 基準**、`docs/integrations/REMAINING_STATUS.md` の "complete" は **承認済み local 受入基準**（live/container 項目は Not_RUN と明記）による。両基準は併存し、矛盾しない。
+機械可読の受入 status 参照: `catalog/acceptance_ledger.yaml`（CLI: `PYTHONPATH=src python3 -m optimizer_platform.interfaces.cli.main acceptance status`、2026-12-28 実測 exit 0 — RHA 41/42・OSS 2/8・release 8/33・83 entries、skip≠PASS）。
+
+基準差異の注記: 本 matrix の H01/H04/H08/H12/H13/H15/H16・R02/R10・A07/A14 の "partial" は **full scope 基準**、`docs/integrations/REMAINING_STATUS.md` の "complete" は **承認済み local 受入基準**（live/container 項目は NOT_RUN と明記）による。両基準は併存し、矛盾しない。
 
 ## R requirements
 
@@ -86,4 +88,4 @@ The authoritative machine-readable status is `catalog/oss_adapters.yaml`; operat
 - Documentation checks: `python3 scripts/check_docs.py` (procedure: `docs/implementation/VALIDATION.md` 「文書検査」 section) — re-run 2026-12-27, exit 0: `links: 39 checked / 0 missing` (all tracked `.md` files; links inside code spans/fences are excluded), `yaml: 5/5 parsed`. Historical (procedure undocumented at the time): `35 checked / 0 missing`, YAML parsing `4 files`.
 - Targeted re-run 2026-12-27 for the H02/H03/H09/H10/H11/H14 and A04/A05 evidence above (exit 0): `tests/unit/integrations/test_local_extended_harness.py` 11 passed, `test_local_extended_harness_review.py` 24 passed, `test_harness_capability_boundaries.py` 8 passed, `test_cli_optimizer_adapter.py` 6 passed — 49 passed total.
 - Executable example evidence: `first_exit=0`, `restart_exit=0`, `rollback_exit=0`, `mock_model_calls=4`.
-- Commit status: at fact-check HEAD `6a75561` (2026-12-27) the implementation and documentation were committed; the working tree carries only the untracked `docs/implementation/FULL_COMPLETION_ROADMAP.md`. Historical: an earlier requested local commit was denied by shell permission (`permission.rejected`); this branch has not been pushed or merged remotely. Live A15 and the remaining live/deferred items (external API, Docker/GPU/VM profiles, OSS I3/I4) remain NOT_RUN/unverified.
+- Commit status: `docs/implementation/FULL_COMPLETION_ROADMAP.md` is tracked (committed at `1f865a3`; the earlier "untracked" statement is stale). At Task 15 (2026-12-28, branch `docs/full-completion`, base `2293e1a`) the working tree carries only this task's ledger/matrix updates, committed by Task 15. Historical: an earlier requested local commit was denied by shell permission (`permission.rejected`); this branch has not been pushed or merged remotely. Live A15 and the remaining live/deferred items (external API, Docker/GPU/VM profiles, OSS I3/I4) remain NOT_RUN/unverified.
