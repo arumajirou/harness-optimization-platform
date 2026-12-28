@@ -29,6 +29,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e '.[dev]'
+          python -m pip install hypothesis==6.179.0
       - name: Run tests
         run: PYTHONPATH=src python -m pytest tests -o addopts='' -q
 
@@ -70,7 +71,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e '.[dev]'
-          python -m pip install ruff==0.17.8 mypy==2.5.0
+          python -m pip install ruff==0.17.8 mypy==2.5.0 hypothesis==6.179.0
       - name: Verify uv.lock digest matches the recorded manifest (P14)
         run: |
           recorded="$(grep -oE '[0-9a-f]{64}' docs/implementation/DEV_VERIFY.md | head -1)"

@@ -135,6 +135,12 @@ CREATE TABLE IF NOT EXISTS budget_settlement_rows (
     actual_cost INTEGER NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS budget_debts (
+    reservation_id TEXT PRIMARY KEY,
+    experiment_id TEXT NOT NULL,
+    debt_micro_usd INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS study_bindings (
     binding_id TEXT PRIMARY KEY,
     experiment_id TEXT NOT NULL,
@@ -887,12 +893,19 @@ class SqliteStore:
             "SELECT reservation_id FROM budget_reservations WHERE experiment_id = ? AND settled = 1",
             (experiment_id,),
         ).fetchall()
+        debt_rows = self._conn.execute(
+            "SELECT reservation_id, debt_micro_usd FROM budget_debts WHERE experiment_id = ?"
+            " ORDER BY reservation_id",
+            (experiment_id,),
+        ).fetchall()
         return {
             "settled_total": settled,
             "open_total": open_total,
             "open_reservations": [r[0] for r in open_rows],
             "settled_reservations": [r[0] for r in settled_rows],
             "unknown_reservations": [r[0] for r in open_rows if r[0] in unknown_ids],
+            "debt_total": sum(r[1] for r in debt_rows),
+            "debts": {r[0]: r[1] for r in debt_rows},
         }
 
     # --- budget port (atomic across connections) ---
@@ -1086,25 +1099,47 @@ class SqliteStore:
                 "SELECT COALESCE(settled_total, 0) FROM budget_settlements WHERE experiment_id = ?", (row[0],)
             ).fetchone()
             settled_total = settled_row[0] if settled_row else 0
+            over_limit_rejected = False
             if settled_total + actual_micro_usd + other_open > row[3]:
-                raise BudgetError("actual cost exceeds experiment budget limit")
-            self._conn.execute(
-                "UPDATE budget_reservations SET settled = 1 WHERE reservation_id = ?", (reservation_id,)
-            )
-            self._conn.execute(
-                "INSERT INTO budget_reservation_details VALUES (?, ?, 0)"
-                " ON CONFLICT(reservation_id) DO UPDATE SET actual_cost = excluded.actual_cost, unknown = 0",
-                (reservation_id, actual_micro_usd),
-            )
-            self._conn.execute(
-                "INSERT INTO budget_settlement_rows VALUES (?, ?, ?)",
-                (reservation_id, actual_micro_usd, _utcnow()),
-            )
-            self._conn.execute(
-                "INSERT INTO budget_settlements (experiment_id, settled_total) VALUES (?, ?)"
-                " ON CONFLICT(experiment_id) DO UPDATE SET settled_total = settled_total + excluded.settled_total",
-                (row[0], actual_micro_usd),
-            )
+                # Record the measured overage as debt without truncation: the
+                # held reservation keeps covering ``row[1]`` and the unpayable
+                # excess stays on the books, which keeps new reservations
+                # suppressed while the debt is open.  The debt record is
+                # committed together with this transaction; only the
+                # settlement itself is rejected (raised after the commit).
+                if actual_micro_usd > row[1]:
+                    self._conn.execute(
+                        "INSERT INTO budget_debts"
+                        " (reservation_id, experiment_id, debt_micro_usd, created_at)"
+                        " VALUES (?, ?, ?, ?)"
+                        " ON CONFLICT(reservation_id) DO UPDATE SET"
+                        " debt_micro_usd = excluded.debt_micro_usd, created_at = excluded.created_at",
+                        (reservation_id, row[0], actual_micro_usd - row[1], _utcnow()),
+                    )
+                over_limit_rejected = True
+            if not over_limit_rejected:
+                self._conn.execute(
+                    "UPDATE budget_reservations SET settled = 1 WHERE reservation_id = ?", (reservation_id,)
+                )
+                self._conn.execute(
+                    "DELETE FROM budget_debts WHERE reservation_id = ?", (reservation_id,)
+                )
+                self._conn.execute(
+                    "INSERT INTO budget_reservation_details VALUES (?, ?, 0)"
+                    " ON CONFLICT(reservation_id) DO UPDATE SET actual_cost = excluded.actual_cost, unknown = 0",
+                    (reservation_id, actual_micro_usd),
+                )
+                self._conn.execute(
+                    "INSERT INTO budget_settlement_rows VALUES (?, ?, ?)",
+                    (reservation_id, actual_micro_usd, _utcnow()),
+                )
+                self._conn.execute(
+                    "INSERT INTO budget_settlements (experiment_id, settled_total) VALUES (?, ?)"
+                    " ON CONFLICT(experiment_id) DO UPDATE SET settled_total = settled_total + excluded.settled_total",
+                    (row[0], actual_micro_usd),
+                )
+        if over_limit_rejected:
+            raise BudgetError("actual cost exceeds experiment budget limit")
 
     def settle_reservation(self, experiment_id: str, reservation_id: str, actual_micro_usd: int | None) -> None:
         self.settle(reservation_id, actual_micro_usd, experiment_id)

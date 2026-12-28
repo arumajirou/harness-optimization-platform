@@ -21,7 +21,7 @@ CI の dev-verify job はこの記録値と実体を照合し、ドリフトな�
 python3 -m venv .venv-f04 && . .venv-f04/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e '.[dev,optuna,opik]'
-python -m pip install ruff==0.17.8 mypy==2.5.0
+python -m pip install ruff==0.17.8 mypy==2.5.0 hypothesis==6.179.0
 
 # 独立検査ランナー（pytest・lint・型・成果物・ロック、各自の終了値を JSON 保存）
 python scripts/dev_verify.py --project-root . \
@@ -42,3 +42,4 @@ CI 定義は [.github/workflows/ci.yml](../../.github/workflows/ci.yml) の `tes
 - **lint**: `[tool.ruff.lint] select = E4,E7,E9,F`（クラシック既定）。ruff 0.17 の広い既定ルールセットでは src+tests に 218 件の既存指摘があり、本ゲートは E4/E7/E9,F の 21 件を全修正して green にしました。残り（広いルールセット分）は debt として f04-report.md に列挙しています。閾値は緩めていません。
 - **型検査**: `[tool.mypy] files` は F01–F03 の変更モジュールのうち mypy クリーンな 7 ファイル＋`scripts/dev_verify.py`（計 8、エラー 0）。`src` 全木には 118 件の既存 mypy エラーがあり、内訳（experiment_runner.py 34、optuna_adapter.py 11、main.py 修正前 4 など）は f04-report.md に列挙しています。tests は型検査対象外です。
 - **skip 増禁止**: 既存 job の skip 慣習（system suite の importorskip）は変えていません。必須 SDK job だけを `--require-no-skip` でゲートします。
+- **F05 障害試験の依存 pin**: `tests/integration/test_accounting_faults.py` は Hypothesis を使います。固定版 `hypothesis==6.179.0` を CI の `test` / `dev-verify` job の pip install 步骤で導入します（ruff/mypy と同じ pin 慣習・uv.lock は変更しません）。`importorskip` は使わないため、依存欠落は collection error で顕在化し、skip に隠れません（skip≠PASS）。full suite の skip 数は F04 と同じ 5 件のままです（実測: 571 passed / 5 skipped）。
