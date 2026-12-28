@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 from optimizer_platform.contracts.execution import COST_CATEGORIES, CostBreakdown
+from optimizer_platform.contracts.reconciliation import TrialBindingStore, TrialReconciler
 from optimizer_platform.contracts.study import StudyResumer
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
@@ -282,8 +283,15 @@ def build_executable_application(
         # at startup, never silently downgraded to an ephemeral study.
         if isinstance(optimizer, StudyResumer):
             optimizer.resume_study(store, experiment_id)
-        elif config.get("optimizer", {}).get("type", "none") == "optuna":
-            raise RuntimeConfigError("optuna optimizer must expose the study-resume port")
+        if config.get("optimizer", {}).get("type", "none") == "optuna":
+            if not isinstance(optimizer, StudyResumer):
+                raise RuntimeConfigError("optuna optimizer must expose the study-resume port")
+            if not isinstance(optimizer, TrialReconciler) or not isinstance(store, TrialBindingStore):
+                # Ask/tell reconciliation needs both ports; detect the gap
+                # before startup instead of losing notifications silently.
+                raise RuntimeConfigError(
+                    "optuna reconciliation requires the trial-reconcile and trial-binding ports"
+                )
     tasks = config["tasks"]
     first_registry = config["task_registry"][0]
     store.update_experiment_details(

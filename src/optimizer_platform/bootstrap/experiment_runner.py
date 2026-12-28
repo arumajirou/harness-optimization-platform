@@ -27,6 +27,7 @@ from optimizer_platform.contracts.ports import (
     HarnessRunner,
     Optimizer,
 )
+from optimizer_platform.contracts.reconciliation import ReconciliationOutcome, TrialReconciler
 from optimizer_platform.modules.evaluation.domain import GatePolicy, PairedEvaluator
 from optimizer_platform.modules.optimization.domain import compose_candidate
 from optimizer_platform.modules.tasks.domain import select_tasks_for_config
@@ -658,6 +659,25 @@ class ExperimentRunner:
         if spec is None:
             raise KeyError(f"unknown experiment {experiment_id}")
         spec = dict(spec, experiment_id=experiment_id)
+        # Resume reconciliation: close the ask/tell crash windows against the
+        # durable TrialBinding/FeedbackIntent records before anything is reused
+        # or promoted.  A held candidate never promotes automatically.
+        outcome: ReconciliationOutcome | None = None
+        if self.optimizer is not None and isinstance(self.optimizer, TrialReconciler):
+            try:
+                outcome = self.optimizer.reconcile(self.store, experiment_id)
+            except Exception:
+                outcome = None
+                self._event(experiment_id, "reconciliation_failed", {})
+            if outcome is not None:
+                for number in outcome.orphan_upstream_numbers:
+                    self._event(
+                        experiment_id,
+                        "upstream_trial_held",
+                        {"upstream_number": number},
+                    )
+                for binding_id in outcome.sent:
+                    self._event(experiment_id, "feedback_resent", {"binding_id": binding_id})
         baseline = self._candidate(spec, "baseline")
         candidate = self._candidate(spec, "candidate")
         tasks = self._executable_tasks(spec)
@@ -679,9 +699,15 @@ class ExperimentRunner:
         restarting = False
         if spec.get("optimizer_enabled", False):
             if existing_trials:
-                candidate = self.registry.get(existing_trials[-1]["candidate_hash"])  # type: ignore[attr-defined]
+                # The reconciled best TOLD trial drives the confirmation when
+                # the search identified one; otherwise the last local trial.
+                preferred = outcome.best_candidate_hash if outcome is not None else None
+                candidate = self.registry.get(preferred) if preferred else None  # type: ignore[attr-defined]
+                if candidate is None:
+                    candidate = self.registry.get(existing_trials[-1]["candidate_hash"])  # type: ignore[attr-defined]
                 if candidate is None:
                     raise ValueError("missing persisted executable candidate")
+                key = f"{experiment_id}:{candidate.hash}:{task_revision}:{attempt}"
             else:
                 if self.optimizer is None:
                     raise ValueError("optimizer_enabled requires an Optimizer port")
@@ -751,11 +777,32 @@ class ExperimentRunner:
                     )
                 report = self._get_evaluation(experiment_id, candidate.hash)
                 if report is None:
+                    # Independent confirmation: re-evaluate the settled
+                    # evidence under a fresh confirmation evaluation ID.
                     report = self.evaluator.evaluate(baseline_result, persisted, self._policy(spec))
                     self._save_evaluation(experiment_id, candidate.hash, report)
+                held = outcome.held_candidate_hashes if outcome is not None else frozenset()
                 promoted = False
-                if report.gate_status == "PASS" and self._promotion_needs_recovery(candidate):
+                if (
+                    candidate.hash not in held
+                    and report.gate_status == "PASS"
+                    and self._promotion_needs_recovery(candidate)
+                ):
                     promoted = self._promote_if_pass(experiment_id, candidate, report)
+                if outcome is not None:
+                    record_confirmation = getattr(self.store, "record_confirmation_evaluation", None)
+                    if callable(record_confirmation):
+                        record_confirmation(
+                            experiment_id=experiment_id,
+                            candidate_hash=candidate.hash,
+                            upstream_number=(
+                                outcome.best_upstream_number
+                                if outcome.best_candidate_hash == candidate.hash
+                                else None
+                            ),
+                            gate_status=report.gate_status,
+                            report_id=report.evidence_id,
+                        )
                 return self._result_from_report(report, True, candidate, promoted=promoted)
             if existing["status"] in {
                 "RUNNING",
@@ -832,6 +879,16 @@ class ExperimentRunner:
                 request=request,
             )
             request = replace(request, reservation_id=reservation_id)
+        if proposal is not None and isinstance(self.optimizer, TrialReconciler):
+            # Link the complete configuration to the upstream trial before
+            # execution so a crash leaves a matchable durable record.
+            self.optimizer.attach_trial_binding(
+                experiment_id=experiment_id,
+                request_id=key,
+                trial_id=trial_id,
+                candidate_hash=candidate.hash,
+                proposal=proposal,
+            )
         if proposal is not None and (
             proposal.cost_breakdown is None or proposal.cost_breakdown.has_unknown()
         ):

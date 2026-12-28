@@ -236,3 +236,85 @@ def test_wrapped_storage_race_retries_and_converges(monkeypatch) -> None:
     assert binding is not None and binding.study_name == "harness-e"
     assert len(module.studies) == 1
     assert optimizer.ask(_parent(), {}).config_diff["model_ref"] == "candidate"
+
+
+def test_wrapped_operational_storage_race_retries_and_converges(monkeypatch) -> None:
+    """SQLAlchemy-wrapped operational races are retried, not propagated.
+
+    The concurrent initializer can lose the storage bootstrap with
+    ``table ... already exists`` surfaced as a wrapped OperationalError,
+    the same race shape the two-process initialization job observes.
+    """
+
+    module = FakeOptunaModule()
+    original_create = module.create_study
+    state = {"calls": 0}
+
+    class WrappedOperationalError(Exception):
+        pass
+
+    WrappedOperationalError.__name__ = "OperationalError"
+
+    def flaky_create(**kwargs):
+        state["calls"] += 1
+        if state["calls"] == 1:
+            module.studies.setdefault(kwargs["study_name"], FakeStudy(kwargs["study_name"]))
+            error = WrappedOperationalError(
+                "(sqlite3.OperationalError) table alembic_version already exists"
+            )
+            error.orig = None  # type: ignore[attr-defined]
+            raise error
+        return original_create(**kwargs)
+
+    module.create_study = flaky_create
+    monkeypatch.setattr(OptunaOptimizer, "_load_optuna", staticmethod(lambda: module))
+
+    store = FakeBindingStore()
+    optimizer = _optimizer()
+    optimizer.resume_study(store, "e")
+
+    binding = store.get_study_binding("e", "optuna")
+    assert binding is not None and binding.study_name == "harness-e"
+    assert len(module.studies) == 1
+    # The raced attempt already committed the binding; the retry converges
+    # through it (load_study) instead of creating the study again.
+    assert state["calls"] == 1
+
+
+def test_creator_retry_after_lost_bootstrap_race_creates_study(monkeypatch) -> None:
+    """The process that committed the binding keeps owning creation.
+
+    When the binding commit lands but ``create_study`` loses the storage
+    bootstrap race, a retry must not degrade to ``load_study`` only: the
+    owner recreates until the study exists instead of deadlocking both
+    initializers into StudyMissingError.
+    """
+
+    module = FakeOptunaModule()
+    original_create = module.create_study
+    state = {"calls": 0}
+
+    class WrappedOperationalError(Exception):
+        pass
+
+    WrappedOperationalError.__name__ = "OperationalError"
+
+    def flaky_create(**kwargs):
+        state["calls"] += 1
+        if state["calls"] == 1:
+            # Lose the bootstrap race without creating the study.
+            raise WrappedOperationalError("table alembic_version already exists")
+        return original_create(**kwargs)
+
+    module.create_study = flaky_create
+    monkeypatch.setattr(OptunaOptimizer, "_load_optuna", staticmethod(lambda: module))
+
+    store = FakeBindingStore()
+    optimizer = _optimizer()
+    optimizer.resume_study(store, "e")
+
+    binding = store.get_study_binding("e", "optuna")
+    assert binding is not None and binding.study_name == "harness-e"
+    assert state["calls"] == 2  # the owner retried creation, not load_study
+    assert "harness-e" in module.studies
+    assert optimizer.ask(_parent(), {}).config_diff["model_ref"] == "candidate"

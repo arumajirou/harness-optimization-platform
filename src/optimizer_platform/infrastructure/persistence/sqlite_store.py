@@ -21,6 +21,12 @@ from optimizer_platform.contracts.execution import (
     ExecutionRequest,
     ExecutionResult,
 )
+from optimizer_platform.contracts.reconciliation import (
+    FEEDBACK_INTENT_STATES,
+    TRIAL_BINDING_STATES,
+    FeedbackIntent,
+    TrialBinding,
+)
 from optimizer_platform.contracts.study import StudyBinding
 from optimizer_platform.modules.experiments.domain import BudgetError, TrialError
 from optimizer_platform.modules.registry.domain import CandidateModified, Deployment, PromotionConflict
@@ -141,6 +147,40 @@ CREATE TABLE IF NOT EXISTS study_bindings (
     created_at TEXT NOT NULL,
     UNIQUE (experiment_id, optimizer_id),
     UNIQUE (storage_ref, study_name)
+);
+CREATE TABLE IF NOT EXISTS trial_bindings (
+    binding_id TEXT PRIMARY KEY,
+    experiment_id TEXT NOT NULL,
+    request_id TEXT UNIQUE,
+    upstream_number INTEGER,
+    proposal_hash TEXT,
+    candidate_hash TEXT,
+    trial_id TEXT,
+    state TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    UNIQUE (experiment_id, upstream_number)
+);
+CREATE TABLE IF NOT EXISTS feedback_intents (
+    intent_id TEXT PRIMARY KEY,
+    binding_id TEXT NOT NULL UNIQUE,
+    upstream_number INTEGER,
+    report_id TEXT,
+    outcome TEXT NOT NULL,
+    value REAL,
+    payload_digest TEXT,
+    state TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS confirmation_evaluations (
+    evaluation_id TEXT PRIMARY KEY,
+    experiment_id TEXT NOT NULL,
+    candidate_hash TEXT NOT NULL,
+    upstream_number INTEGER,
+    gate_status TEXT NOT NULL,
+    report_id TEXT,
+    created_at TEXT NOT NULL
 );
 """
 
@@ -505,6 +545,273 @@ class SqliteStore:
                     f"study binding conflict for {study_name!r} at {storage_ref!r}"
                 )
         return self._binding_from_row(row)
+
+    # --- reconciliation records (F02) ---
+
+    @staticmethod
+    def _trial_binding_from_row(row: tuple[Any, ...]) -> TrialBinding:
+        return TrialBinding(
+            binding_id=row[0],
+            experiment_id=row[1],
+            request_id=row[2],
+            upstream_number=row[3],
+            proposal_hash=row[4],
+            candidate_hash=row[5],
+            trial_id=row[6],
+            state=row[7],
+            revision=row[8],
+            created_at=row[9],
+        )
+
+    _TRIAL_BINDING_COLUMNS = (
+        "binding_id, experiment_id, request_id, upstream_number, proposal_hash,"
+        " candidate_hash, trial_id, state, revision, created_at"
+    )
+
+    def _trial_binding_select(self) -> str:
+        return f"SELECT {self._TRIAL_BINDING_COLUMNS} FROM trial_bindings"
+
+    _INTENT_COLUMNS = (
+        "intent_id, binding_id, upstream_number, report_id, outcome, value,"
+        " payload_digest, state, revision, created_at"
+    )
+
+    @staticmethod
+    def _intent_from_row(row: tuple[Any, ...]) -> FeedbackIntent:
+        return FeedbackIntent(
+            intent_id=row[0],
+            binding_id=row[1],
+            upstream_number=row[2],
+            report_id=row[3],
+            outcome=row[4],
+            value=row[5],
+            payload_digest=row[6],
+            state=row[7],
+            revision=row[8],
+            created_at=row[9],
+        )
+
+    def record_trial_binding(
+        self,
+        *,
+        experiment_id: str,
+        request_id: str | None = None,
+        upstream_number: int | None = None,
+        proposal_hash: str | None = None,
+        candidate_hash: str | None = None,
+        trial_id: str | None = None,
+        state: str,
+    ) -> TrialBinding:
+        """Record one local-trial-to-upstream-trial correspondence.
+
+        The upstream number becomes unique once assigned (UNIQUE per
+        experiment); an unassigned number is NULL and may repeat.
+        """
+
+        if state not in TRIAL_BINDING_STATES:
+            raise ValueError(f"invalid trial binding state {state}")
+        binding_id = uuid.uuid4().hex
+        created_at = _utcnow()
+        with self._write():
+            self._conn.execute(
+                "INSERT INTO trial_bindings"
+                f" ({self._TRIAL_BINDING_COLUMNS})"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                (
+                    binding_id,
+                    experiment_id,
+                    request_id,
+                    upstream_number,
+                    proposal_hash,
+                    candidate_hash,
+                    trial_id,
+                    state,
+                    created_at,
+                ),
+            )
+            row = self._conn.execute(
+                self._trial_binding_select() + " WHERE binding_id = ?", (binding_id,)
+            ).fetchone()
+        return self._trial_binding_from_row(row)
+
+    def list_trial_bindings(self, experiment_id: str) -> list[TrialBinding]:
+        rows = self._conn.execute(
+            self._trial_binding_select() + " WHERE experiment_id = ? ORDER BY rowid",
+            (experiment_id,),
+        ).fetchall()
+        return [self._trial_binding_from_row(row) for row in rows]
+
+    def update_trial_binding(
+        self,
+        binding_id: str,
+        *,
+        expected_revision: int,
+        request_id: str | None = None,
+        candidate_hash: str | None = None,
+        trial_id: str | None = None,
+        state: str | None = None,
+    ) -> TrialBinding | None:
+        """Apply a state change under expected-revision conflict detection.
+
+        Returns None when a concurrent writer already moved the revision; the
+        loser must re-read instead of overwriting.
+        """
+
+        if state is not None and state not in TRIAL_BINDING_STATES:
+            raise ValueError(f"invalid trial binding state {state}")
+        with self._write():
+            row = self._conn.execute(
+                self._trial_binding_select()
+                + " WHERE binding_id = ? AND revision = ?",
+                (binding_id, expected_revision),
+            ).fetchone()
+            if row is None:
+                return None
+            assignments = ["revision = ?"]
+            values: list[Any] = [expected_revision + 1]
+            for column, value in (
+                ("request_id", request_id),
+                ("candidate_hash", candidate_hash),
+                ("trial_id", trial_id),
+                ("state", state),
+            ):
+                if value is not None:
+                    assignments.append(f"{column} = ?")
+                    values.append(value)
+            values.append(binding_id)
+            self._conn.execute(
+                f"UPDATE trial_bindings SET {', '.join(assignments)} WHERE binding_id = ?",
+                values,
+            )
+            updated = self._conn.execute(
+                self._trial_binding_select() + " WHERE binding_id = ?", (binding_id,)
+            ).fetchone()
+        return self._trial_binding_from_row(updated)
+
+    def record_feedback_intent(
+        self,
+        *,
+        binding_id: str,
+        upstream_number: int | None,
+        report_id: str | None,
+        outcome: str,
+        value: float | None,
+        payload_digest: str | None,
+        state: str,
+    ) -> FeedbackIntent:
+        """Save the planned terminal notification before it is sent.
+
+        One trial gets exactly one intent (UNIQUE binding_id); a repeated
+        call converges on the stored row instead of duplicating the notice.
+        A valueless failure (value None) stays apart from the numeric 0.0.
+        """
+
+        if state not in FEEDBACK_INTENT_STATES:
+            raise ValueError(f"invalid feedback intent state {state}")
+        intent_id = uuid.uuid4().hex
+        created_at = _utcnow()
+        with self._write():
+            self._conn.execute(
+                "INSERT OR IGNORE INTO feedback_intents"
+                f" ({self._INTENT_COLUMNS})"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                (
+                    intent_id,
+                    binding_id,
+                    upstream_number,
+                    report_id,
+                    outcome,
+                    value,
+                    payload_digest,
+                    state,
+                    created_at,
+                ),
+            )
+            row = self._conn.execute(
+                f"SELECT {self._INTENT_COLUMNS} FROM feedback_intents WHERE binding_id = ?",
+                (binding_id,),
+            ).fetchone()
+        return self._intent_from_row(row)
+
+    def get_feedback_intent(self, binding_id: str) -> FeedbackIntent | None:
+        row = self._conn.execute(
+            f"SELECT {self._INTENT_COLUMNS} FROM feedback_intents WHERE binding_id = ?",
+            (binding_id,),
+        ).fetchone()
+        return self._intent_from_row(row) if row is not None else None
+
+    def set_feedback_intent_state(
+        self, intent_id: str, state: str, expected_revision: int
+    ) -> FeedbackIntent | None:
+        if state not in FEEDBACK_INTENT_STATES:
+            raise ValueError(f"invalid feedback intent state {state}")
+        with self._write():
+            row = self._conn.execute(
+                f"SELECT {self._INTENT_COLUMNS} FROM feedback_intents"
+                " WHERE intent_id = ? AND revision = ?",
+                (intent_id, expected_revision),
+            ).fetchone()
+            if row is None:
+                return None
+            self._conn.execute(
+                "UPDATE feedback_intents SET state = ?, revision = ? WHERE intent_id = ?",
+                (state, expected_revision + 1, intent_id),
+            )
+            updated = self._conn.execute(
+                f"SELECT {self._INTENT_COLUMNS} FROM feedback_intents WHERE intent_id = ?",
+                (intent_id,),
+            ).fetchone()
+        return self._intent_from_row(updated)
+
+    def record_confirmation_evaluation(
+        self,
+        *,
+        experiment_id: str,
+        candidate_hash: str,
+        upstream_number: int | None,
+        gate_status: str,
+        report_id: str | None,
+    ) -> str:
+        """Record one independent confirmation check under a fresh evaluation ID."""
+
+        evaluation_id = uuid.uuid4().hex
+        with self._write():
+            self._conn.execute(
+                "INSERT INTO confirmation_evaluations"
+                " (evaluation_id, experiment_id, candidate_hash, upstream_number,"
+                "  gate_status, report_id, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    evaluation_id,
+                    experiment_id,
+                    candidate_hash,
+                    upstream_number,
+                    gate_status,
+                    report_id,
+                    _utcnow(),
+                ),
+            )
+        return evaluation_id
+
+    def list_confirmation_evaluations(self, experiment_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT evaluation_id, experiment_id, candidate_hash, upstream_number,"
+            " gate_status, report_id, created_at FROM confirmation_evaluations"
+            " WHERE experiment_id = ? ORDER BY rowid",
+            (experiment_id,),
+        ).fetchall()
+        return [
+            {
+                "evaluation_id": r[0],
+                "experiment_id": r[1],
+                "candidate_hash": r[2],
+                "upstream_number": r[3],
+                "gate_status": r[4],
+                "report_id": r[5],
+                "created_at": r[6],
+            }
+            for r in rows
+        ]
 
     def get_candidate(self, content_hash: str) -> dict[str, Any] | None:
         row = self._conn.execute(
