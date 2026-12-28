@@ -47,5 +47,40 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e '.[dev,optuna,opik]'
-      - name: Run offline OSS contracts and Optuna E2E
-        run: PYTHONPATH=src python -m pytest tests/contract/integrations tests/e2e/test_optuna_executable_cli.py -o addopts='' -q
+      - name: Run offline OSS contracts and Optuna E2E (skip gate - no unexpected skips)
+        run: |
+          python scripts/dev_verify.py --project-root . \
+            --evidence var/runs/ci/oss-contract.json --python python --only pytest \
+            --pytest-targets tests/contract/integrations tests/e2e/test_optuna_executable_cli.py \
+            --require-no-skip
+          cat var/runs/ci/oss-contract.json
+
+  dev-verify:
+    name: dev-verify (lint/typecheck/artifacts/lock)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install project and pinned lint/typecheck tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+          python -m pip install ruff==0.17.8 mypy==2.5.0
+      - name: Verify uv.lock digest matches the recorded manifest (P14)
+        run: |
+          recorded="$(grep -oE '[0-9a-f]{64}' docs/implementation/DEV_VERIFY.md | head -1)"
+          actual="$(sha256sum uv.lock | cut -d' ' -f1)"
+          echo "recorded=$recorded"
+          echo "actual=$actual"
+          test "$recorded" = "$actual"
+      - name: Run independent verification (pytest/ruff/mypy/docs/lock) and store exit values
+        run: |
+          python scripts/dev_verify.py --project-root . \
+            --evidence var/runs/ci/dev-verify.json --python python \
+            --ruff ruff --mypy mypy --lock uv.lock
+          cat var/runs/ci/dev-verify.json

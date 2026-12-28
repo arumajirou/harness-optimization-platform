@@ -30,7 +30,6 @@ from optimizer_platform.contracts.reconciliation import (
 )
 from optimizer_platform.contracts.study import StudyBindingStore, StudyMissingError
 from optimizer_platform.modules.optimization.domain import (
-    FEEDBACK_RECONCILE,
     FEEDBACK_SEND,
     FEEDBACK_TOLD,
     best_told_candidate,

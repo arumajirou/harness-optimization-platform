@@ -28,7 +28,7 @@ from optimizer_platform.contracts.ports import (
     Optimizer,
 )
 from optimizer_platform.contracts.reconciliation import ReconciliationOutcome, TrialReconciler
-from optimizer_platform.modules.evaluation.domain import GatePolicy, PairedEvaluator
+from optimizer_platform.modules.evaluation.domain import GatePolicy
 from optimizer_platform.modules.optimization.domain import compose_candidate
 from optimizer_platform.modules.tasks.domain import select_tasks_for_config
 

@@ -8,7 +8,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from optimizer_platform.contracts.candidate import canonical_hash
-from optimizer_platform.interfaces.cli.main import main
 from test_executable_cli import _run
 
 

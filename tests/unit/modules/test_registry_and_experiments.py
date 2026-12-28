@@ -2,7 +2,7 @@ import threading
 
 import pytest
 
-from optimizer_platform.modules.experiments.domain import Budget, BudgetError, Trial, TrialError, TrialStatus
+from optimizer_platform.modules.experiments.domain import Budget, Trial, TrialError, TrialStatus
 from optimizer_platform.modules.registry.domain import (
     CandidateModified,
     Deployment,

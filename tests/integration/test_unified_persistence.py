@@ -4,7 +4,7 @@ import threading
 import pytest
 
 from optimizer_platform.contracts.candidate import CandidateVersion
-from optimizer_platform.contracts.evaluation import EvaluationReport, PairedTaskOutcome
+from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
 from optimizer_platform.contracts.ports import CandidateRegistry
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore

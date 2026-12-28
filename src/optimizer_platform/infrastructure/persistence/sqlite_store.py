@@ -1370,6 +1370,6 @@ class SqliteStore:
 
 
 def canonical_hash_of(payload: dict[str, Any]) -> str:
-    from optimizer_platform.modules.registry.domain import canonical_hash
-
+    # Uses the module-level canonical_hash imported from contracts.candidate;
+    # registry.domain no longer re-exports it (F04 ruff F401 cleanup).
     return canonical_hash(payload)

@@ -52,7 +52,7 @@ def test_local_sandbox_marks_timeout_without_reporting_success(tmp_path):
 
 
 def test_local_sandbox_satisfies_the_boundary_port(tmp_path):
-    sandbox_module = importlib.import_module(
+    importlib.import_module(
         "optimizer_platform.contracts.sandbox"
     )
     local_module = importlib.import_module(

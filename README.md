@@ -34,6 +34,7 @@ PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python examples/e
 7. [実装手順](docs/implementation/IMPLEMENTATION.md)
 8. [ローカルLLMへの指示](docs/implementation/LOCAL_LLM_PROMPT.md)
 9. [OSS比較調査](docs/research/OSS_SURVEY.md)
+10. [開発検証ランナー（lint・型検査・成果物・ロック）](docs/implementation/DEV_VERIFY.md)
 
 ## 実装の入口
 

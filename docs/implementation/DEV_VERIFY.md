@@ -1,0 +1,44 @@
+# 開発検証ランナー（F04 / Issue #18）
+
+`scripts/dev_verify.py` は、pytest・Ruff lint・mypy 型検査・成果物照合（docs リン/YAML）・uv.lock digest ドリフトを**独立サブプロセス**で実行し、検査ごとの終了値を機械可読 JSON（`--evidence`）へ保存するランナーです。いずれかの検査が fail なら全体終了コード 1 です。**skip は PASS 換算しません**: `--require-no-skip` 付きの job では skipped が 1 件でも pytest 検査が fail になります（importorskip による必須 SDK 欠落の隠蔽を防ぐ）。ツール欠落も skip ではなく fail として記録します。
+
+型検査器は [TDD](TDD.md) 提案の mypy 案に固定しました。mypy 案と ty 案は同じ課題・同じスコープ（このリポジトリの `src` 全木と F01–F03 変更スコープ）で診断を比較し、証拠 `var/runs/acceptance-followup-20261228/f04-report.md` に残したうえで、診断数の多寡ではなく（a）既存 TDD 提案との整合、（b）サードパーティ（PyYAML/optuna/opik）の stub エコシステム、（c）成熟度・安定性から mypy を選びました。固定版: `ruff==0.17.8`、`mypy==2.5.0`（CI とローカル再現は pip install 方式の既存慣習に従います）。
+
+## uv.lock 再現マニフェスト
+
+uv.lock は F04 で変更しません（sha256、実行前後で一致を実測・記録）:
+
+```text
+uv.lock sha256: 2fa71029736fb0e4b6c4f7f7a8699de9dee0a25f86e2db04f0884892361c77fb
+```
+
+CI の dev-verify job はこの記録値と実体を照合し、ドリフトなら失敗します。dev_verify の lock 検査は実行前後の digest 一致も独立に検証します。
+
+## クリーン環境再現手順（P01）
+
+```bash
+# 固定版ツール込みのクリーンインストール（Python 3.12 想定）
+python3 -m venv .venv-f04 && . .venv-f04/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e '.[dev,optuna,opik]'
+python -m pip install ruff==0.17.8 mypy==2.5.0
+
+# 独立検査ランナー（pytest・lint・型・成果物・ロック、各自の終了値を JSON 保存）
+python scripts/dev_verify.py --project-root . \
+  --evidence var/runs/local/dev-verify.json --python python
+cat var/runs/local/dev-verify.json
+
+# 必須 SDK job（oss）の skip ゲート: 意図しない skip が 1 件でも失敗
+python scripts/dev_verify.py --project-root . \
+  --evidence var/runs/local/oss-contract.json --python python --only pytest \
+  --pytest-targets tests/contract/integrations tests/e2e/test_optuna_executable_cli.py \
+  --require-no-skip
+```
+
+CI 定義は [.github/workflows/ci.yml](../../.github/workflows/ci.yml) の `test` / `oss-contract` / `dev-verify` job です。詳細な受入条件は [FOLLOWUP_TDD.md](FOLLOWUP_TDD.md) F04 節、最終受入基準は [FINAL_ACCEPTANCE.md](FINAL_ACCEPTANCE.md)（P01/P05/P14）を参照してください。
+
+## スコープの正直な限定（残違反は debt として記録）
+
+- **lint**: `[tool.ruff.lint] select = E4,E7,E9,F`（クラシック既定）。ruff 0.17 の広い既定ルールセットでは src+tests に 218 件の既存指摘があり、本ゲートは E4/E7/E9,F の 21 件を全修正して green にしました。残り（広いルールセット分）は debt として f04-report.md に列挙しています。閾値は緩めていません。
+- **型検査**: `[tool.mypy] files` は F01–F03 の変更モジュールのうち mypy クリーンな 7 ファイル＋`scripts/dev_verify.py`（計 8、エラー 0）。`src` 全木には 118 件の既存 mypy エラーがあり、内訳（experiment_runner.py 34、optuna_adapter.py 11、main.py 修正前 4 など）は f04-report.md に列挙しています。tests は型検査対象外です。
+- **skip 増禁止**: 既存 job の skip 慣習（system suite の importorskip）は変えていません。必須 SDK job だけを `--require-no-skip` でゲートします。

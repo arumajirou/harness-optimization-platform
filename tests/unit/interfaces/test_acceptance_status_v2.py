@@ -28,14 +28,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 from optimizer_platform.interfaces.cli.acceptance_status import acceptance_status
 from optimizer_platform.interfaces.cli.acceptance_status_v2 import (
     V2_C_CONDITIONS,
-    V2_H_ELEMENTS,
-    V2_P_CONDITIONS,
     V2_PRODUCTS,
     acceptance_status_v2,
 )

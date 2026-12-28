@@ -144,19 +144,19 @@ class CandidateProposal:
         if self.optimizer_source == "optuna":
             # Optuna's generic contract accepts compact numeric search-space
             # values. Keep strict mapping validation for structured values.
-            for field in ("reasoning_policy", "retry_policy"):
-                value = validation_diff.get(field)
+            for key in ("reasoning_policy", "retry_policy"):
+                value = validation_diff.get(key)
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
                     if not math.isfinite(value):
-                        raise ProposalRejected(f"{field} must be finite")
-                    validation_diff.pop(field)
+                        raise ProposalRejected(f"{key} must be finite")
+                    validation_diff.pop(key)
         else:
             # Older non-Optuna optimizers use scalar legacy policy values.
-            for field in ("reasoning_policy", "retry_policy", "context_policy"):
-                if field in validation_diff and not isinstance(
-                    validation_diff[field], Mapping
+            for key in ("reasoning_policy", "retry_policy", "context_policy"):
+                if key in validation_diff and not isinstance(
+                    validation_diff[key], Mapping
                 ):
-                    validation_diff.pop(field)
+                    validation_diff.pop(key)
         try:
             validate_harness_config(validation_diff)
         except ValueError as exc:

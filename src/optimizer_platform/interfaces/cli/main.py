@@ -17,7 +17,6 @@ from optimizer_platform.bootstrap.runtime import (
     build_executable_application,
     load_runtime_config,
 )
-from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionNotStarted
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
@@ -32,7 +31,7 @@ from optimizer_platform.modules.registry.domain import HarnessVersion
 DEFAULT_DB = Path("var/db/platform.sqlite")
 
 
-def _print(payload: dict[str, Any]) -> None:
+def _print(payload: dict[str, Any] | list[Any]) -> None:
     print(json.dumps(payload, indent=2, ensure_ascii=False))
 
 
@@ -311,6 +310,7 @@ def _fake_demo(db: Path) -> tuple[int, dict[str, Any]]:
         _demo_create(store, "hold", "none", 1, 20)
         if store.active() is None:
             spec = store.get_experiment("optimizer-a")
+            assert spec is not None  # freshly created above; keeps mypy narrowing honest
             store.promote(spec["baseline_hash"], spec["baseline_hash"], store.load_deployment().generation)
 
         optimizer_a = _run(store, "optimizer-a")
@@ -487,9 +487,9 @@ def main(argv: list[str] | None = None) -> int:
                 _print({"error": "unknown experiment"})
                 return 1
             runner = build_experiment_runner(store, args.id)
-            baseline = runner._candidate(spec, "baseline")
-            candidate = runner._candidate(spec, "candidate")
-            report = runner._evaluate_without_call(spec, baseline, candidate)
+            side_baseline = runner._candidate(spec, "baseline")
+            side_candidate = runner._candidate(spec, "candidate")
+            report = runner._evaluate_without_call(spec, side_baseline, side_candidate)
             _print({
                 "experiment_id": args.id,
                 "baseline_hash": spec["baseline_hash"],

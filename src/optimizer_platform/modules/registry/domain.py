@@ -6,7 +6,10 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from optimizer_platform.contracts.candidate import CandidateVersion, canonical_hash
+from optimizer_platform.contracts.candidate import (  # noqa: F401 - canonical_hash is re-exported as part of the registry surface (sqlite_store/tests import it from here)
+    CandidateVersion,
+    canonical_hash,
+)
 
 
 class PromotionConflict(Exception):

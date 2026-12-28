@@ -16,7 +16,6 @@ from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.model_runner import ModelBackendRunner
 from optimizer_platform.integrations.models.openai_compatible import OpenAICompatibleModelBackend
 from optimizer_platform.integrations.optimizers.optuna_adapter import OptunaOptimizer
-from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 from optimizer_platform.integrations.sandboxes.local_harness import LocalHarnessExecutor
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -216,7 +215,7 @@ def build_executable_application(
         for item in config["task_registry"]
     }
     if config["executor"] == "local":
-        runner = LocalHarnessExecutor(
+        runner: LocalHarnessExecutor | ModelBackendRunner = LocalHarnessExecutor(
             workspace_root,
             allowed_commands={
                 _argv(command, "allowed command")
