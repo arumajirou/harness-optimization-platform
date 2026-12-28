@@ -192,15 +192,16 @@ def acceptance_status_v2(
             entry_id = f"{condition}-{product}"
             if condition in _PER_PRODUCT_CONDITIONS:
                 adapter = PRODUCT_ADAPTER[product]
-                oss_entry = by_id.get(adapter, {})
-                if oss_entry.get("status") == "PASS":
-                    status = "PASS"
-                    reason = f"{adapter} offline 証拠で充足"
-                    evidence = oss_entry.get("evidence") or []
-                else:
+                oss_entry = by_id.get(adapter)
+                if oss_entry is None:
                     status = "NOT_RUN"
-                    reason = f"{adapter} の offline 証拠なし"
-                    evidence = []
+                    reason = f"v1 台帳に {adapter} の記録なし"
+                    evidence: list = []
+                else:
+                    # Inherited PASSes must survive the evidence existence
+                    # check like every other v1 PASS (MDD §3).
+                    status, _inherited, reason = _inherit_pass(oss_entry, root)
+                    evidence = oss_entry.get("evidence") or []
             else:
                 status = "NOT_RUN"
                 reason = f"v1 台帳は {condition} の製品別証拠を record しない"

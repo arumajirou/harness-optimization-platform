@@ -234,3 +234,21 @@ def test_installed_cli_strict_subprocess_returns_nonzero(tmp_path: Path) -> None
     assert result.returncode == 1
     payload = json.loads(result.stdout)
     assert payload["release_eligible"] is False
+
+def test_c06_inheritance_requires_evidence_existence(tmp_path: Path) -> None:
+    """Controller review fix: the C06 path must not inherit a PASS whose
+    evidence reference is broken (FOLLOWUP_MDD §3: unverifiable old PASSes
+    are never carried into the new aggregation)."""
+
+    raw = yaml.safe_load(REPO_LEDGER.read_text(encoding="utf-8"))
+    for entry in raw:
+        if entry.get("id") == "optuna":
+            entry["evidence"] = ["var/runs/full-completion-20261227/forged.log"]
+    ledger = tmp_path / "ledger.yaml"
+    ledger.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+
+    payload = acceptance_status_v2(ledger, repo_root=REPO_ROOT)
+    row = next(e for e in payload["c"]["entries"] if e["id"] == "C06-O08")
+    assert row["status"] == "NOT_RUN"
+    assert "継承しない" in row["reason"]
+    assert payload["c"]["by_condition"]["C06"] == {"passed": 1, "total": 8}
