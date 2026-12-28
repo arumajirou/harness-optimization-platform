@@ -8,6 +8,7 @@ external SDK. Token usage is not treated as a monetary cost.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
@@ -22,7 +23,7 @@ from optimizer_platform.contracts.capabilities import (
     AdapterCapabilities,
     UnsupportedCapability,
 )
-from optimizer_platform.contracts.ports import ModelResponse
+from optimizer_platform.contracts.ports import ModelResponse, ToolCall
 
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -172,6 +173,129 @@ class OpenAICompatibleModelBackend:
             request_id=request_id,
         )
 
+    def _parse_stream(self, response: Any, model_ref: str) -> ModelResponse:
+        """Read an SSE body and aggregate deltas.
+
+        An interrupted read (connection dropped mid-stream) is reported as an
+        unknown request state and is never blindly retried, matching the A06
+        timeout semantics.
+        """
+        try:
+            body = response.read()
+        except (http.client.HTTPException, OSError) as exc:
+            raise ModelBackendError(
+                "model stream interrupted; request state is unknown"
+            ) from exc
+        return self._aggregate_sse(body, model_ref)
+
+    def _aggregate_sse(self, body: bytes, model_ref: str) -> ModelResponse:
+        text = (
+            body.decode("utf-8", errors="replace")
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+        )
+        text_parts: list[str] = []
+        tool_acc: dict[int, dict[str, Any]] = {}
+        finish_reason: str | None = None
+        usage: dict[str, Any] = {}
+        resp_model = model_ref
+        request_id: str | None = None
+        saw_done = False
+        for raw_event in text.split("\n\n"):
+            data_lines: list[str] = []
+            for line in raw_event.split("\n"):
+                if line.startswith(":"):  # SSE comment / keep-alive
+                    continue
+                if line.startswith("data:"):
+                    data_lines.append(line[len("data:") :].lstrip(" "))
+            if not data_lines:
+                continue
+            data = "\n".join(data_lines)
+            if data.strip() == "[DONE]":
+                saw_done = True
+                continue
+            try:
+                chunk = json.loads(data)
+            except ValueError as exc:
+                raise ModelBackendError(
+                    "malformed SSE stream; request state is unknown"
+                ) from exc
+            if not isinstance(chunk, dict):
+                raise ModelBackendError(
+                    "malformed SSE stream; request state is unknown"
+                )
+            cid = chunk.get("id")
+            if isinstance(cid, str) and cid and request_id is None:
+                request_id = cid
+            cmodel = chunk.get("model")
+            if isinstance(cmodel, str) and cmodel:
+                resp_model = cmodel
+            raw_usage = chunk.get("usage")
+            if isinstance(raw_usage, dict):
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    if key in raw_usage:
+                        usage[key] = raw_usage[key]
+            choices = chunk.get("choices")
+            if not isinstance(choices, list):
+                choices = []
+            for choice in choices:
+                if not isinstance(choice, dict):
+                    continue
+                fr = choice.get("finish_reason")
+                if isinstance(fr, str) and fr:
+                    finish_reason = fr
+                delta = choice.get("delta")
+                if not isinstance(delta, dict):
+                    continue
+                content = delta.get("content")
+                if isinstance(content, str):
+                    text_parts.append(content)
+                delta_tool_calls = delta.get("tool_calls")
+                if isinstance(delta_tool_calls, list):
+                    for item in delta_tool_calls:
+                        if not isinstance(item, dict):
+                            continue
+                        index = item.get("index", 0)
+                        if isinstance(index, bool) or not isinstance(index, int):
+                            index = 0
+                        acc = tool_acc.setdefault(
+                            index, {"id": None, "name": None, "arguments": ""}
+                        )
+                        call_id = item.get("id")
+                        if isinstance(call_id, str) and call_id and acc["id"] is None:
+                            acc["id"] = call_id
+                        function = item.get("function")
+                        if isinstance(function, dict):
+                            name = function.get("name")
+                            if isinstance(name, str) and name and acc["name"] is None:
+                                acc["name"] = name
+                            arguments = function.get("arguments")
+                            if isinstance(arguments, str):
+                                acc["arguments"] += arguments
+        if not (saw_done or finish_reason is not None):
+            # The stream ended before [DONE]/finish_reason: a partial stream
+            # leaves the request state unknown and must not be resent.
+            raise ModelBackendError("model stream truncated; request state is unknown")
+        tool_calls = tuple(
+            ToolCall(
+                id=tool_acc[index]["id"],
+                name=tool_acc[index]["name"],
+                arguments=tool_acc[index]["arguments"],
+            )
+            for index in sorted(tool_acc)
+        )
+        cost, basis = self._cost({"model": resp_model}, usage)
+        return ModelResponse(
+            text="".join(text_parts),
+            model_ref=resp_model,
+            cost_micro_usd=cost,
+            usage=usage or None,
+            cost_basis=basis,
+            request_id=request_id,
+            tool_calls=tool_calls or None,
+            finish_reason=finish_reason,
+        )
+
     def _open(self, request: urllib.request.Request):
         if self._opener is None:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -182,13 +306,22 @@ class OpenAICompatibleModelBackend:
             return self._opener(request, timeout=self._timeout)
         raise TypeError("opener must be callable or provide open()")
 
-    def generate(self, prompt: str, model_ref: str | None = None) -> ModelResponse:
+    def generate(
+        self, prompt: str, model_ref: str | None = None, *, stream: bool = False
+    ) -> ModelResponse:
         if not isinstance(prompt, str):
             raise TypeError("prompt must be a string")
+        if not isinstance(stream, bool):
+            raise TypeError("stream must be a boolean")
         selected_model = model_ref or self._model_ref
         if not isinstance(selected_model, str) or not selected_model:
             raise ValueError("model_ref is required")
+        payload = self._payload(prompt, selected_model)
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        if stream:
+            payload["stream"] = True
+            payload["stream_options"] = {"include_usage": True}
+            headers["Accept"] = "text/event-stream"
         if self._api_key_env is not None:
             api_key = os.environ.get(self._api_key_env)
             if not api_key:
@@ -196,13 +329,15 @@ class OpenAICompatibleModelBackend:
             headers["Authorization"] = f"Bearer {api_key}"
         request = urllib.request.Request(
             self._base_url + "/chat/completions",
-            data=json.dumps(self._payload(prompt, selected_model), separators=(",", ":")).encode(),
+            data=json.dumps(payload, separators=(",", ":")).encode(),
             headers=headers,
             method="POST",
         )
         for attempt in range(self._max_attempts):
             try:
                 with self._open(request) as response:
+                    if stream:
+                        return self._parse_stream(response, selected_model)
                     return self._parse_response(response.read(), selected_model)
             except urllib.error.HTTPError as exc:
                 raise ModelBackendError(f"model HTTP {exc.code}; request state is unknown") from exc

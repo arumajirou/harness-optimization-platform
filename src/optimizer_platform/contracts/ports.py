@@ -23,6 +23,24 @@ from optimizer_platform.contracts.verification import VerificationRequest, Verif
 
 
 @dataclass(frozen=True)
+class ToolCall:
+    """A tool (function) call requested by the model, reported as-is.
+
+    ``arguments`` is the raw JSON string exactly as the provider streamed it
+    (index-ordered fragments concatenated verbatim).  The backend never parses,
+    completes, repairs, or invents arguments and never fabricates a tool
+    result: execution of the call is out of scope for this boundary.
+
+    debt2 contract addition (F10 unresolved "tool call execution"): additive,
+    backward-compatible optional field on :class:`ModelResponse`.
+    """
+
+    id: str | None = None
+    name: str | None = None
+    arguments: str = ""
+
+
+@dataclass(frozen=True)
 class ModelResponse:
     text: str
     model_ref: str
@@ -30,6 +48,11 @@ class ModelResponse:
     usage: dict[str, Any] | None = None
     cost_basis: str | None = None
     request_id: str | None = None
+    # debt2 contract additions (F10 unresolved "stream + tool call"): additive,
+    # backward-compatible optional fields defaulting to None.  Populated by the
+    # SSE streaming path; the non-streaming path leaves them None.
+    tool_calls: tuple[ToolCall, ...] | None = None
+    finish_reason: str | None = None
 
 
 @runtime_checkable
