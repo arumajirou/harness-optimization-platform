@@ -219,7 +219,7 @@
     - tests/unit/integrations/test_local_harness.py
     - src/optimizer_platform/integrations/sandboxes/local.py
   recorded_at: "2026-12-28"
-  note: "local scope; only verified local profile enabled, unverified profiles rejected before workspace creation; Docker etc. NOT_RUN; affirmative test test_harness_capability_boundaries.py:43 (unsupported surface rejected before execution); applied-surface metadata local.py:285"
+  note: "local scope; only verified local profile enabled, unverified profiles rejected before workspace creation; Docker etc. NOT_RUN; affirmative test test_harness_capability_boundaries.py:43 (unsupported surface rejected before execution); applied-surface metadata local.py:285; gate refs: docs/operations/APPROVAL_GATES.md G4 (Docker surface NOT_RUN)"
 - id: H13
   category: RHA
   status: PASS
@@ -377,7 +377,7 @@
   status: NOT_RUN
   evidence: []
   recorded_at: "2026-12-27"
-  note: "paid live call/model download awaiting individual approval and explicit budget/data/credential boundaries; contract-only local scope in A15-contract"
+  note: "paid live call/model download awaiting individual approval and explicit budget/data/credential boundaries; contract-only local scope in A15-contract; gate refs: docs/operations/APPROVAL_GATES.md G1/G2/G5"
 
 # --- OSS adapters（stage I0–I4 は note に記載; 出典 catalog/oss_adapters.yaml） ---
 - id: optuna
@@ -387,14 +387,14 @@
     - tests/contract/integrations/optuna_contract/test_optuna_offline.py
     - tests/e2e/test_optuna_executable_cli.py
   recorded_at: "2026-12-27"
-  note: "I4 offline mock E2E verified (real package Ask/Tell, mock HTTP, independent gate, promotion, restart, rollback; catalog contract_command); live I3 NOT_RUN — no paid call or model download"
+  note: "I4 offline mock E2E verified (real package Ask/Tell, mock HTTP, independent gate, promotion, restart, rollback; catalog contract_command); live I3 NOT_RUN — no paid call or model download; gate refs: docs/operations/APPROVAL_GATES.md G1/G5"
 - id: opik
   category: OSS
   status: PASS
   evidence:
     - tests/contract/integrations/opik_contract/test_opik_offline.py
   recorded_at: "2026-12-27"
-  note: "I2 fixed SDK loopback offline verified (real opik 2.5.16 SDK to loopback mock; catalog contract_command); live I3/I4 NOT_RUN — server/credentials not authorized"
+  note: "I2 fixed SDK loopback offline verified (real opik 2.5.16 SDK to loopback mock; catalog contract_command); live I3/I4 NOT_RUN — server/credentials not authorized; gate refs: docs/operations/APPROVAL_GATES.md G1/G2"
 - id: strands
   category: OSS
   status: NOT_RUN
@@ -412,25 +412,25 @@
   status: NOT_RUN
   evidence: []
   recorded_at: "2026-12-27"
-  note: "I0 official contract reviewed only; adapter not implemented; blocker: target workspace, benchmark command, model credentials, and fixed-version contract run unresolved"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: target workspace, benchmark command, model credentials, and fixed-version contract run unresolved; gate refs: docs/operations/APPROVAL_GATES.md G2"
 - id: airbnb-aho
   category: OSS
   status: NOT_RUN
   evidence: []
   recorded_at: "2026-12-27"
-  note: "I0 official contract reviewed only; adapter not implemented; blocker: benchmark datasets, model credentials, and fixed-version offline benchmark bridge unresolved"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: benchmark datasets, model credentials, and fixed-version offline benchmark bridge unresolved; gate refs: docs/operations/APPROVAL_GATES.md G2/G5"
 - id: agent-lightning
   category: OSS
   status: NOT_RUN
   evidence: []
   recorded_at: "2026-12-27"
-  note: "I0 official contract reviewed only; adapter not implemented; blocker: GPU/verl/vLLM runtime, live training authorization, checkpoint evaluation, and cost accounting unresolved"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: GPU/verl/vLLM runtime, live training authorization, checkpoint evaluation, and cost accounting unresolved; gate refs: docs/operations/APPROVAL_GATES.md G3"
 - id: cisco-fapo
   category: OSS
   status: NOT_RUN
   evidence: []
   recorded_at: "2026-12-27"
-  note: "I0 official contract reviewed only; adapter not implemented; blocker: tenant configuration, API credentials, chain dataset, and fixed-version offline contract run unresolved"
+  note: "I0 official contract reviewed only; adapter not implemented; blocker: tenant configuration, API credentials, chain dataset, and fixed-version offline contract run unresolved; gate refs: docs/operations/APPROVAL_GATES.md G2/G5"
 
 # --- O01–O08: OSS統合の最終実証条件（FINAL_ACCEPTANCE.md; Task 10–15 が埋める） ---
 - id: O01
@@ -468,7 +468,7 @@
   status: BLOCKED
   evidence: []
   recorded_at: "2026-12-27"
-  note: "GPU, training dataset, and cost/execution authorization not obtained; BLOCKED per docs/implementation/FINAL_ACCEPTANCE.md (learning excluded from legacy MVP but required for full-integration release)"
+  note: "GPU, training dataset, and cost/execution authorization not obtained; BLOCKED per docs/implementation/FINAL_ACCEPTANCE.md (learning excluded from legacy MVP but required for full-integration release); gate refs: docs/operations/APPROVAL_GATES.md G3"
 - id: O07
   category: O
   status: NOT_RUN
@@ -480,7 +480,7 @@
   status: NOT_RUN
   evidence: []
   recorded_at: "2026-12-28"
-  note: "recorded 2026-12-28 (Task 15) NOT_RUN; Optuna real-package ask/tell → persistence → resume → independent best-candidate re-evaluation; offline I4 evidence exists under OSS/optuna (real package Ask/Tell, mock HTTP, independent gate, promotion, restart, rollback) but full O08 scope not verified in this plan; live/real-environment scope requires approval"
+  note: "recorded 2026-12-28 (Task 15) NOT_RUN; Optuna real-package ask/tell → persistence → resume → independent best-candidate re-evaluation; offline I4 evidence exists under OSS/optuna (real package Ask/Tell, mock HTTP, independent gate, promotion, restart, rollback) but full O08 scope not verified in this plan; live/real-environment scope requires approval; gate refs: docs/operations/APPROVAL_GATES.md G1"
 
 # --- C01–C10: 各OSS共通チェック（FINAL_ACCEPTANCE.md; Task 10–15 が埋める） ---
 - id: C01
@@ -574,13 +574,13 @@
   status: BLOCKED
   evidence: []
   recorded_at: "2026-12-27"
-  note: "approval gate: external API smoke requires individual authorization; unauthorized remains incomplete per docs/implementation/FINAL_ACCEPTANCE.md (no secrets in evidence)"
+  note: "approval gate: external API smoke requires individual authorization; unauthorized remains incomplete per docs/implementation/FINAL_ACCEPTANCE.md (no secrets in evidence); gate refs: docs/operations/APPROVAL_GATES.md G1"
 - id: P04
   category: P
   status: BLOCKED
   evidence: []
   recorded_at: "2026-12-27"
-  note: "approval gate: Docker/real isolation requires individual authorization; mount/communication/resource/process boundary and escape-prevention settings unverified per docs/implementation/FINAL_ACCEPTANCE.md"
+  note: "approval gate: Docker/real isolation requires individual authorization; mount/communication/resource/process boundary and escape-prevention settings unverified per docs/implementation/FINAL_ACCEPTANCE.md; gate refs: docs/operations/APPROVAL_GATES.md G4"
 - id: P05
   category: P
   status: NOT_RUN
@@ -651,6 +651,7 @@
     test_executable_recovery.py、test_db_backup_restore.py）、P12 fake soak
     rollback cycle（scripts/soak_fake.py）、P13 RUNBOOK 復旧試行（loopback 代役
     のみ）。skip≠PASS: BLOCKED は分子不入。
+    gate refs: docs/operations/APPROVAL_GATES.md G1/G5
 - id: P10
   category: P
   status: BLOCKED
@@ -666,6 +667,7 @@
     試行（P13 RUNBOOK 試行: START_FAILED 同一冪等キー再実行、loopback 代役のみ）。
     モデル切替は個別未検証（model_switch/switch_model 関連テストなし、grep 0 件
     実測）。skip≠PASS: BLOCKED は分子不入。
+    gate refs: docs/operations/APPROVAL_GATES.md G6
 - id: P11
   category: P
   status: BLOCKED
@@ -680,6 +682,7 @@
     拒否（A01）、依存 license 宣言（pyproject.toml、docs/releases/MANIFEST.md の
     依存 lock）。認証/権限/外部送信範囲: local sandbox＋allowlist コマンドのみで
     外部送信経路なし（live 送信範囲は承認ゲート）。skip≠PASS: BLOCKED は分子不入。
+    gate refs: docs/operations/APPROVAL_GATES.md G7
 - id: P12
   category: P
   status: PASS
