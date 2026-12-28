@@ -12,7 +12,8 @@ rule — offline and real-SDK evidence must stay separated):
   stage costs included (A09, F02 convention), and promotes only on a
   passing gate plus generation CAS (R06).
 - ``real-SDK``: NOT_RUN/BLOCKED.  The catalog (``oss_adapters.yaml``)
-  records cisco-fapo at I0 OFFICIAL_CONTRACT_REVIEWED_NOT_IMPLEMENTED: the
+  records cisco-fapo at I1 FAKE_UPSTREAM_CONTRACT_IMPLEMENTED_OFFLINE (F17
+  stage promotion from I0; history retained in ``stage_history``): the
   install is a GitHub-source editable install (``python -m pip install -e .``,
   not executed; not PyPI) and tenant configuration, API credentials, chain
   dataset, and fixed-version offline contract run remain unresolved.  The
@@ -620,8 +621,11 @@ def test_real_sdk_workflow_is_recorded_not_run() -> None:
 
     catalog = yaml.safe_load(CATALOG_PATH.read_text())
     entry = next(a for a in catalog["candidates"] if a["id"] == "cisco-fapo")
-    assert entry["integration_stage"] == "I0"
-    assert entry["status"] == "OFFICIAL_CONTRACT_REVIEWED_NOT_IMPLEMENTED"
+    # F17 台帳決定（controller）: stage 昇格 I0→I1（fake-upstream 契約 bridge 実装）。
+    # conscious pin update — drift 防止は維持し、履歴（stage_history）保持も主張する。
+    assert entry["integration_stage"] == "I1"
+    assert entry["status"] == "FAKE_UPSTREAM_CONTRACT_IMPLEMENTED_OFFLINE"
+    assert entry["stage_history"][-1]["integration_stage"] == "I0"
     assert entry["revision"] == PINNED_REVISION
     assert "not executed" in entry["install_command"]
     assert entry["blocker"]

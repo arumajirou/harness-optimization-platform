@@ -14,7 +14,8 @@ rule — offline and real-SDK evidence must stay separated):
   path (thresholds are NOT relaxed), and blocks adoption beyond the R04
   quality floor/tolerance.
 - ``real-SDK``: NOT_RUN/BLOCKED.  The catalog (``oss_adapters.yaml``) records
-  airbnb-aho at I0 OFFICIAL_CONTRACT_REVIEWED_NOT_IMPLEMENTED: the install is
+  airbnb-aho at I1 FAKE_UPSTREAM_CONTRACT_IMPLEMENTED_OFFLINE (F17 stage
+  promotion from I0; history retained in ``stage_history``): the install is
   a GitHub-source editable install (``uv pip install -e .``, not executed) and
   benchmark datasets, model credentials, and the fixed-version offline
   benchmark bridge remain unresolved.  The real CLI is not cloned or executed
@@ -800,8 +801,11 @@ def test_real_sdk_workflow_is_recorded_not_run() -> None:
 
     catalog = yaml.safe_load(CATALOG_PATH.read_text())
     entry = next(a for a in catalog["candidates"] if a["id"] == "airbnb-aho")
-    assert entry["integration_stage"] == "I0"
-    assert entry["status"] == "OFFICIAL_CONTRACT_REVIEWED_NOT_IMPLEMENTED"
+    # F17 台帳決定（controller）: stage 昇格 I0→I1（fake-upstream 契約 bridge 実装）。
+    # conscious pin update — drift 防止は維持し、履歴（stage_history）保持も主張する。
+    assert entry["integration_stage"] == "I1"
+    assert entry["status"] == "FAKE_UPSTREAM_CONTRACT_IMPLEMENTED_OFFLINE"
+    assert entry["stage_history"][-1]["integration_stage"] == "I0"
     assert entry["revision"] == PINNED_REVISION
     assert "not executed" in entry["install_command"]
     assert entry["blocker"]
