@@ -627,10 +627,23 @@
     （P05/P09 とともに gated）。offline fake evidence only — skip≠PASS rule respected.
 - id: P13
   category: P
-  status: NOT_RUN
-  evidence: []
-  recorded_at: "2026-12-27"
-  note: "pending full-completion Tasks 10–15; monitoring/alerts/stop procedure/owner/reconciliation-recovery runbook trial per docs/implementation/FINAL_ACCEPTANCE.md"
+  status: PASS
+  evidence:
+    - docs/operations/RUNBOOK.md
+    - var/runs/full-completion-20261227/runbook-trial.log
+  recorded_at: "2026-12-28"
+  note: |
+    P13 runbook trial verified 2026-12-28 (Task 13, base HEAD 7123f51).
+    RUNBOOK.md（監視=実在 CLI/store 接口のみ引用、アラート=手動チェックリストで自動機構は
+    存在しないと明記、停止=所有プロセスのみ、復旧=START_FAILED 再実行/rollback/resume/open
+    reservation 照合、担当・エスカレーションは「未定」明記）。試行: VALIDATION.md
+    flaky_server 手順（loopback 127.0.0.1:18999 実行時空き確認、fake、所有プロセスのみ停止）。
+    実測: run-1 exit 1（execution_not_started、0.393s）→ 同一冪等キー再実行 run-2 exit 0
+    （PASS、0.401s）、停止→復旧サイクル 0.477s（status 挟む）。kill 対象は自分が起動した
+    代役 PID のみ（死亡照合済み、既存 process 無干渉を ps snapshot+注記で記録）。証拠ログ:
+    var/runs/full-completion-20261227/runbook-trial.log（var/ は Git 管理外）。
+    限界: loopback/fake 試行のみ。実障害対応・実モデル復旧時間・live アラートは live 運用後。
+    skip≠PASS 踏襲（NOT_RUN/BLOCKED/FAIL は分子不入）。
 - id: P14
   category: P
   status: NOT_RUN

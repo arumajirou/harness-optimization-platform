@@ -117,15 +117,15 @@ def test_progress_formula() -> None:
     assert progress["RHA"] == recount({"RHA"})
     assert progress["OSS"] == recount({"OSS"})
     assert progress["release"] == recount({"O", "C", "P"})
-    # Ledger state after Task 12 (P12 PASS): 41 complete + A15-contract of
-    # 42 RHA entries, optuna/opik of 8 OSS entries, C06 + P01 + P08 + P12 of
-    # 33 release. Conscious pin update paired with the ledger change (P12
-    # NOT_RUN -> PASS, offline fake soak); the recount assertions above and
+    # Ledger state after Task 13 (P13 PASS): 41 complete + A15-contract of
+    # 42 RHA entries, optuna/opik of 8 OSS entries, C06 + P01 + P08 + P12 +
+    # P13 of 33 release. Conscious pin update paired with the ledger change
+    # (P13 NOT_RUN -> PASS, runbook trial); the recount assertions above and
     # the 83-entry pin are the real invariants and stay unchanged (never
     # silenced).
     assert progress["RHA"] == {"passed": 41, "total": 42}
     assert progress["OSS"] == {"passed": 2, "total": 8}
-    assert progress["release"] == {"passed": 4, "total": 33}
+    assert progress["release"] == {"passed": 5, "total": 33}
     assert len(entries) == 83
 
 
