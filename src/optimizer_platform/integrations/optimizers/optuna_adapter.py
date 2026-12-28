@@ -2,17 +2,27 @@
 
 The SDK is imported lazily.  Tests and applications can inject a study-like
 object, while production use creates a real Optuna study only when requested.
+A durable run (storage set, no injected study) does not create a study in
+``__init__``: bootstrap binds it to the experiment through ``resume_study``
+so a rebuild reopens the stored study instead of forking the history.
 """
 
 from __future__ import annotations
 
 import math
+import sqlite3
+import time
 from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
 from optimizer_platform.contracts.capabilities import CAP_CONFIG_EXPORT, AdapterCapabilities
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import CostBreakdown
+from optimizer_platform.contracts.study import StudyBindingStore, StudyMissingError
+from optimizer_platform.modules.optimization.domain import (
+    reconcile_study_binding,
+    search_spec_digest,
+)
 
 
 _PROTECTED_CONTEXT = {
@@ -22,6 +32,28 @@ _PROTECTED_CONTEXT = {
     "quality_floor",
     "operator_policy",
 }
+
+# Bounded reconcile retries for concurrent storage bootstrap races.
+_RESUME_ATTEMPTS = 5
+_RESUME_BACKOFF_SECONDS = 0.05
+
+
+def _is_concurrent_conflict(exc: BaseException, optuna: Any) -> bool:
+    """True for races another initializer may still be winning.
+
+    The SDK raises through SQLAlchemy, so the DBAPI error can be wrapped;
+    match on the original sqlite3 error as well as the bare DBAPI types.
+    Deterministic conflicts (spec mismatch, binding conflict) are not
+    conflicts and must propagate.
+    """
+
+    if isinstance(exc, (sqlite3.IntegrityError, sqlite3.OperationalError, KeyError)):
+        return True
+    if type(exc).__name__ == "IntegrityError":
+        original = getattr(exc, "orig", None)
+        return original is None or isinstance(original, sqlite3.Error)
+    duplicated = getattr(getattr(optuna, "exceptions", None), "DuplicatedStudyError", None)
+    return isinstance(duplicated, type) and isinstance(exc, duplicated)
 
 
 class OptunaOptimizer:
@@ -62,9 +94,15 @@ class OptunaOptimizer:
         self._pending: list[tuple[Any, CandidateProposal]] = []
         self._last_parent: CandidateVersion | None = None
         self._last_proposal: CandidateProposal | None = None
+        self._storage = storage
         if study is None:
-            optuna = self._load_optuna()
-            study = optuna.create_study(direction="maximize", storage=storage)
+            if storage is None:
+                # Ephemeral run: not resumable, keeps the in-memory behaviour.
+                optuna = self._load_optuna()
+                study = optuna.create_study(direction="maximize")
+            else:
+                # Durable run: bootstrap must call resume_study() before ask.
+                study = None
         self._study = study
 
     @staticmethod
@@ -76,6 +114,96 @@ class OptunaOptimizer:
                 "Optuna is not installed; install the pinned 'optuna' optional extra"
             ) from exc
         return optuna
+
+    def _search_digest(self) -> str:
+        return search_spec_digest(
+            {
+                "direction": "maximize",
+                "parameter": self._parameter,
+                "low": self._low,
+                "high": self._high,
+                "choices": list(self._choices) if self._choices else None,
+            }
+        )
+
+    def resume_study(self, binding_store: StudyBindingStore, experiment_id: str) -> None:
+        """Bind or reopen the durable study of this experiment.
+
+        The stored spec decides ownership, never the name alone.  A mismatch
+        raises SearchSpecMismatchError and a deleted bound study raises
+        StudyMissingError; neither falls back to creating a replacement.
+        An injected or ephemeral study has nothing to bind (no-op).
+
+        Concurrent initializers may race inside the SDK's own storage
+        bootstrap; the reconcile is retried with a bounded backoff so both
+        processes converge on the winning binding instead of forking.
+        """
+
+        if self._study is not None or self._storage is None:
+            return
+        optuna = self._load_optuna()
+        study_name = f"harness-{experiment_id}"
+        digest = self._search_digest()
+        last: BaseException | None = None
+        for attempt in range(_RESUME_ATTEMPTS):
+            try:
+                self._bind_or_open_study(
+                    optuna, binding_store, experiment_id, study_name, digest
+                )
+                return
+            except Exception as exc:
+                if not _is_concurrent_conflict(exc, optuna):
+                    raise
+                last = exc
+                time.sleep(_RESUME_BACKOFF_SECONDS * (2**attempt))
+        if isinstance(last, KeyError):
+            raise StudyMissingError(
+                f"bound study {study_name!r} is missing from {self._storage!r};"
+                " refusing to recreate the search history"
+            ) from last
+        raise last  # type: ignore[misc]
+
+    def _bind_or_open_study(
+        self,
+        optuna: Any,
+        binding_store: StudyBindingStore,
+        experiment_id: str,
+        study_name: str,
+        digest: str,
+    ) -> None:
+        binding = binding_store.get_study_binding(experiment_id, "optuna")
+        if binding is not None:
+            reconcile_study_binding(
+                binding,
+                study_name=study_name,
+                storage_ref=self._storage,
+                search_digest=digest,
+            )
+            self._study = optuna.load_study(
+                study_name=binding.study_name, storage=binding.storage_ref
+            )
+            return
+        binding = binding_store.bind_study(
+            experiment_id,
+            "optuna",
+            storage_ref=self._storage,
+            study_name=study_name,
+            search_digest=digest,
+            sdk_version=str(optuna.__version__),
+        )
+        # A concurrent initializer may have won with a different spec.
+        reconcile_study_binding(
+            binding,
+            study_name=study_name,
+            storage_ref=self._storage,
+            search_digest=digest,
+        )
+        self._study = optuna.create_study(
+            study_name=binding.study_name,
+            storage=self._storage,
+            direction="maximize",
+            load_if_exists=True,
+        )
 
     def name(self) -> str:
         return "optuna"
@@ -93,6 +221,10 @@ class OptunaOptimizer:
 
     def ask(self, parent: CandidateVersion, context: dict[str, Any]) -> CandidateProposal:
         self._validate_context(context)
+        if self._study is None:
+            raise RuntimeError(
+                "durable Optuna study is not bound; call resume_study before ask"
+            )
         trial = self._study.ask()
         if self._parameter == "model_ref":
             value = trial.suggest_categorical("model_ref", list(self._choices))

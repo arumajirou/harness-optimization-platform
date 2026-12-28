@@ -21,6 +21,7 @@ from optimizer_platform.contracts.execution import (
     ExecutionRequest,
     ExecutionResult,
 )
+from optimizer_platform.contracts.study import StudyBinding
 from optimizer_platform.modules.experiments.domain import BudgetError, TrialError
 from optimizer_platform.modules.registry.domain import CandidateModified, Deployment, PromotionConflict
 
@@ -127,6 +128,19 @@ CREATE TABLE IF NOT EXISTS budget_settlement_rows (
     reservation_id TEXT PRIMARY KEY,
     actual_cost INTEGER NOT NULL,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS study_bindings (
+    binding_id TEXT PRIMARY KEY,
+    experiment_id TEXT NOT NULL,
+    optimizer_id TEXT NOT NULL,
+    storage_ref TEXT NOT NULL,
+    study_name TEXT NOT NULL,
+    search_digest TEXT NOT NULL,
+    sdk_version TEXT,
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    UNIQUE (experiment_id, optimizer_id),
+    UNIQUE (storage_ref, study_name)
 );
 """
 
@@ -418,6 +432,79 @@ class SqliteStore:
                 " ON CONFLICT(experiment_id) DO UPDATE SET details_json = excluded.details_json",
                 (experiment_id, _dumps(current)),
             )
+
+    # --- study bindings (search resume) ---
+
+    _BINDING_SELECT = (
+        "SELECT binding_id, experiment_id, optimizer_id, storage_ref, study_name,"
+        " search_digest, sdk_version, revision, created_at FROM study_bindings"
+    )
+
+    @staticmethod
+    def _binding_from_row(row: tuple[Any, ...]) -> StudyBinding:
+        return StudyBinding(
+            binding_id=row[0],
+            experiment_id=row[1],
+            optimizer_id=row[2],
+            storage_ref=row[3],
+            study_name=row[4],
+            search_digest=row[5],
+            sdk_version=row[6],
+            revision=row[7],
+            created_at=row[8],
+        )
+
+    def get_study_binding(self, experiment_id: str, optimizer_id: str) -> StudyBinding | None:
+        row = self._conn.execute(
+            self._BINDING_SELECT + " WHERE experiment_id = ? AND optimizer_id = ?",
+            (experiment_id, optimizer_id),
+        ).fetchone()
+        return self._binding_from_row(row) if row is not None else None
+
+    def bind_study(
+        self,
+        experiment_id: str,
+        optimizer_id: str,
+        storage_ref: str,
+        study_name: str,
+        search_digest: str,
+        sdk_version: str | None = None,
+    ) -> StudyBinding:
+        """Record the experiment-to-study correspondence.
+
+        Concurrent initializers converge on the winning row: the insert is
+        ignored on conflict and the stored binding is returned.  A collision
+        on the storage/name pair from a different experiment is an error.
+        """
+
+        binding_id = uuid.uuid4().hex
+        created_at = _utcnow()
+        with self._write():
+            self._conn.execute(
+                "INSERT OR IGNORE INTO study_bindings"
+                " (binding_id, experiment_id, optimizer_id, storage_ref, study_name,"
+                "  search_digest, sdk_version, revision, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                (
+                    binding_id,
+                    experiment_id,
+                    optimizer_id,
+                    storage_ref,
+                    study_name,
+                    search_digest,
+                    sdk_version,
+                    created_at,
+                ),
+            )
+            row = self._conn.execute(
+                self._BINDING_SELECT + " WHERE experiment_id = ? AND optimizer_id = ?",
+                (experiment_id, optimizer_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError(
+                    f"study binding conflict for {study_name!r} at {storage_ref!r}"
+                )
+        return self._binding_from_row(row)
 
     def get_candidate(self, content_hash: str) -> dict[str, Any] | None:
         row = self._conn.execute(

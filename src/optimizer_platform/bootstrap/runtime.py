@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 from optimizer_platform.contracts.execution import COST_CATEGORIES, CostBreakdown
+from optimizer_platform.contracts.study import StudyResumer
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.model_runner import ModelBackendRunner
@@ -275,6 +276,14 @@ def build_executable_application(
         ),
     )
     optimizer = _optimizer(config)
+    if optimizer is not None:
+        # The experiment identifier is fixed here, so bind the durable study
+        # before anything can ask.  A missing resume capability is rejected
+        # at startup, never silently downgraded to an ephemeral study.
+        if isinstance(optimizer, StudyResumer):
+            optimizer.resume_study(store, experiment_id)
+        elif config.get("optimizer", {}).get("type", "none") == "optuna":
+            raise RuntimeConfigError("optuna optimizer must expose the study-resume port")
     tasks = config["tasks"]
     first_registry = config["task_registry"][0]
     store.update_experiment_details(
