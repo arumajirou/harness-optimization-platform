@@ -4,6 +4,7 @@
 
 - 対象ブランチ: `feature/local-extended-harness-executors`、実装はPR #10でmerge済み。基準HEAD: `16c271852cad3e8b4eef7a27ecd2ca268fca0581`。
 - 対象inventory: `R01–R10`、`H01–H16`、`A01–A15` の41項目。`7c16a99:docs/implementation/COMPLETION_MATRIX.md` はhistorical referenceであり、現行ブランチのcode/testsを優先した。
+- 基準注記: 本表の「complete」は承認済み local 受入基準。`docs/implementation/COMPLETION_MATRIX.md` の R02/R10・H01/H04/H08/H12/H13/H15/H16・A07/A14 の "partial" は full scope 基準であり、両者は併存して矛盾しない（同 matrix 冒頭の注記を参照）。
 - 承認済みのlocal subprocess/contract範囲では、**complete 40件、partial 1件、unstarted 0件**。
 - 進捗は partial をちょうど `0.5` として計算する: `(40 + 0.5 × 1) / 41 = 98.78%`。
 - 旧11件のpartial（R02、R10、H01、H04、H08、H12、H13、H15、H16、A07、A14）は、今回のlocal fake/contract受入範囲で完了と判定した。

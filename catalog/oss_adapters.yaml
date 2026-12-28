@@ -15,7 +15,7 @@ candidates:
     integration_stage: I4
     status: VERIFIED_OFFLINE_MOCK_E2E
     install_command: "python -m pip install 'optuna==5.1.0'"
-    contract_command: "PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest tests/contract/integrations/optuna tests/e2e/test_optuna_executable_cli.py -o addopts='' -q"
+    contract_command: "PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest tests/contract/integrations/optuna_contract tests/e2e/test_optuna_executable_cli.py -o addopts='' -q"
     blocker: null
   - id: opik
     source_url: https://github.com/comet-ml/opik
@@ -26,7 +26,7 @@ candidates:
     integration_stage: I2
     status: VERIFIED_FIXED_SDK_LOOPBACK_OFFLINE
     install_command: "python -m pip install 'opik==2.5.16'"
-    contract_command: "PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest tests/contract/integrations/opik -o addopts='' -q"
+    contract_command: "PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest tests/contract/integrations/opik_contract -o addopts='' -q"
     blocker: Live Opik server, credentials, and I3/I4 live evaluation are not authorized or verified.
   - id: strands
     source_url: https://github.com/strands-agents/evals

@@ -121,6 +121,9 @@ def build_parser() -> argparse.ArgumentParser:
     integrations = sub.add_parser("integrations", help="OSS adapter capability and verification status")
     integrations_sub = integrations.add_subparsers(dest="integrations_command", required=True)
     integrations_sub.add_parser("status", help="show fixed-version adapter status")
+    acceptance = sub.add_parser("acceptance", help="acceptance ledger entries and category progress")
+    acceptance_sub = acceptance.add_subparsers(dest="acceptance_command", required=True)
+    acceptance_sub.add_parser("status", help="show ledger entries and per-category progress")
     return parser
 
 
@@ -393,6 +396,16 @@ def main(argv: list[str] | None = None) -> int:
         from optimizer_platform.integrations.registry import integration_status
 
         _print(integration_status())
+        return 0
+
+    if args.command == "acceptance":
+        from optimizer_platform.interfaces.cli.acceptance_status import acceptance_status
+
+        try:
+            _print(acceptance_status())
+        except (OSError, ValueError) as exc:
+            _print({"error": str(exc)})
+            return 1
         return 0
 
     args.db.parent.mkdir(parents=True, exist_ok=True)
