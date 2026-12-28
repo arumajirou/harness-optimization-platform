@@ -10,6 +10,9 @@ from typing import Any
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.telemetry import TelemetryResult
+from optimizer_platform.integrations.telemetry.destination_policy import (
+    TelemetryDestinationPolicy,
+)
 
 
 _SECRET_KEY_PARTS = ("secret", "api_key", "apikey", "token", "password", "authorization")
@@ -48,11 +51,14 @@ class OpikEventSink:
         project_name: str = "harness-optimization-platform",
         host: str | None = None,
         timeout: float = 10.0,
+        destination_policy: TelemetryDestinationPolicy | None = None,
     ) -> None:
         if timeout <= 0:
             raise ValueError("telemetry timeout must be positive")
         self._project_name = project_name
         self._timeout = timeout
+        self._host = host
+        self._destination_policy = destination_policy
         self._seen: set[str] = set()
         if client is None:
             try:
@@ -67,11 +73,21 @@ class OpikEventSink:
             )
         self._client = client
 
+    def _check_destination(self) -> None:
+        """Refuse before any communication when a destination policy is set."""
+
+        if self._destination_policy is None:
+            return
+        decision = self._destination_policy.check(self._host)
+        if not decision.allowed:
+            raise TelemetryError(f"telemetry destination refused before send: {decision.reason}")
+
     def append(self, event: Event) -> bool:
         """Send one event; return False only for an already-sent event ID."""
 
         if event.event_id in self._seen:
             return False
+        self._check_destination()
         try:
             trace = self._client.trace(
                 id=_trace_id(event.event_id),
@@ -100,6 +116,7 @@ class OpikEventSink:
         return True
 
     def flush(self) -> None:
+        self._check_destination()
         try:
             self._client.flush(timeout=max(1, int(self._timeout)))
         except Exception as exc:

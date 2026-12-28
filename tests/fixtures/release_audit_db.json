@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "db_id": "fixture-audit-db-20261227",
+  "generated_at": "2026-12-27",
+  "expires_at": "2027-06-30",
+  "note": "Synthetic offline fixture for F07 (Issue #20). Advisory entries are simulated (ids prefixed SYNTH-) and are not real CVE/GHSA data; no vulnerability database was fetched (G7 not authorized). License determinations were recorded offline from catalog metadata and well-known package licences; packages absent from this map stay honestly UNCONFIRMED.",
+  "entries": [
+    {
+      "id": "SYNTH-0001",
+      "package": "pytest",
+      "versions": ["9.2.0"],
+      "severity": "high",
+      "summary": "simulated advisory used only to prove detection; not a real vulnerability"
+    },
+    {
+      "id": "SYNTH-0002",
+      "package": "opik",
+      "versions": ["2.5.16"],
+      "severity": "medium",
+      "summary": "simulated advisory used only to prove detection; not a real vulnerability"
+    }
+  ],
+  "license_determinations": {
+    "pytest": "MIT",
+    "iniconfig": "MIT",
+    "pluggy": "MIT",
+    "pyyaml": "MIT",
+    "packaging": "Apache-2.0 OR BSD-3-Clause",
+    "optuna": "MIT",
+    "sqlalchemy": "MIT",
+    "alembic": "MIT",
+    "colorlog": "MIT",
+    "numpy": "BSD-3-Clause",
+    "tqdm": "MPL-2.0",
+    "mako": "MIT",
+    "opik": "Apache-2.0"
+  }
+}
