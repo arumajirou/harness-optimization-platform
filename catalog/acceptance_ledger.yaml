@@ -606,10 +606,25 @@
   note: "pending full-completion Tasks 10–15; auth/permissions/redaction/external transmission scope/dependency license and vulnerability results per docs/implementation/FINAL_ACCEPTANCE.md"
 - id: P12
   category: P
-  status: NOT_RUN
-  evidence: []
-  recorded_at: "2026-12-27"
-  note: "pending full-completion Tasks 10–15; fixed-load soak test (e.g. 24h or 100 real tasks) with limits/load/pass criteria fixed before execution per docs/implementation/FINAL_ACCEPTANCE.md"
+  status: PASS
+  evidence:
+    - scripts/soak_fake.py
+    - var/runs/full-completion-20261227/soak-20261228.log
+    - /mnt/e/huggingface/tmp/opencode/fc-soak.log
+  recorded_at: "2026-12-28"
+  note: |
+    P12 offline fake soak verified 2026-12-28 (Task 12, base HEAD 0049e7f).
+    100 fake task via CLI evaluation path (Ruling 21 Option A): fake backend,
+    temporary DB, no network/live calls, own processes only. Criteria fixed
+    BEFORE execution (var/runs/full-completion-20261227/RUN_LOG.md Task 12
+    section, incl. design-fork ruling): 100 fake task, all trials terminal,
+    duplicate dispatch 0 on re-run, budget within limits, unknown cost stays
+    INCONCLUSIVE and is not promoted, 1 healthy rollback cycle. Formal run
+    summary: violations=[] (soak-20261228.log; script pass branch returns 0 —
+    run-shell exit echo failed on dash PIPESTATUS, dev smoke measured exit 0).
+    Re-run: PYTHONPATH=src python3 scripts/soak_fake.py (formal 100 tasks;
+    dev smoke --task-count 20). 実 task/実モデルでの soak は live 承認後
+    （P05/P09 とともに gated）。offline fake evidence only — skip≠PASS rule respected.
 - id: P13
   category: P
   status: NOT_RUN
