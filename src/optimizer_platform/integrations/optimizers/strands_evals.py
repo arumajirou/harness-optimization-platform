@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -201,6 +201,59 @@ def _role_spec(value: Any) -> Any:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     return tuple(getattr(item, "name", str(item)) for item in value)
+
+
+# Declarative ``build_task`` port for the runtime factory (debt1): a config
+# template renders from the candidate values and the case, so the CLI direct
+# path can express the F08 offline task without importing the SDK here.
+_TEMPLATE_TOKEN_RE = re.compile(r"\{([A-Za-z0-9_.]+)\}")
+_CASE_FIELDS = frozenset({"name", "input", "expected_output"})
+
+
+def build_task_from_template(
+    template: str, space_keys: Iterable[str]
+) -> Callable[[Any], Callable[[Any], str]]:
+    """Build the SDK ``build_task`` port from a declarative config template.
+
+    ``{space_key}`` renders from ``ctx.values``; ``{case.name}``,
+    ``{case.input}`` and ``{case.expected_output}`` render from the case.
+    Unknown placeholders are rejected at build time, never guessed.  The
+    closure is SDK-free: the SDK only ever sees the returned callable.
+    """
+
+    if not isinstance(template, str) or not template:
+        raise ValueError("task_template must be a non-empty string")
+    keys = frozenset(space_keys)
+    for token in {match.group(1) for match in _TEMPLATE_TOKEN_RE.finditer(template)}:
+        if token in keys:
+            continue
+        surface, _, field = token.partition(".")
+        if surface == "case" and field in _CASE_FIELDS:
+            continue
+        raise ValueError(
+            f"task_template placeholder {token!r} is not a space key or case field"
+        )
+
+    def build_task(ctx: Any) -> Callable[[Any], str]:
+        values = ctx.values
+
+        def task(case: Any) -> str:
+            parts: list[str] = []
+            position = 0
+            for match in _TEMPLATE_TOKEN_RE.finditer(template):
+                parts.append(template[position : match.start()])
+                token = match.group(1)
+                if token in keys:
+                    parts.append(str(values[token]))
+                else:
+                    parts.append(str(getattr(case, token.partition(".")[2])))
+                position = match.end()
+            parts.append(template[position:])
+            return "".join(parts)
+
+        return task
+
+    return build_task
 
 
 class StrandsStudySession:

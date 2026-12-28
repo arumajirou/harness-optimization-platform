@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
@@ -142,6 +143,7 @@ def _validate_config(config: Mapping[str, Any]) -> None:
     if not isinstance(optimizer, Mapping) or optimizer.get("type", "none") not in {
         "none",
         "optuna",
+        "strands",
         "fake_a",
         "fake_b",
     }:
@@ -180,7 +182,243 @@ def _cost_from_dict(value: Any) -> CostBreakdown | None:
     return CostBreakdown(**dict(value))
 
 
-def _optimizer(config: Mapping[str, Any]):
+_STRANDS_MARKER_KIND = "OneOf"
+_STRANDS_EVALUATOR_KIND = "Contains"
+_STRANDS_SPLIT_ROLES = ("train", "validation", "test")
+_STRANDS_BUDGET_KEYS = ("max_rollouts", "max_iterations")
+_STRANDS_CASE_FIELDS = ("name", "input", "expected_output")
+
+
+def _strands_optimizer(
+    spec: Mapping[str, Any],
+    cost: CostBreakdown | None,
+    *,
+    sdk_module: Any = None,
+    sdk_version: str | None = None,
+):
+    """Wire the strands kind: declarative config -> SDK ports -> study session.
+
+    The SDK is resolved lazily (injected ``sdk_module`` for offline tests,
+    otherwise the pinned extra); config errors are rejected here, never
+    guessed.  Study binding/resume/reconcile stay with the F01/F02 session
+    ports, so the factory path reuses the durable foundation.
+    """
+
+    base_dir = spec.get("base_dir")
+    if not isinstance(base_dir, str) or not base_dir:
+        raise RuntimeConfigError("strands base_dir is required")
+    space_spec = spec.get("space")
+    if not isinstance(space_spec, Mapping) or not space_spec:
+        raise RuntimeConfigError("strands space must be a non-empty mapping")
+    cases_spec = spec.get("cases")
+    if not isinstance(cases_spec, list) or not cases_spec:
+        raise RuntimeConfigError("strands cases must be a non-empty list")
+    evaluators_spec = spec.get("evaluators")
+    if not isinstance(evaluators_spec, list) or not evaluators_spec:
+        raise RuntimeConfigError("strands evaluators must be a non-empty list")
+
+    seed = spec.get("seed", 0)
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise RuntimeConfigError("strands seed must be a non-negative integer")
+    proposals = spec.get("proposals_per_iteration", 2)
+    if isinstance(proposals, bool) or not isinstance(proposals, int) or proposals <= 0:
+        raise RuntimeConfigError(
+            "strands proposals_per_iteration must be a positive integer"
+        )
+
+    # The template is validated before the SDK is touched: config errors must
+    # not depend on whether the optional extra happens to be installed.
+    from optimizer_platform.integrations.optimizers.strands_evals import (
+        build_task_from_template,
+    )
+
+    template = spec.get("task_template")
+    if template is None:
+        raise RuntimeConfigError("strands task_template is required")
+    try:
+        build_task = build_task_from_template(template, tuple(space_spec))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeConfigError(f"strands task_template is invalid: {exc}") from exc
+
+    sdk = sdk_module
+    if sdk is None:
+        # Lazy resolution of the pinned extra: ``strands_evals.optimization``
+        # re-exports the search symbols; Case/Experiment/Contains live in
+        # their canonical submodules (the f08 real-SDK import convention).
+        try:
+            import strands_evals.optimization as _optimization  # type: ignore[import-not-found]
+            from strands_evals.case import Case as _Case  # type: ignore[import-not-found]
+            from strands_evals.experiment import (  # type: ignore[import-not-found]
+                Experiment as _Experiment,
+            )
+            from strands_evals.evaluators.deterministic import (  # type: ignore[import-not-found]
+                Contains as _Contains,
+            )
+        except ImportError as exc:  # pragma: no cover - depends on extra
+            raise RuntimeError(
+                "strands_evals.optimization is not installed; install the pinned "
+                "'strands-agents-evals[optimization]' extra"
+            ) from exc
+        sdk = SimpleNamespace(
+            OneOf=_optimization.OneOf,
+            Budget=_optimization.Budget,
+            Split=_optimization.Split,
+            Optimizer=_optimization.Optimizer,
+            OptimizationResult=_optimization.OptimizationResult,
+            Case=_Case,
+            Experiment=_Experiment,
+            Contains=_Contains,
+        )
+
+    space: dict[str, Any] = {}
+    for key, marker in space_spec.items():
+        if not isinstance(key, str) or not key:
+            raise RuntimeConfigError("strands space keys must be non-empty strings")
+        if (
+            not isinstance(marker, Mapping)
+            or marker.get("kind") != _STRANDS_MARKER_KIND
+        ):
+            raise RuntimeConfigError(
+                f"strands space {key!r}: unsupported marker (OneOf only)"
+            )
+        options = marker.get("options")
+        if (
+            not isinstance(options, list)
+            or not options
+            or any(not isinstance(option, str) or not option for option in options)
+        ):
+            raise RuntimeConfigError(
+                f"strands space {key!r} options must be a non-empty string list"
+            )
+        if len(set(options)) != len(options):
+            raise RuntimeConfigError(f"strands space {key!r} options must be unique")
+        default = marker.get("default")
+        if default is not None and default not in options:
+            raise RuntimeConfigError(
+                f"strands space {key!r} default must be one of the options"
+            )
+        space[key] = (
+            sdk.OneOf(*options)
+            if default is None
+            else sdk.OneOf(*options, default=default)
+        )
+
+    case_by_name: dict[str, Any] = {}
+    for index, case in enumerate(cases_spec):
+        if not isinstance(case, Mapping):
+            raise RuntimeConfigError(f"strands cases[{index}] must be a mapping")
+        for field in _STRANDS_CASE_FIELDS:
+            if not isinstance(case.get(field), str) or not case[field]:
+                raise RuntimeConfigError(
+                    f"strands cases[{index}] requires non-empty {field}"
+                )
+        if case["name"] in case_by_name:
+            raise RuntimeConfigError(
+                f"strands case name {case['name']!r} is duplicated"
+            )
+        case_by_name[case["name"]] = sdk.Case(
+            name=case["name"],
+            input=case["input"],
+            expected_output=case["expected_output"],
+        )
+
+    evaluators: list[Any] = []
+    for index, evaluator in enumerate(evaluators_spec):
+        if not isinstance(evaluator, Mapping):
+            raise RuntimeConfigError(f"strands evaluators[{index}] must be a mapping")
+        if evaluator.get("kind") != _STRANDS_EVALUATOR_KIND:
+            raise RuntimeConfigError(
+                f"strands evaluators[{index}]: unsupported evaluator (Contains only)"
+            )
+        args = evaluator.get("args")
+        if (
+            not isinstance(args, list)
+            or len(args) != 1
+            or not isinstance(args[0], str)
+            or not args[0]
+        ):
+            raise RuntimeConfigError(
+                f"strands evaluators[{index}] requires exactly one non-empty string arg"
+            )
+        evaluators.append(sdk.Contains(args[0]))
+    experiment = sdk.Experiment(
+        cases=list(case_by_name.values()), evaluators=evaluators
+    )
+
+    split: Any = None
+    split_spec = spec.get("split")
+    if split_spec is not None:
+        if not isinstance(split_spec, Mapping) or not split_spec:
+            raise RuntimeConfigError(
+                "strands split must be a non-empty mapping when set"
+            )
+        split_kwargs: dict[str, list[Any]] = {}
+        for role, names in split_spec.items():
+            if role not in _STRANDS_SPLIT_ROLES:
+                raise RuntimeConfigError(
+                    f"strands split role {role!r} is not train/validation/test"
+                )
+            if not isinstance(names, list) or not names:
+                raise RuntimeConfigError(
+                    f"strands split {role} must be a non-empty list of case names"
+                )
+            seen: set[str] = set()
+            resolved: list[Any] = []
+            for name in names:
+                if not isinstance(name, str) or name not in case_by_name:
+                    raise RuntimeConfigError(
+                        f"strands split {role} references unknown case {name!r}"
+                    )
+                if name in seen:
+                    raise RuntimeConfigError(
+                        f"strands split {role} lists case {name!r} twice"
+                    )
+                seen.add(name)
+                resolved.append(case_by_name[name])
+            split_kwargs[role] = resolved
+        split = sdk.Split(**split_kwargs)
+
+    budget: Any = None
+    budget_spec = spec.get("budget")
+    if budget_spec is not None:
+        if not isinstance(budget_spec, Mapping) or not budget_spec:
+            raise RuntimeConfigError(
+                "strands budget must be a non-empty mapping when set"
+            )
+        for key, value in budget_spec.items():
+            if key not in _STRANDS_BUDGET_KEYS:
+                raise RuntimeConfigError(f"strands budget key {key!r} is not supported")
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise RuntimeConfigError(
+                    f"strands budget {key} must be a positive integer"
+                )
+        budget = sdk.Budget(**dict(budget_spec))
+
+    from optimizer_platform.integrations.optimizers.strands_evals import (
+        StrandsStudySession,
+    )
+
+    return StrandsStudySession(
+        experiment=experiment,
+        space=space,
+        build_task=build_task,
+        base_dir=base_dir,
+        seed=seed,
+        split=split,
+        budget=budget,
+        proposals_per_iteration=proposals,
+        cost_breakdown=cost,
+        sdk_module=sdk,
+        sdk_version=sdk_version,
+    )
+
+
+def _optimizer(
+    config: Mapping[str, Any],
+    *,
+    sdk_module: Any = None,
+    sdk_version: str | None = None,
+):
     spec = config.get("optimizer", {"type": "none"})
     kind = spec.get("type", "none")
     if kind == "none":
@@ -195,6 +433,10 @@ def _optimizer(config: Mapping[str, Any]):
             storage=spec.get("storage"),
             cost_breakdown=cost,
         )
+    if kind == "strands":
+        return _strands_optimizer(
+            spec, cost, sdk_module=sdk_module, sdk_version=sdk_version
+        )
     options = spec.get("options", [{"prompt_ref": "p-optimized"}])
     feedback = spec.get("feedback", [1.0])
     if kind == "fake_a":
@@ -206,6 +448,9 @@ def build_executable_application(
     store,
     experiment_id: str,
     config: Mapping[str, Any],
+    *,
+    sdk_module: Any = None,
+    sdk_version: str | None = None,
 ) -> ExperimentRunner:
     _validate_config(config)
     workspace_root = Path(config["workspace_root"])
@@ -275,7 +520,7 @@ def build_executable_application(
             "verifier_timeout_seconds", config.get("timeout_seconds", 30)
         ),
     )
-    optimizer = _optimizer(config)
+    optimizer = _optimizer(config, sdk_module=sdk_module, sdk_version=sdk_version)
     if optimizer is not None:
         # The experiment identifier is fixed here, so bind the durable study
         # before anything can ask.  A missing resume capability is rejected
