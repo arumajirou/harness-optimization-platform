@@ -1,6 +1,6 @@
 # OSS adapter implementation status
 
-Verified on 2026-12-27. `I0` means official contract review only; `I1` means fake-upstream contract; `I2` means fixed-version offline integration; `I3` means authorized live smoke; `I4` means independent evaluation with promotion/recovery evidence. A fake or skipped test is not a completed real integration.
+Verified on 2026-12-28 (existing rows verified 2026-12-27; GEPA/AgentOpt/DSPy GEPA rows added 2026-12-28). `I0` means official contract review only; `I1` means fake-upstream contract; `I2` means fixed-version offline integration; `I3` means authorized live smoke; `I4` means independent evaluation with promotion/recovery evidence. A fake or skipped test is not a completed real integration.
 
 | Adapter | Fixed revision / license | Current stage | Evidence and remaining blocker |
 |---|---|---|---|
@@ -12,6 +12,9 @@ Verified on 2026-12-27. `I0` means official contract review only; `I1` means fak
 | Airbnb AHO | `0d7652b42296c8df07532fa3787fc956250741e7` / Apache-2.0 | I0 | Official `Benchmark` API reviewed. Datasets, credentials and benchmark bridge remain. |
 | Cisco FAPO | `2b00a751d278b4a7e770ffdd1af9a0e6597dc29c` / Apache-2.0 | I0 | Official `hephaestus.cli optimize` contract reviewed. Tenant config, credentials, chain dataset and offline run remain. |
 | Agent Lightning | `3c7741de4d2e5cc67878c28ac2b1f9729bd2b739` / MIT | I0 | Official training architecture reviewed. GPU/verl/vLLM, live training authorization, checkpoint evaluation and cost accounting remain. |
+| GEPA | `a1c0d0339aaac1b547448c3b7f0aa7eab63ecc47` (`0.1.4`) / MIT | **I1 fake-client contract** | `tests/contract/integrations/test_remaining_optimizers.py -k gepa`: injected-client candidate contract PASS (re-run 2026-12-28). Raw `gepa.optimize` 0.1.4 offline smoke with fake task/reflection LMs succeeded 2026-12-28 (not a project adapter contract). Real SDK mapping in the project adapter and I3/I4 are not verified. |
+| AgentOpt | `35aca94633ba8949ec6ee5e4f6283198d132c8dc` (`0.2.0`, package `agentopt-py`) / Apache-2.0 | I1 | `test_remaining_optimizers.py -k agent_optimizer`: injected-client contract PASS (re-run 2026-12-28). Fixed-version install and import smoke succeeded 2026-12-28; real SDK/CLI mapping and model calls remain. |
+| DSPy GEPA | `d6efe94560c759487afc4c7f746f3cd9ad74e128` (`3.5.1`) / MIT | I1 | `test_remaining_optimizers.py -k dspy`: injected-client contract PASS (re-run 2026-12-28). Fixed-version install and import smoke succeeded 2026-12-28; real `dspy.teleprompt.GEPA` mapping remains. |
 
 ## Reproduction
 
@@ -24,6 +27,9 @@ PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python -m pytest 
   tests/contract/integrations/optuna_contract \
   tests/contract/integrations/opik_contract \
   tests/e2e/test_optuna_executable_cli.py -o addopts='' -q
+
+# Injected-client fake contracts for I1 adapters (no optional dependencies required)
+PYTHONPATH=src python3 -m pytest tests/contract/integrations/test_remaining_optimizers.py -o addopts='' -q
 
 # Status visible to operators
 PYTHONPATH=src python3 -m optimizer_platform.interfaces.cli.main integrations status
