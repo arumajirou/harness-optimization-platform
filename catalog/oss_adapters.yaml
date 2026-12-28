@@ -1,9 +1,9 @@
 schema_version: 1
-verified_at: 2026-12-27
+verified_at: 2026-12-28
 selection:
   first_optimization_path: optuna
   optional_observation: opik
-  note: Official repositories, fixed HEAD commits and licenses were inspected. Only Optuna and Opik have executed fixed-version offline contracts; other entries are not claimed as real integrations.
+  note: Official repositories, fixed commits and licenses were inspected. Optuna and Opik have executed fixed-version offline project-adapter contracts; gepa/agentopt/dspy_gepa are registered at I1 (injected-client fake contract PASS, real SDK mapping NOT_RUN). No entry is claimed as a live integration.
 candidates:
   - id: optuna
     source_url: https://github.com/optuna/optuna
@@ -94,3 +94,39 @@ candidates:
     install_command: "python -m pip install -e . (not executed)"
     contract_command: null
     blocker: Tenant configuration, API credentials, chain dataset, and fixed-version offline contract run are unresolved.
+  - id: gepa
+    source_url: https://github.com/gepa-ai/gepa
+    revision: a1c0d0339aaac1b547448c3b7f0aa7eab63ecc47
+    revision_label: "0.1.4"
+    license: MIT
+    api: project adapter `GEPAOptimizer` (injected ClientOptimizer); official `gepa.optimize` reviewed at fixed revision
+    capabilities: []
+    integration_stage: I1
+    status: FAKE_CLIENT_CONTRACT_PASS_REAL_SDK_NOT_RUN
+    install_command: "python -m pip install 'gepa==0.1.4'"
+    contract_command: "PYTHONPATH=src python3 -m pytest tests/contract/integrations/test_remaining_optimizers.py -o addopts='' -q -k 'gepa and not dspy'"
+    blocker: Real GEPA SDK mapping in the project adapter is NOT_RUN; raw SDK offline smoke with fake LMs succeeded 2026-12-28 (not a project integration contract). I3/I4 live not authorized.
+  - id: agentopt
+    source_url: https://github.com/AgentOptimizer/agentopt
+    revision: 35aca94633ba8949ec6ee5e4f6283198d132c8dc
+    revision_label: "0.2.0"
+    license: Apache-2.0
+    api: project adapter `AgentOptimizer` (module agent_optimizer, injected ClientOptimizer); official package `agentopt-py` 0.2.0 reviewed at fixed revision
+    capabilities: []
+    integration_stage: I1
+    status: FAKE_CLIENT_CONTRACT_PASS_REAL_SDK_NOT_RUN
+    install_command: "python -m pip install 'agentopt-py==0.2.0'"
+    contract_command: "PYTHONPATH=src python3 -m pytest tests/contract/integrations/test_remaining_optimizers.py -o addopts='' -q -k agent_optimizer"
+    blocker: Real AgentOpt SDK/CLI mapping and model calls are NOT_RUN; fixed-version install and import smoke succeeded 2026-12-28. I3/I4 live not authorized.
+  - id: dspy_gepa
+    source_url: https://github.com/stanfordnlp/dspy
+    revision: d6efe94560c759487afc4c7f746f3cd9ad74e128
+    revision_label: "3.5.1"
+    license: MIT
+    api: project adapter `DspyGEPOptimizer` (module dspy, injected ClientOptimizer); official `dspy.teleprompt.GEPA` reviewed at fixed revision
+    capabilities: []
+    integration_stage: I1
+    status: FAKE_CLIENT_CONTRACT_PASS_REAL_SDK_NOT_RUN
+    install_command: "python -m pip install 'dspy==3.5.1'"
+    contract_command: "PYTHONPATH=src python3 -m pytest tests/contract/integrations/test_remaining_optimizers.py -o addopts='' -q -k dspy"
+    blocker: Real DSPy GEPA SDK mapping is NOT_RUN; fixed-version install and import smoke succeeded 2026-12-28. I3/I4 live not authorized.
