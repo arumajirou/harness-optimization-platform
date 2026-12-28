@@ -37,6 +37,8 @@ PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python examples/e
 
 ## 実装の入口
 
+[追加実装計画](docs/implementation/FOLLOWUP_PLAN.md) に、探索再開・受入証拠・OSS統合・運用検証の設計とテスト仕様をまとめています。[実装用プロンプト](docs/implementation/FOLLOWUP_PROMPT.md) はF01から開始できます。
+
 全OSS統合と実運用準備の完了条件は[最終受入基準](docs/implementation/FINAL_ACCEPTANCE.md)を参照してください。未検証・skip・資源待ちは完了として数えません。
 
 実装要件の詳細: [ハーネス最適化16要素](docs/architecture/HARNESS_OPTIMIZATION.md)、[7つのOSSの接続計画](docs/integrations/OSS_IMPLEMENTATION_PLAN.md)、[統合契約のTDD](docs/implementation/TDD.md)。候補選定・設計・実接続検証の状態を区別してください。
