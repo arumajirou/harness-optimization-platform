@@ -124,6 +124,21 @@ def build_parser() -> argparse.ArgumentParser:
     acceptance = sub.add_parser("acceptance", help="acceptance ledger entries and category progress")
     acceptance_sub = acceptance.add_subparsers(dest="acceptance_command", required=True)
     acceptance_sub.add_parser("status", help="show ledger entries and per-category progress")
+    status_v2 = acceptance_sub.add_parser(
+        "status-v2",
+        help="v2 per-product aggregation (O01–O08 × C01–C10); display exit is separate from release eligibility",
+    )
+    status_v2.add_argument(
+        "--ledger",
+        type=Path,
+        default=None,
+        help="explicit v1 ledger path; an explicit-path failure is never hidden behind the default",
+    )
+    status_v2.add_argument(
+        "--strict",
+        action="store_true",
+        help="return non-zero while any required release condition is unmet (experimental)",
+    )
     return parser
 
 
@@ -401,10 +416,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "acceptance":
         from optimizer_platform.interfaces.cli.acceptance_status import acceptance_status
 
+        if args.acceptance_command == "status":
+            try:
+                _print(acceptance_status())
+            except (OSError, ValueError) as exc:
+                _print({"error": str(exc)})
+                return 1
+            return 0
+        # status-v2: explicit ledger first; never hide an explicit-path failure.
+        from optimizer_platform.interfaces.cli.acceptance_status_v2 import acceptance_status_v2
+
         try:
-            _print(acceptance_status())
+            payload = acceptance_status_v2(args.ledger)
         except (OSError, ValueError) as exc:
             _print({"error": str(exc)})
+            return 1
+        _print(payload)
+        # Display success (0) is separate from release eligibility: strict inspection
+        # returns non-zero while any required condition is unmet.
+        if args.strict and not payload["release_eligible"]:
             return 1
         return 0
 
