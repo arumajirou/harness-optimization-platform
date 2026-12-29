@@ -44,6 +44,7 @@ RTX 5070 Ti（16GB）1枚で、Swift-Qwen4-35B-A3B（NVFP4）を Basalt で動�
 | flags | `park-16g` | 前の会話を RAM に16GBまで残す | 会話を切り替えたあとの読み直しを減らす | なし |
 | drafter | `draft-agent` | 先読みモデルを差し替える | 下の説明を参照 | 0.8GB の取得と約35GB の空き |
 | engine | `engine-new` | Basalt 0.12.0 | 配布元の RTX 5090 の測定で約7%速い。空きの少ない 5070 Ti で約2%という報告もある | 別のフォルダーへの導入 |
+| engine | `engine-agent` | 0.12.0 と Agent 版の先読みを一緒に使う | 別々の伸びは足し算できないため | 上の2つ |
 
 ### 一番の候補: 開発作業向けの先読みモデル
 
@@ -113,6 +114,25 @@ scripts/speculation/compare.sh report --out var/speculation/run1
 
 - `run` は、GPU のメモリーが1GB より多く使われていると始めません。**先に普段の LLM サーバーを自分で止め、終わったら戻してください。** この道具は、自分が起動したサーバーだけを止めます。
 - 測定中に OpenCode を使うと、llama-swap が普段のサーバーを起動しようとします。測定中は使わないでください。
+
+### 止めて、測って、必ず戻す
+
+`measure.sh` は、普段のサーバーを止め、時間の上限まで測り、最後に普段のサーバーを起動してモデルを読み込みます。
+systemd が見張るので、途中のエラーや強制終了、時間切れのときも元に戻します。PC の電源が切れたときは対象外です。
+
+```bash
+export SPEED_SERVICE=普段のサーバーの systemd ユーザーサービス名
+export SPEED_LOAD_URL=普段のモデルを読み込ませる URL
+SPEED_MINUTES=75 scripts/speculation/measure.sh start var/speculation/run1
+
+# 進み具合と、途中の比較表（GPU は使わない）
+scripts/speculation/compare.sh progress --out var/speculation/run1 --watch 5
+
+# 手で元に戻すとき
+systemctl --user stop qwen4-speed
+```
+
+### 準備と公開
 
 先読みモデルを差し替えた版は、次のコマンドで作ります。元のモデルファイルは読むだけで、書き換えません。
 
