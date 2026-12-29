@@ -18,6 +18,9 @@ oss = ["optuna==5.1.0", "opik==2.5.16"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"optimizer_platform.interfaces.html" = ["*.css"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
