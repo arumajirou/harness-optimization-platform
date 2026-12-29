@@ -40,6 +40,7 @@ def export(
     modes: ModeSet,
     folder: Path,
     title: str,
+    question: str = QUESTION,
 ) -> Study:
     """`folder` is results/YYYYMMDD-NAME; its name becomes the id and gives the date."""
     rows = list(records)
@@ -68,7 +69,7 @@ def export(
         "id": folder.name,
         "title": title,
         "date": day,
-        "question": QUESTION,
+        "question": question,
         "baseline": modes.baseline,
         "variants": variants,
         "groups": {

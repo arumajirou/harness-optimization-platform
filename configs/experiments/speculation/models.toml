@@ -1,0 +1,49 @@
+# Compare two models on the same Basalt with the same flags: the everyday Swift version and ThinkingCap.
+# Paths come from the environment, so that no path of a PC is published:
+#   SPEED_BASALT     folder of the installed Basalt
+#   SPEED_PACK       the .basalt model file in use today (the baseline)
+#   SPEED_PACK_CAP   ThinkingCap-Qwen4-35B-A3B-NVFP4.basalt
+# scripts/thinking/models.sh measures right answers and seconds per answer with it;
+# SPEED_CONFIG=<this file> scripts/speculation/compare.sh measures tool calls, edits and long contexts.
+
+[study]
+id = "qwen4-models"
+title = "Swift 版と ThinkingCap 版の Qwen4 の比較"
+question = "普段の Swift-Qwen4 を ThinkingCap-Qwen4 に替えると、答えが出るまでの時間と正答率はどう変わるか。"
+environment = { "GPU" = "RTX 5070 Ti 16GB", "CPU" = "Ryzen 9 9950X", "エンジン" = "Basalt 0.10.0", "重みの形式" = "NVFP4", "同時に解く数" = "1件" }
+limits = [
+  "短い問題で測った結果です。実際の開発作業でも同じになるとは限りません。",
+  "この2つのモデルと、この PC の設定での結果です。",
+]
+
+[gpu]
+index = 0
+max_used_mib = 1024
+
+[server]
+home = "${SPEED_BASALT}"
+pack = "${SPEED_PACK}"
+port = 18932
+max_context = 524288
+startup_timeout = 900
+prefix = ["taskset", "-c", "0-7"]
+command = [
+  "{home}/.venv/bin/python", "-m", "serve.server",
+  "--engine-bin", "{home}/bin/basalt",
+  "--model", "{pack}",
+  "--host", "127.0.0.1",
+  "--port", "{port}",
+  "--max-context", "{max_context}",
+]
+flags = { "--kv" = "int8" }
+
+[[variants]]
+id = "swift"
+title = "Swift-Qwen4(今のモデル)"
+description = "ふだん使っているモデルです。"
+
+[[variants]]
+id = "thinkingcap"
+title = "ThinkingCap-Qwen4"
+description = "同じ Qwen4 を、別の会社が短く考えるように学習し直したモデルです。"
+pack = "${SPEED_PACK_CAP}"
