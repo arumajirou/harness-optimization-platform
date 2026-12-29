@@ -1,0 +1,45 @@
+# Task 6 比較ベンチマーク準備 — GPU 未承認のため実行しない(prep only)。
+# 同一問題・同一モデル・同一コンテキスト・同一 seed・同一生成設定で A-E を比べる。
+
+[study]
+id = "reasoning-router-arms"
+model = "swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+seed = 88002
+context = "identical across arms"
+generation = "identical across arms (temperature, top_p, grammar off)"
+gpu_approved = false
+
+[arms]
+A = "通常推論・固定予算 12272"
+B = "既存 Auto(thinking-depth 状態機械)"
+C = "Auto + Python 自己選択(r13)"
+D = "Auto + 決定論的ルーター(modules/reasoning/router.py)"
+E = "難易度別予算 + 決定論的ルーター + Python バッチ"
+
+[metrics]
+list = [
+  "accuracy", "thinking_tokens", "output_tokens", "input_tokens",
+  "ttft_s", "decode_tps", "p50_s", "p95_s", "total_time_s",
+  "tool_calls", "errors", "retries", "vram_mib", "ram_mib",
+]
+
+[problems]
+# 既知問題 = 回帰試験(Phase 1/2 の受入値)
+known_regression = [
+  "17 x 23",
+  "multiples of 7 or 13 not 11 up to 100000: count, sum, mean, pop std, sample std",
+  "5 distinct integers from 1..30 summing to 75: count (brute vs DP)",
+  "primes up to 1000000: count, sum, max",
+  "10-step stairs with 1/2/3: number of ways",
+  "min of x^4-12x^3+36x^2-7x+19 on integers -1000..1000",
+  "Protocol vs ABC explanation within 300 chars (language guard regression)",
+]
+# 未知問題 = 独立評価用(答えは記録しない。Phase 1/2 と重複しない新設)
+unknown_independent = [
+  "sum of primes between 200000 and 300000",
+  "6 distinct integers from 1..40 summing to 150: count",
+  "min of x^4-10x^3+35x^2-50x+7 on integers -500..500",
+  "20-step stairs with parts 1/2/3/4: number of ways",
+  "multiples of 5 or 9 up to 50000 not multiples of 7: count, sum, mean, pop std",
+  "derangements of 8 elements: count",
+]
