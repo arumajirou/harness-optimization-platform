@@ -1,97 +1,110 @@
-# 決定論的推論ルーターと予算提案(Task Packet: reasoning-router)
+# 統合適応推論コントローラ(Task Packet: unified-reasoning-controller)
 
 状態: **提案・準備のみ。本番自動有効化なし**(未検証機能の本番自動有効化禁止)。
 GPU 検証は未承認のため、ベンチマークは `configs/experiments/reasoning_router/arms.toml` まで準備して停止。
+既存の thinking-depth / python-reason / context_guard plugin は変更していない(読み取りのみ)。
 
-## ルーター(modules/reasoning/router.py)
+## 1. 既存実装の監査結果(Phase 1)
 
-モデルの自己選択(r13)に依存しない決定論的分類器。カテゴリは r13 と
-choose-python 研究(results/20261229-choose-python)の group(calc/dates/gate/trace/plan)を再利用。
-
-| モード | 契機 | 例 |
+| 能力 | 状態 | 所在 |
 | --- | --- | --- |
-| SIMPLE_NATIVE | 小的な四則演算の正则 | 17 × 23 |
-| PYTHON_FIRST | 計算・個数・合計・確率・素数・組合せ・DP・探索・照合 | 100万以内の素数の合計 |
-| PYTHON_ASSISTED | 計算 + 検証(assert・独立アルゴリズム・不変条件) | 個数を計算し検証せよ |
-| HYBRID | 計算 + 意味(説明・解釈) | 計算し意味を説明せよ |
-| COMPLEX_NATIVE | 説明・設計・責務・判断・要約 | Protocol と ABC の違い |
+| thinking-depth(適応予算) | 実装済み(plugin) | `~/.config/opencode/plugins/thinking-depth/index.ts` |
+| python_reason(隔離実行) | 実装済み(plugin) | `~/.config/opencode/plugins/python-reason/index.ts` |
+| context-mode | 実装済み(外部 plugin) | `context-reduction-20261226/.../context-mode` |
+| context_guard | 実装済み(plugin + repo) | `~/.config/opencode/plugin/context_guard.js` + `interfaces/cli/context_guard.py` |
+| 決定論的タスクルーティング | 部分実装→本ブランチで完成 | `modules/reasoning/router.py`(7モード) |
+| 外部記憶 | 実装済み | `integrations/experience_memory/*` + `modules/reasoning/memory.py` |
+| ツールエラー復旧 | 部分実装→本ブランチで完成 | `modules/reasoning/recovery.py` |
+| 推論ベンチマーク | 実装済み | `results/20261229-*` + `integrations/thinking/*` |
 
-低信頼度(confidence < 0.34)または信号なしの場合は安全フォールバック
-COMPLEX_NATIVE を返し、program 実行を強制しない。全 decision は
-`auto_enabled=False`(実行有効化は呼び出し側の決定)。
+## 2. 統合ルーティング(Phase 2)
 
-**注意**: choose-python の「事後集計 240/250」は記録を組み合わせた計算であり、
-実測性能として扱わない(研究の limitations 原文どおり)。実測は腕比較ベンチマーク(A-E)で行う。
+`modules/reasoning/router.py` は 7 モードを決定論的に分類する:
 
-## 言語ガード(modules/reasoning/language_guard.py)
+| モード | 契機 | 必要ツール |
+| --- | --- | --- |
+| NATIVE_SIMPLE | 小的な四則演算の正则 | なし |
+| NATIVE_DEEP | 説明・設計・責務・判断・要約 | なし |
+| PYTHON | 計算・個数・確率・素数・組合せ・DP・探索 | python_reason |
+| SHELL | ファイル・ログ・ディレクトリの読み取り調査 | shell |
+| MCP | GitHub・PR・Issue・remote・branch | mcp |
+| MEMORY | 過去の失敗・記録・経験の想起 | memory |
+| HYBRID | 計算+意味/検証の混合 | python_reason |
 
-最終回答は日本語または英語。検出のみで再生成は起動しない(無限再生成禁止)。
+`RoutingContext` は利用可能なツール、残トークン、残時間を渡す。ツールが
+利用できないモードは安全な NATIVE_DEEP に強制的にフォールバックする
+(**Python を強制しない、ホスト Python にフォールバックしない**)。
+低信頼度(confidence < 0.34)は model_assisted=True として NATIVE_DEEP に
+倒す。全 decision は `auto_enabled=False`(実行有効化は呼び出し側の決定)。
 
-- Hangul → ko 違反。
-- 簡体字专用字(计结论验经见贝门问闻说对读鸟鱼马兰产为)または中国語功能字
-  (的了吗这那很又)→ zh 違反。日本語漢字(計結論験独組経…)は対象外なので、
-  漢字のみの日本語表現を中国語と誤判定しない。
-- 仮名あり → ja。漢字のみ・中国語マークなし → ja(誤判定しない)。それ以外 → en。
+## 3. 適応予算(Phase 3)
 
-## 予算提案(configs/experiments/reasoning_router/budget_policy.toml)
+候補: 512 / 1024 / 2048 / 4096 / 8192 / 12272(`budget.py`)。
+初期予算はモード別(`difficulty_map`)。thinking-depth plugin の状態機械
+(失敗→増額、成功→減額、停滞→再計画)は**変更しない**。本ポリシーは
+初回呼び出しの初期予算と昇格/降格規則だけを提案し、`overrides_plugin=False`
+で plugin を上書きしないと明示する(競合コントローラを作らない)。
 
-候補: 512 / 1024 / 2048 / 4096 / 8192 / 12272。**本番設定ではない**。
-thinking-depth plugin の状態機械(失敗→増額、成功→減額、停滞→再計画)は維持し、
-難易度別予算は初回呼び出しの初期予算にのみ作用させる想定。
+## 4. ツール選択(Phase 4)
 
-### 旧ログ分析(~/qwen4-logs/thinking-depth.jsonl, 129 行, 2026-12-29 実測)
+- 意味的推論・設計 → 自然言語(NATIVE_DEEP)
+- 数値計算 → 隔離 python_reason(PYTHON)
+- ファイル調査 → 読み取り専用 shell(SHELL)
+- リポジトリ情報 → GitHub MCP / gh(MCP)
+- 検証済みの再利用知識 → 経験記憶(MEMORY)
+- 実装・デバッグ → HYBRID
 
-| reason | n | 平均予算 | capped | 平均トークン | 超過 |
-| --- | --- | --- | --- | --- | --- |
-| failure | 8 | 12272 | 0 | 282 | 0 |
-| normal | 106 | 4096 | 10 | 1126 | 9(+16) |
-| start | 14 | 11417 | 2 | 4074 | 2(+16) |
-| stuck | 2 | 2048 | 1 | 1985 | 1(+16) |
+権限境界は維持する。`ctx_execute` の無制限許可は与えない
+(`tools.py` に ctx_execute は存在しない)。
 
-- 超過は定数 +16 のみ(300→316, 2048→2064, 4096→4112, 12272→12288)。原因は未確定
-  (Basalt 先読み draft 上限 8/variant 16 と整合するが、確定にはサーバー側カウンタと制御実験が必要)。
-- normal  turn の平均使用は予算の 27%(1126/4096)、failure turn は平均 282/12272。
-  一律 DEEP は headroom が過大で、難易度別初期予算削減の根拠になる(実測はベンチマーク待ち)。
-- budget=300 の行が 1 件(plugin の定数にない値。出所未調査)。
+## 5. 自動復旧(Phase 5)
 
-## Python 効率化(Task 4)
+`recovery.py`: 同一失敗 2 回で停止、1 タスクあたり修復 5 回上限。
+截断出力(`[truncated]`)と不正引数(`Invalid arguments`)を検出。
+安全な操作は即停止(`mark_unsafe`)。検証済み結果の再利用と
+許可ツールへの切替は呼び出し側の責務。
 
-独立した数値課題のみ 1 回の python_reason 呼び出しに批量(Phase 2 で 6 課題 1 呼び出しを実証)。
-条件: 同時実行 1、合計 20 秒以内、出力 20,000 文字以内。検証は assert・独立アルゴリズム・不変条件。
+## 6. 経験記憶(Phase 6)
 
-## ベンチマーク準備(Task 6)
+`memory.py`: SQLite 1 ファイル。タスク分類・手法・初期/最終予算・
+トークン・ツール呼び出し・失敗・時間・検証可否・モデル revision・
+エンジン設定を記録。秘密情報は除去(`token=` 等を redact)。
+**未検証の方針は自動昇格しない**(`promotable` は verified のみ返す)。
 
-arms.toml: A 固定予算 / B 既存 Auto / C Auto+自己選択(r13) / D Auto+ルーター /
-E 難易度別予算+ルーター+批量。指標: 正答率、思考/出力/入力トークン、TTFT、デコード TPS、
-P50/P95、総時間、ツール呼び出し、エラー・再試行、VRAM/RAM。既知問題=回帰、未知問題=独立評価(答え非記録)。
-**GPU 未承認のため未実行**。
+## 7. OpenCode 統合(Phase 9)
 
-## python_reason 監査(Task 1)
+目的 UI: `Agent: Build` / `Thinking: Auto`。手動の Python-reason agent
+切替は不要。既存 plugin の API(`ctx.session.hook("context")` で
+`reasoning_budget_tokens` を設定、`ctx.tool.transform` でツール追加)は
+変更していない。ルーターは純 Python モジュールであり、plugin hook から
+参照できる。
 
-ソース: ~/.config/opencode/plugins/python-reason/index.ts(グローバル plugin、リポジトリ外)。
+**インストール手順(提案・未実行)**:
+1. `modules/reasoning/` を既存 checkout に配置(新規ファイルのみ、既存 plugin は不変)。
+2. thinking-depth plugin の `decide()` 冒頭に、初回呼び出し時のみ
+   `route(text, ctx)` の `budget` を初期値として使う分岐を足す(任意)。
+3. `python_reason` ツールは既存 plugin が提供するため追加不要。
 
-- 隔離: bwrap --unshare-all --die-with-parent --new-session --clearenv。ro バインドは
-  /usr /lib /lib64 /bin /etc/ld.so.cache とスクリプトのみ。--dev /dev のため GPU ノードなし。
-- 隔離失敗経路: bwrap 不在→REFUSED、probe(print(6*7)=="42")失敗→REFUSED、ロック競合→REFUSED、
-  100KB 超過→REFUSED。ホストフォールバック経路は存在しない(isolated=False は露出しない)。
-- プロセス回収: --die-with-parent + timeout 20(exit 124)+ RLIMIT_CPU 21。Phase 2 実測で残留なし。
-- 上限: 出力 20,000 文字截断、stderr 末尾 700、RLIMIT_AS 2GB(実測 2147483648)、FSIZE 1MB、
-  NPROC 1024(**実 UID 単位の粗い上限**。厳密には pids cgroup=root 要。コード内注記済み)。
-- 権限: env クリア(実測 2 キー)、/home/az・~/.ssh 非視認(実測)。
-- Scanner: 本リポジトリの新規モジュールは ruff(check 通過、exit 0)。plugin(TS)は bun 構文检查(Phase 2)。
-  bandit/semgrep/osv-scanner は未導入(インストール禁止)→未実施と明記。
+**ロールバック手順(提案・未実行)**:
+1. `modules/reasoning/` の新規ファイルを削除(既存 plugin は元から不変)。
+2. thinking-depth plugin を変更した場合のみ、変更前のバックアップへ戻す。
 
-## 検証(固定 SHA は push 後の report 参照)
+**live 設定の変更・サービス再読み込みは明示承認なしに行わない。**
+
+## 8. 検証(固定 SHA は push 後の report 参照)
 
 ```bash
-# 隔離 pytest(worktree を ro バインド、ホスト Python 実行なし)
 WT=<worktree>; PY=$(command -v python3)
-bwrap --unshare-all --die-with-parent --new-session --clearenv \
-  --ro-bind-try /usr /usr --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 \
-  --ro-bind-try /bin /bin --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache \
-  --proc /proc --dev /dev --tmpfs /tmp --ro-bind "$WT" "$WT" --chdir "$WT" \
-  env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 "$PY" -m pytest \
-  tests/unit/modules/test_reasoning_router.py tests/unit/modules/test_language_guard.py \
-  -p no:cacheprovider -q
-ruff check src/optimizer_platform/modules/reasoning/ tests/unit/modules/test_reasoning_router.py tests/unit/modules/test_language_guard.py
+PYTHONPATH=src "$PY" -m pytest \
+  tests/unit/modules/test_reasoning_router.py \
+  tests/unit/modules/test_reasoning_budget.py \
+  tests/unit/modules/test_reasoning_tools.py \
+  tests/unit/modules/test_reasoning_recovery.py \
+  tests/unit/modules/test_reasoning_memory.py \
+  tests/unit/modules/test_reasoning_language.py \
+  tests/unit/modules/test_language_guard.py -o addopts='' -q
+ruff check src/optimizer_platform/modules/reasoning/ tests/unit/modules/test_reasoning_*.py
+mypy --ignore-missing-imports src/optimizer_platform/modules/reasoning/
 ```
+
+GPU ベンチマークは未承認のため未実行(`arms.toml` の `gpu_approved = false`)。

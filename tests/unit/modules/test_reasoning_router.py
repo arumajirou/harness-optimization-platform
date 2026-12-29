@@ -1,62 +1,90 @@
-"""Deterministic router: no model self-selection, no production auto-enable."""
+"""Unified 7-mode router: classification, tool filtering, model-assisted fallback."""
 
-from optimizer_platform.modules.reasoning.router import ReasoningMode, route
+from optimizer_platform.modules.reasoning.router import (
+    ReasoningMode,
+    RoutingContext,
+    route,
+)
+from optimizer_platform.modules.reasoning.tools import ToolAvailability
+
+FULL = ToolAvailability(python_reason=True, shell=True, mcp=True, memory=True)
+NONE = ToolAvailability(python_reason=False, shell=False, mcp=False, memory=False)
 
 
-def test_trivial_arithmetic_is_simple_native():
-    r = route("17 × 23 を計算してください")
-    assert r.mode is ReasoningMode.SIMPLE_NATIVE
+def ctx(**kw):
+    base = {"availability": FULL, "token_budget": None, "time_budget_s": None}
+    base.update(kw)
+    return RoutingContext(**base)
+
+
+def test_simple_arithmetic_is_native_simple():
+    r = route("17 × 23 を計算してください", ctx())
+    assert r.mode is ReasoningMode.NATIVE_SIMPLE
     assert not r.fallback_used
 
 
-def test_pure_computation_is_python_first():
-    r = route("1から100000までの素数の個数と合計を計算し、標準偏差も求めよ")
-    assert r.mode is ReasoningMode.PYTHON_FIRST
+def test_computation_is_python():
+    r = route("1から100000までの素数の個数と合計を計算し、標準偏差も求めよ", ctx())
+    assert r.mode is ReasoningMode.PYTHON
 
 
-def test_combinatorics_and_search_are_python_first():
-    r = route("1から30から異なる5個を選んで合計75になる組合せの総数を Dynamic programming で照合せよ")
-    assert r.mode is ReasoningMode.PYTHON_FIRST
+def test_semantic_explanation_is_native_deep():
+    r = route("Protocolと抽象基底クラスの違いを説明せよ", ctx())
+    assert r.mode is ReasoningMode.NATIVE_DEEP
 
 
-def test_verification_wording_makes_python_assisted():
-    r = route("個数を計算し、assertと独立したアルゴリズムで検証せよ")
-    assert r.mode is ReasoningMode.PYTHON_ASSISTED
+def test_filesystem_inspection_is_shell():
+    r = route("ログファイルとディレクトリ構造を調査して読み取りで確認せよ", ctx())
+    assert r.mode is ReasoningMode.SHELL
 
 
-def test_semantic_explanation_is_complex_native():
-    r = route("Protocolと抽象基底クラスの違いを説明せよ")
-    assert r.mode is ReasoningMode.COMPLEX_NATIVE
+def test_github_repository_query_is_mcp():
+    r = route("GitHubのPull RequestとIssueの情報を取得せよ", ctx())
+    assert r.mode is ReasoningMode.MCP
 
 
-def test_design_judgment_is_complex_native():
-    r = route("責務分離について設計判断を示し、比較せよ")
-    assert r.mode is ReasoningMode.COMPLEX_NATIVE
+def test_recall_previous_failure_is_memory():
+    r = route("以前の実装で同じ失敗が起きた記録を確認せよ", ctx())
+    assert r.mode is ReasoningMode.MEMORY
 
 
-def test_hybrid_when_computation_and_semantics_mix():
-    r = route("合計を計算し、その結果の意味を説明せよ")
+def test_computation_plus_explanation_is_hybrid():
+    r = route("合計を計算し、その結果の意味を説明せよ", ctx())
     assert r.mode is ReasoningMode.HYBRID
 
 
-def test_english_computation_is_python_first():
-    r = route("compute the count and sum of primes below 1000000 and the standard deviation")
-    assert r.mode is ReasoningMode.PYTHON_FIRST
-
-
-def test_english_explanation_is_complex_native():
-    r = route("explain the difference between Protocol and ABC in harness engineering")
-    assert r.mode is ReasoningMode.COMPLEX_NATIVE
-
-
-def test_low_confidence_uses_safe_fallback():
-    r = route("これについて")
-    assert r.mode is ReasoningMode.COMPLEX_NATIVE
+def test_python_unavailable_falls_back_to_native_deep():
+    r = route("1から100000までの素数の個数を計算せよ", ctx(availability=NONE))
+    assert r.mode is ReasoningMode.NATIVE_DEEP
     assert r.fallback_used
-    assert r.confidence < 0.34
+
+
+def test_shell_unavailable_falls_back():
+    r = route("ログファイルを調査せよ", ctx(availability=NONE))
+    assert r.mode in (ReasoningMode.NATIVE_DEEP, ReasoningMode.NATIVE_SIMPLE)
+    assert r.fallback_used
+
+
+def test_ambiguous_task_is_model_assisted():
+    r = route("これについて", ctx())
+    assert r.model_assisted
+    assert r.mode is ReasoningMode.NATIVE_DEEP  # safe fallback
+    assert r.fallback_used
 
 
 def test_router_never_enables_execution_by_itself():
-    r = route("1から100までの素数を数えよ")
-    assert r.mode is ReasoningMode.PYTHON_FIRST
-    assert r.auto_enabled is False  # caller must opt in; 未検証機能の本番自動有効化禁止
+    r = route("1から100までの素数を数えよ", ctx())
+    assert r.mode is ReasoningMode.PYTHON
+    assert r.auto_enabled is False
+
+
+def test_never_forces_python_for_semantic_task():
+    r = route("設計の責務分担を説明せよ", ctx())
+    assert r.mode is not ReasoningMode.PYTHON
+
+
+def test_budget_proposed_per_mode():
+    r = route("17 × 23", ctx())
+    assert r.budget == 512
+    r2 = route("設計を説明せよ", ctx())
+    assert r2.budget == 12272

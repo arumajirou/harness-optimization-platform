@@ -1,6 +1,6 @@
-# Task 6 比較ベンチマーク準備 — GPU 未承認のため実行しない(prep only)。
-# 同一問題・同一モデル・同一コンテキスト・同一 seed・同一生成設定で A-E を比べる。
-
+# Task 8 比較ベンチマーク準備 — GPU 未承認のため実行しない(prep only)。
+# 同一問題・同一モデル・同一コンテキスト・同一 seed・同一生成設定で A-D を比べる。
+# 腕はタスク仕様どおり: A=既存 / B=+決定論ルーター / C=+ルーター+適応予算 / D=+ルーター+予算+記憶。
 [study]
 id = "reasoning-router-arms"
 model = "swift-qwen4-35b-a3b-nvfp4-basalt-512k"
@@ -8,21 +8,18 @@ seed = 88002
 context = "identical across arms"
 generation = "identical across arms (temperature, top_p, grammar off)"
 gpu_approved = false
-
 [arms]
-A = "通常推論・固定予算 12272"
-B = "既存 Auto(thinking-depth 状態機械)"
-C = "Auto + Python 自己選択(r13)"
-D = "Auto + 決定論的ルーター(modules/reasoning/router.py)"
-E = "難易度別予算 + 決定論的ルーター + Python バッチ"
-
+A = "既存 Build/Auto(thinking-depth 状態機械、固定予算 12272)"
+B = "Build/Auto + 決定論ルーター(modules/reasoning/router.py、7モード)"
+C = "Build/Auto + ルーター + 適応予算(budget_policy、候補 512..12272)"
+D = "Build/Auto + ルーター + 予算 + 経験記憶(memory.py、検証済み方針のみ再利用)"
 [metrics]
 list = [
-  "accuracy", "thinking_tokens", "output_tokens", "input_tokens",
-  "ttft_s", "decode_tps", "p50_s", "p95_s", "total_time_s",
-  "tool_calls", "errors", "retries", "vram_mib", "ram_mib",
+  "task_success_rate", "reasoning_tokens", "prompt_tokens", "completion_tokens",
+  "wall_clock_s", "ttft_s", "decode_tps", "aggregate_throughput",
+  "tool_calls", "tool_error_rate", "repair_count", "context_consumption",
+  "routing_overhead_s", "accuracy",
 ]
-
 [problems]
 # 既知問題 = 回帰試験(Phase 1/2 の受入値)
 known_regression = [
