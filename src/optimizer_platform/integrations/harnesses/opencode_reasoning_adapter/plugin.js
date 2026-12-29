@@ -23,13 +23,32 @@ import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { cancelJob, specsFromDecision, submitJobs, waitForTerminal } from "./job_client.mjs"
+import { cancelJob, pollJob, specsFromDecision, submitJobs } from "./job_client.mjs"
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const CANDIDATES = [512, 1024, 2048, 4096, 8192, 12272]
 const CACHE_LIMIT = 64
 const REPAIR_LIMIT = 5
 const IDENTICAL_STOP = 2
+const JOB_MAP_LIMIT = 32
+const RESULT_SUMMARY_LIMIT = 512
+const SECRET_PATTERNS = [
+  /\bsk-[A-Za-z0-9_-]{8,}\b/g,
+  /\b(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)\s*[=:]\s*\S+/gi,
+]
+
+// Redaction for anything that may reach audit logs or delivered context:
+// secret-looking substrings are removed, results are length-bounded.
+function redact(text) {
+  let out = String(text)
+  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, "[redacted]")
+  return out
+}
+
+function resultSummary(result) {
+  const text = redact(typeof result === "string" ? result : JSON.stringify(result ?? ""))
+  return text.length > RESULT_SUMMARY_LIMIT ? `${text.slice(0, RESULT_SUMMARY_LIMIT)}…` : text
+}
 
 function hash(text) {
   return createHash("sha256").update(text).digest("hex").slice(0, 16)
@@ -155,12 +174,66 @@ export default {
     const sessionState = (sessionID) => {
       if (!sessions.has(sessionID)) {
         if (sessions.size >= SESSION_LIMIT) sessions.delete(sessions.keys().next().value)
-        sessions.set(sessionID, { decision: null, recovery: new Map() })
+        sessions.set(sessionID, { decision: null, recovery: new Map(), jobs: new Map() })
       }
       return sessions.get(sessionID)
     }
     const audit = (record) => {
       try { appendFileSync(auditPath, JSON.stringify({ ts: new Date().toISOString(), ...record }) + "\n", { mode: 0o600 }) } catch { /* audit is best-effort */ }
+    }
+
+    // Bounded background job management: sweep pending jobs once per context
+    // hook (parallel polls, never waits for completion) and deliver terminal
+    // results to the model context exactly once per idempotency record.
+    const sweepAndDeliver = async (state, event) => {
+      const jobs = state.jobs
+      if (!jobs || jobs.size === 0) return
+      for (const [idemKey, record] of jobs) {
+        if (record.collected && record.delivered) continue
+        if (!record.collected) {
+          try {
+            const entries = await Promise.all(
+              Object.entries(record.jobs).map(async ([taskId, jobId]) => [
+                taskId,
+                await pollJob(jobServiceUrl, jobId, { timeoutMs, fetchImpl: options.fetchImpl }),
+              ]),
+            )
+            for (const [taskId, data] of entries) record.states[taskId] = data
+            record.collected = true
+          } catch (err) {
+            audit({ session: event.sessionID, job_error: redact(String((err && err.message) || err)), idem: hash(idemKey).slice(0, 8) })
+            continue
+          }
+        }
+        const terminal = Object.values(record.states).some(
+          (data) => data && ["SUCCEEDED", "FAILED", "CANCELLED"].includes(data.state),
+        )
+        if (terminal && !record.delivered) {
+          const tasks = Object.entries(record.states).map(([taskId, data]) => ({
+            task: taskId,
+            state: data.state,
+            hash: hash(resultSummary(data.result ?? "")),
+          }))
+          if (Array.isArray(event.messages)) {
+            // deliver redacted, bounded result content to the model context;
+            // the delivered flag is set only when injection succeeded, so a
+            // non-array event defers delivery to a later hook instead of
+            // silently marking it done.
+            const details = Object.entries(record.states)
+              .map(([taskId, data]) => `${taskId}:${data.state} ${resultSummary(data.result ?? "")}`)
+              .join(" | ")
+            event.messages.push({ role: "user", content: `[job-result] ${details}` })
+            record.delivered = true
+            audit({ session: event.sessionID, delivery: "DELIVERED", idem: hash(idemKey).slice(0, 8), tasks })
+          } else {
+            audit({ session: event.sessionID, delivery_deferred: true, idem: hash(idemKey).slice(0, 8) })
+          }
+        }
+        if (jobs.size > JOB_MAP_LIMIT) {
+          const oldest = jobs.keys().next().value
+          if (oldest !== undefined) jobs.delete(oldest)
+        }
+      }
     }
 
     await ctx.session.hook("context", async (event) => {
@@ -205,26 +278,26 @@ export default {
         applied_budget: appliedBudget, budget_writer: budgetWriter, language_check: language,
       })
 
-      // Build/Auto runtime path (issue #53 P0-4): when a job service is
-      // configured, the routed work is submitted through the asynchronous
-      // Job API (submit -> poll -> retrieve). Failures are audited and never
-      // retried on the host.
+      // Build/Auto runtime path (issue #53): non-blocking job submission.
+      // The hook returns without waiting for job completion; results are
+      // collected and delivered exactly once on a later hook (sweep above).
+      // Idempotency key = sessionID + task hash: repeated hooks for the same
+      // text never submit duplicate jobs. Failures are audited (redacted)
+      // and never retried on the host.
       if (jobServiceUrl) {
-        try {
-          const specs = specsFromDecision(decision, text, key)
-          const jobs = await submitJobs(jobServiceUrl, specs, { timeoutMs, fetchImpl: options.fetchImpl })
-          const jobStates = {}
-          for (const [taskId, jobId] of Object.entries(jobs)) {
-            const final = await waitForTerminal(jobServiceUrl, jobId, {
-              timeoutMs: timeoutMs * 4,
-              fetchImpl: options.fetchImpl,
-            })
-            jobStates[taskId] = final.state === "SUCCEEDED" ? final.result ?? "SUCCEEDED" : final.state
+        const idemKey = `${event.sessionID}:${key}`
+        await sweepAndDeliver(state, event)
+        if (!state.jobs.has(idemKey)) {
+          try {
+            const specs = specsFromDecision(decision, text, key)
+            const jobsMap = await submitJobs(jobServiceUrl, specs, { timeoutMs, fetchImpl: options.fetchImpl })
+            state.jobs.set(idemKey, { jobs: jobsMap, states: {}, collected: false, delivered: false })
+            audit({ session: event.sessionID, job_submit: { idem: hash(idemKey).slice(0, 8), submitted: Object.keys(jobsMap).length } })
+          } catch (err) {
+            audit({ session: event.sessionID, job_error: redact(String((err && err.message) || err)) })
           }
-          state.jobResult = jobStates
-          audit({ session: event.sessionID, job: { submitted: Object.keys(jobs).length, states: jobStates } })
-        } catch (err) {
-          audit({ session: event.sessionID, job_error: String((err && err.message) || err) })
+        } else {
+          audit({ session: event.sessionID, job_dedup: true, idem: hash(idemKey).slice(0, 8) })
         }
       }
     })

@@ -17,11 +17,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import signal
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import TextIO
 
 from optimizer_platform.modules.pipeline.execution import ExecutionRefused
@@ -30,6 +33,59 @@ from optimizer_platform.modules.pipeline.jobs import (
     JobSpec,
     RuntimeAdapter,
 )
+
+SRC_ROOT = str(Path(__file__).resolve().parents[3])
+
+
+def build_tool_registry(
+    registrations: dict[str, list[str]],
+    python: str | None = None,
+    timeout_s: float = 30.0,
+    cwd: str | None = None,
+) -> dict[str, Callable]:
+    """Real authorized tool registry: each registered tool becomes a pinned
+    CLI subprocess factory (payload JSON on stdin, bounded stdout, process
+    group timeout kill — the same execution contract as BoundedExecution).
+
+    Fail-closed: tools not registered here are refused with 400 by the
+    service; the scheduler's allowed-set check applies on top.
+    """
+    interpreter = python or sys.executable
+    workdir = cwd or SRC_ROOT
+
+    def factory(module_args: list[str]) -> Callable:
+        def make(payload: dict) -> Callable[[], object]:
+            def call() -> object:
+                proc = subprocess.Popen(
+                    [interpreter, "-m", *module_args],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    cwd=workdir,
+                    start_new_session=True,
+                    env={
+                        "PATH": os.environ.get("PATH", ""),
+                        "PYTHONPATH": workdir,
+                        "PYTHONSAFEPATH": "1",
+                    },
+                )
+                try:
+                    out, _ = proc.communicate(
+                        json.dumps(payload).encode(), timeout=timeout_s
+                    )
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.communicate()
+                    raise RuntimeError(f"tool timed out after {timeout_s}s")
+                if proc.returncode != 0:
+                    raise RuntimeError(f"tool exited with {proc.returncode}")
+                return out.decode("utf-8", "replace")[:65536]
+
+            return call
+
+        return make
+
+    return {name: factory(args) for name, args in registrations.items()}
 
 
 class JobService:
@@ -165,7 +221,22 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
     parser.add_argument(
         "--allowed-tools", default="", help="comma-separated allowed tool names"
     )
+    parser.add_argument(
+        "--register-tool",
+        action="append",
+        default=[],
+        metavar="NAME=MODULE",
+        help="register a real pinned-CLI tool (repeatable; module may carry args)",
+    )
+    parser.add_argument("--tool-timeout", type=float, default=30.0)
     args = parser.parse_args(argv)
+
+    registrations: dict[str, list[str]] = {}
+    for item in args.register_tool:
+        name, _, module = item.partition("=")
+        if name and module:
+            registrations[name] = module.split()
+    registry = build_tool_registry(registrations, timeout_s=args.tool_timeout)
 
     allowed = {name for name in args.allowed_tools.split(",") if name}
     adapter = RuntimeAdapter(
@@ -173,7 +244,7 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
         inference_url=args.inference_url,
         **({"model": args.model} if args.model else {}),
     )
-    server = create_server(adapter, {}, host=args.host, port=args.port)
+    server = create_server(adapter, registry, host=args.host, port=args.port)
     host, port = server.server_address[:2]
     base_url = f"http://{host!s}:{int(port)}"
     print(

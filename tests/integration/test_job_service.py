@@ -217,3 +217,77 @@ def test_job_service_healthz():
             assert status == 200 and body == {"ok": True}
     finally:
         adapter.shutdown()
+
+
+def test_real_tool_registry_subprocess_wiring():
+    """The registry wires real pinned-CLI subprocesses (json.tool is a real
+    stdlib module): payload JSON in, formatted JSON out — not a mock callable."""
+    from optimizer_platform.interfaces.cli.job_service import build_tool_registry
+
+    registry = build_tool_registry({"echo": ["json.tool"]})
+    with MockChat(duration_s=0.05) as chat:
+        adapter = RuntimeAdapter(allowed_tools={"echo"}, inference_url=chat.url)
+        with ServiceHandle(adapter, registry) as handle:
+            try:
+                status, body = handle.request(
+                    "POST",
+                    "/v1/jobs",
+                    {
+                        "specs": [
+                            {
+                                "task_id": "t",
+                                "kind": "tool",
+                                "resource_class": "cpu",
+                                "tool": "echo",
+                                "payload": {"x": 1},
+                            }
+                        ]
+                    },
+                )
+                assert status == 200
+                final = _wait_terminal(handle, body["jobs"]["t"])
+                assert final["state"] == "SUCCEEDED"
+                parsed = json.loads(final["result"])
+                assert parsed == {"x": 1}
+            finally:
+                adapter.shutdown()
+
+
+def test_registry_timeout_kills_process_group():
+    """A tool exceeding the registry timeout is killed (process group) and
+    the job fails without hanging the service."""
+    from pathlib import Path
+
+    from optimizer_platform.interfaces.cli.job_service import build_tool_registry
+
+    fixtures = str(Path("tests/fixtures").resolve())
+    registry = build_tool_registry(
+        {"sleepy": ["sleepy_tool"]}, timeout_s=0.3, cwd=fixtures
+    )
+    with MockChat(duration_s=0.05) as chat:
+        adapter = RuntimeAdapter(allowed_tools={"sleepy"}, inference_url=chat.url)
+        with ServiceHandle(adapter, registry) as handle:
+            try:
+                status, body = handle.request(
+                    "POST",
+                    "/v1/jobs",
+                    {
+                        "specs": [
+                            {
+                                "task_id": "s",
+                                "kind": "tool",
+                                "resource_class": "cpu",
+                                "tool": "sleepy",
+                                "payload": {},
+                            }
+                        ]
+                    },
+                )
+                assert status == 200
+                final = _wait_terminal(handle, body["jobs"]["s"], timeout_s=20)
+                assert final["state"] == "FAILED"
+                # service stays responsive after the kill
+                status, _ = handle.request("GET", "/healthz")
+                assert status == 200
+            finally:
+                adapter.shutdown()

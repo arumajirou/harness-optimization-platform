@@ -57,35 +57,59 @@
   `DagAdmissionError` で拒否）、GPU リース（cancel 後の HTTP リクエスト終了まで保持、
   終了確認不能なら quarantine + fail-closed）、submit 前検証（重複 id / invalid kind /
   欠落依存 / invalid resource class）、job 保持上限・決定的 shutdown。
-- **Build/Auto 統合（P0-4）**: `interfaces/cli/job_service.py` が Job API
-  （submit/poll/retrieve/cancel）を HTTP 公開、plugin は `jobServiceUrl` 設定時に
-  `job_client.mjs` 経由で routing 決定を Job API へ委譲（分類のみでは不十分）。
-  Node テスト 8 件 + Job service 統合テスト 3 件で実 HTTP 経路を検証。
+- **Build/Auto 統合（P0-4 + 非同期受け入れ）**: `interfaces/cli/job_service.py` が Job API
+  （submit/poll/retrieve/cancel）を HTTP 公開 + **実ツールレジストリ**
+  （`build_tool_registry`: pin CLI サブプロセス、payload stdin、timeout は process group kill）。
+  plugin は `jobServiceUrl` 設定時に routing 決定を Job API へ**非同期**委譲:
+  - context hook は job 完了を待たずに即 return（bounded sweep のみ、proof 1）
+  - 冪等キー（sessionID + task hash）で重複 hook から重複 submit を防止（proof 4）
+  - 完了結果は後続 hook の sweep で model context へ **exactly once** 配送
+    （delivery state: PENDING → DELIVERED、proof 5）
+  - audit には生結果/秘密を出さず hash + state のみ（redact、proof 8）
+  - 拒否ツールは submit 時 403 + execute.before 拒否で実行不能（proof 7）
+  - enabled:false は元ワークフローを保持（proof 10）
+  Node 受け入れ 8 件 + Job service 5 件 + 既存 13 件で検証。
 - **既知の範囲制限（レビュー記載）**: `cancel(job_id)` は wrapper タスクごと取消するため
   同一 DAG の他 job にも影響する（job 単位取消は未実装）。同時実行 DAG は admission で
   1 つに固定（2 つ目の submit は 409/`DagAdmissionError`）。複数 DAG / job 単位取消が
   必要になる時点で拡張する。
 
-**実 GPU 受け入れの単一再現コマンド（別承認・未実行）**:
+**実 GPU 受け入れの単一再現コマンド（別承認・未実行・mixed CPU-tool/GPU ワークロード）**:
 ```bash
 # 検証済み推論 endpoint（Basalt ローカルルータ）+ 検証済みモデル。承認後にのみ実行。
+# 実ツールレジストリ（pin CLI サブプロセス）を接続し、CPU tool + GPU 推論の
+# mixed DAG を受け入れる（inference-only smoke は置換済み）。
 BASE_URL="http://127.0.0.1:18081/v1/chat/completions"
 MODEL="swift-qwen4-35b-a3b-nvfp4-basalt-512k"
-# 1) Job service 起動（一時的ポート、URL を JSON 出力）
 PYTHONPATH=src uv run --no-sync python -m optimizer_platform.interfaces.cli.job_service \
-  --inference-url "$BASE_URL" --model "$MODEL" > /tmp/jobsvc.json &
+  --inference-url "$BASE_URL" --model "$MODEL" \
+  --allowed-tools python_reason \
+  --register-tool python_reason=optimizer_platform.interfaces.cli.reasoning_router \
+  --tool-timeout 30 --port 18900 > /tmp/jobsvc.json &
 JOB_URL=$(python3 -c "import json;print(json.load(open('/tmp/jobsvc.json'))['url'])")
-# 2) ベンチマーク DAG 投入（GPU 単一ストリーム + 依存順序の受け入れ）
+# mixed DAG: CPU tool -> GPU 推論（依存）+ 並行 GPU 推論 1 件（単一ストリーム検証）
 curl -s -X POST "$JOB_URL/v1/jobs" -H 'Content-Type: application/json' -d '{
   "specs": [
-    {"task_id":"g1","kind":"inference","resource_class":"gpu","payload":{"prompt":"bench-1"}},
-    {"task_id":"g2","kind":"inference","resource_class":"gpu","deps":["g1"],"payload":{"prompt":"bench-2"}}
+    {"task_id":"t1","kind":"tool","resource_class":"cpu","tool":"python_reason","payload":{"prompt":"bench"}},
+    {"task_id":"g1","kind":"inference","resource_class":"gpu","deps":["t1"],"payload":{"prompt":"bench-1"}},
+    {"task_id":"g2","kind":"inference","resource_class":"gpu","payload":{"prompt":"bench-2"}}
   ]}'
 # 3) GET /v1/jobs/<id> の state 遷移で acceptance 判定
-#    promotion gate（凍結済み）: arm A 比 中央値 ≥10% 短縮・P95 悪化なし・品質非劣化
 ```
-注: tool ツールは本番 registry への注入が必要（既定は未登録 → 400 fail-closed）。
-tool 併用 DAG の受け入れは registry 注入の承認後。
+
+**promotion 基準（測定前に凍結済み — 変更は別レビュー要）**:
+- 同一 mixed ワークロード・≥5 iterations で arm D/E の中央値 makespan が arm A比 **≥10% 短縮**
+- **P95(D) ≤ P95(A)**（P95 悪化なし）
+- 品質: `failures == 0`、`duplicate_executions == 0`、全 task SUCCEEDED
+- GPU idle ≤ arm C の GPU idle + 5%
+- TPS は arm C 比 ±5% 以内、TTFT を記録
+- 測定コマンド: `python -m optimizer_platform.interfaces.cli.async_pipeline --arm {a,b,c,d,e} --iterations 5`
+
+**グローバル GPU 排他（native + external）の境界**:
+external スケジューラのリクエストは single-DAG admission + GPU リースで直列化
+（テストで証明済み）。**native OpenCode 推論は plugin API から観測/直列化不能**
+（リクエストゲート hook 不在）→ native+external のグローバル排他是ランタイム
+サポート待ちの境界として文書化。external 経路の排他は完全実装・検証済み。
 
 **本番有効化 / ロールバック手順（提案・live 変更は別承認）**:
 ```bash

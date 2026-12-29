@@ -134,7 +134,7 @@ test("specsFromDecision builds the dependency-aware DAG", async () => {
 })
 
 // ------------------------------------------------------------------ plugin
-test("plugin delegates routed work through the job API", async () => {
+test("plugin submits routed work through the job API (non-blocking)", async () => {
   const home = makeHome()
   const prevHome = process.env.HOME
   process.env.HOME = home
@@ -160,17 +160,25 @@ test("plugin delegates routed work through the job API", async () => {
       options: {},
     }
     await hooks.session.context(event)
-    // submit + poll actually happened through the Job API
+    // first hook: submit only (no blocking poll for the just-submitted job)
     assert.equal(calls[0].method, "POST")
     assert.equal(calls[0].url, "http://svc:9/v1/jobs")
     assert.ok(Array.isArray(calls[0].body.specs))
-    assert.ok(calls.some((c) => c.method === "GET"))
-    const lines = auditLines(stateDir)
-    const jobLine = lines.at(-1)
-    assert.ok(jobLine.job, "audit must record the job outcome")
-    assert.equal(jobLine.job.states["k:tool:0"], "tool-out")
+    let lines = auditLines(stateDir)
+    assert.ok(lines.at(-1).job_submit, "audit must record the submission")
     // budget stays a request payload option; session option untouched (defer)
     assert.equal(event.options.reasoning_budget_tokens, undefined)
+    // second turn: bounded sweep collects the terminal job and delivers once
+    await hooks.session.context({
+      sessionID: "ses-job",
+      messages: [{ role: "user", content: "次の質問" }],
+      options: {},
+    })
+    lines = auditLines(stateDir)
+    const deliveries = lines.filter((l) => l.delivery === "DELIVERED")
+    assert.equal(deliveries.length, 1)
+    assert.equal(deliveries[0].tasks[0].task, "k:tool:0")
+    assert.equal(deliveries[0].tasks[0].state, "SUCCEEDED")
   } finally {
     process.env.HOME = prevHome
   }
