@@ -45,6 +45,8 @@ files = [
   "src/optimizer_platform/interfaces/cli/acceptance_status_v2.py",
   "src/optimizer_platform/bootstrap/runtime.py",
   "src/optimizer_platform/interfaces/cli/main.py",
+  "src/optimizer_platform/modules/benchmarks/campaign.py",
+  "src/optimizer_platform/integrations/benchmarks/campaign_service.py",
   "scripts/dev_verify.py",
 ]
 
