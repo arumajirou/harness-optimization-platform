@@ -34,6 +34,43 @@
 | 再開時二重副作用 0 | quarantine テスト | 検証済み |
 | 秘密検出 0 | redaction テスト + gitleaks | 検証済み |
 
+## ランタイム統合（AS05、外部スケジューラアダプタ）
+
+分離 OpenCode 実行は本ホストで unavailable（境界は下記「未対応」）。issue #53 の
+フォールバックどおり **外部スケジューラ + 非同期 Job アダプタ** を `modules/pipeline/jobs.py`
+に実装し、管理済みモック推論エンドポイント（127.0.0.1 一時的ポート）で検証した:
+
+- `RuntimeAdapter`: dedicated イベントループスレッド + 非同期 Job API
+  （`submit_dag` は即返し、`poll` / `retrieve` / `cancel` / `wait_state` / `wait_all`）。
+  submit 時に権限を同期検証（許可集合外ツール / endpoint 無し → `ExecutionRefused`）。
+- 推論: 単一ストリーム（gpu セマフォ 1 + 単一 executor）。ツール: `BoundedExecution`
+  による並列実行。依存順序・read/write 直列化・single writer は scheduler が担保。
+- `route_to_spec`: 7モード router（allowed から availability 構築）→ resource/tool spec。
+  予算は payload の提案メタデータのみ（`reasoning_budget_tokens` を書かない →
+  thinking-depth plugin が唯一の有効予算書き込み者、ソースガードテストで固定）。
+- 重複 Evidence: 同期バリア（endpoint 初回リクエスト着地で tool を開放）+
+  `time.monotonic` span 積で overlap > 0 を時刻 Evidence として証明（設定フラグ not）。
+- arm E: 検証済み experience memory のみ予算へ反映、未検証は無視、makespan は D と同値。
+- **既知の範囲制限（レビュー記載）**: `cancel(job_id)` は wrapper タスクごと取消するため
+  同一 DAG の他 job にも影響する（job 単位取消は未実装）。同時実行 DAG は 1 つのみ
+  （`_current` 単一スロット）。複数 DAG / job 単位取消が必要になる時点で拡張する。
+
+**実 GPU ベンチマーク用コマンド（別承認・未実行）**:
+```bash
+# 承認後にのみ: gpu_approved=true を設定し、実モデル・実 VRAM で実行
+uv run --no-sync python -m optimizer_platform.interfaces.cli.async_pipeline --arm d  # CPU mock の再現
+# 実 GPU arm E は configs/experiments/reasoning_router/arms.toml の GPU gate 承認後
+```
+
+**本番有効化 / ロールバック手順（提案・live 変更は別承認）**:
+```bash
+# 有効化: OpenCode plugin として adapter を読み込み（#52 ラウンド3 の手順）、
+#   adapter の budgetWriter は defer のまま（単一書き込み規則）。
+# ロールバック: rm ~/.config/opencode/plugins/reasoning-adapter.js
+#   パイプライン本体は rm -rf src/optimizer_platform/modules/pipeline 等（文書冒頭）。
+#   既存ソースファイルの削除をロールバック手段にしない（task 安全規則）。
+```
+
 ## 検証レベルの峻別
 
 - implementation verified: pytest（pipeline 41 件）+ 既存スイート非回帰
