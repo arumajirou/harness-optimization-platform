@@ -222,8 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--public", action="append", default=[], metavar="NAME=COUNT")
     parser.add_argument("--seed", type=int, default=20261230)
     parser.add_argument("--repeats", type=int, default=4)
-    parser.add_argument("--think-tokens", type=int, default=2_048)
-    parser.add_argument("--answer-tokens", type=int, default=512)
+    parser.add_argument("--think-tokens", type=int, default=8_192)
+    parser.add_argument("--answer-tokens", type=int, default=1_024)
     parser.add_argument("--minutes", type=float, default=90.0)
     parser.add_argument("--modes", default="latent", help="mode and group ids, comma separated")
     parser.add_argument("--steer", type=Path, help="the direction for l05, from steer.py")
@@ -253,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     meta = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     meta |= {"effort": "-", "sampling": asdict(Sampling())}
+    meta["problems_sha256"] = sets.save(problems, args.out / "problems.jsonl")
     (args.out / "run.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     deadline = time.monotonic() + args.minutes * 60
     with (args.out / "attempts.jsonl").open("w", encoding="utf-8") as sink:
