@@ -6,7 +6,6 @@ Tokens always come from engine/usage evidence, never from SSE chunk counts.
 
 from __future__ import annotations
 
-import fcntl
 import http.client
 import json
 import os
@@ -16,44 +15,19 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from optimizer_platform.integrations.benchmarks.host_probe import (  # noqa: F401  (re-exports)
+    gpu_busy,
+    lease_state,
+    parse_ppid,
+    parse_starttime,
+    read_process,
+    sha256_file,
+    signal_process,
+)
 from optimizer_platform.modules.benchmarks.campaign import clamp_timeout  # noqa: F401  (re-export)
 
 
-# ------------------------------------------------------------------ /proc parsing (R01)
-
-def _stat_fields(stat_text: str) -> list[str] | None:
-    """Fields after ``pid (comm)``; rsplit keeps comms with spaces/parens intact."""
-    if not stat_text:
-        return None
-    parts = stat_text.rsplit(") ", 1)
-    if len(parts) != 2:
-        return None
-    fields = parts[1].split()
-    return fields or None
-
-
-def parse_ppid(stat_text: str) -> int | None:
-    """PPID is field 4 (index 1 after comm). The old split(") ")[1].split()[2]
-    returned PGRP (index 2) and broke on comms containing ") "."""
-    fields = _stat_fields(stat_text)
-    if fields is None or len(fields) < 2:
-        return None
-    try:
-        return int(fields[1])
-    except ValueError:
-        return None
-
-
-def parse_starttime(stat_text: str) -> int | None:
-    """Field 22 of /proc/pid/stat: process start time in clock ticks (PID-reuse guard)."""
-    fields = _stat_fields(stat_text)
-    if fields is None or len(fields) < 20:
-        return None
-    try:
-        return int(fields[19])
-    except ValueError:
-        return None
-
+# ------------------------------------------------------------------ /proc reading
 
 class ProcReader:
     """Live /proc reader matching the injectable reader interface."""
@@ -144,19 +118,8 @@ def verify_service_identity(pid: int, *, router_pid: int | None, proc,
 # ------------------------------------------------------------------ GPU leases (R05)
 
 def check_lease_free(path) -> bool:
-    """Transient LOCK_NB probe: True when nobody holds the lock. Never holds it."""
-    try:
-        fd = os.open(str(path), os.O_RDWR | os.O_CREAT, 0o600)
-    except OSError:
-        return False
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        return True
-    except OSError:
-        return False
-    finally:
-        os.close(fd)
+    """True when nobody holds the lock. Observed through /proc, never locked or created."""
+    return lease_state(path).state == "FREE"
 
 
 def validate_leases(paths) -> tuple[str, ...]:
@@ -184,36 +147,23 @@ def tracked_pids(root: int, *, scanner) -> set[int]:
     return out
 
 
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-
-
 def stop_tree_deep(proc: subprocess.Popen, *, scanner=None, sleep=time.sleep,
                    grace: float = 3.0) -> int:
     """Kill the process group AND every tracked descendant, including ones that
     escaped via setsid. A parent exiting does not prove GPU descendants exited."""
     scan = scanner or real_proc_scanner()
     try:
-        tree = tracked_pids(proc.pid, scanner=scan)
+        tree = [i for i in map(read_process, sorted(tracked_pids(proc.pid, scanner=scan))) if i]
     except Exception:
-        tree = set()
+        tree = []
     rc = stop_tree(proc)
     end = time.monotonic() + grace
     while time.monotonic() < end:
-        survivors = [p for p in sorted(tree) if _pid_alive(p)]
+        survivors = [p for p in tree if p.same_process(read_process(p.pid))]
         if not survivors:
             break
         for p in survivors:
-            try:
-                os.kill(p, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            signal_process(p, signal.SIGKILL)  # re-checks start time: never a reused PID
         sleep(0.2)
     return rc
 
@@ -368,27 +318,6 @@ def gpu_probe(command: list[str] | None = None) -> dict:
         return {}
 
 
-def gpu_busy(probe=subprocess.run) -> list[tuple[int, int]] | None:
-    """Compute apps on the GPU. ``None`` means UNKNOWN (probe failed) and must
-    never be treated as FREE; ``[]`` means genuinely free (rc==0, no rows)."""
-    try:
-        r = probe(["nvidia-smi", "--query-compute-apps=pid,used_memory",
-                   "--format=csv,noheader,nounits"],
-                  capture_output=True, text=True, timeout=10)
-    except Exception:
-        return None
-    if getattr(r, "returncode", 0) != 0:
-        return None
-    rows = []
-    for line in (r.stdout or "").splitlines():
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].lstrip("-").isdigit():
-            rows.append((int(parts[0]), int(parts[1])))
-        elif parts and parts[0]:
-            return None  # unparseable output: UNKNOWN, never FREE
-    return rows
-
-
 def ram_used_mib() -> int | None:
     try:
         with open("/proc/meminfo") as fh:
@@ -429,12 +358,3 @@ def wait_ready(check, *, timeout_s: float, sleeper=time.sleep, interval: float =
             pass
         sleeper(interval)
     return False
-
-
-def sha256_file(path: str, chunk: int = 1 << 20) -> str:
-    import hashlib
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(chunk), b""):
-            h.update(block)
-    return h.hexdigest()

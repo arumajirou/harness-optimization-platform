@@ -47,6 +47,10 @@ files = [
   "src/optimizer_platform/interfaces/cli/main.py",
   "src/optimizer_platform/modules/benchmarks/campaign.py",
   "src/optimizer_platform/integrations/benchmarks/campaign_service.py",
+  "src/optimizer_platform/integrations/benchmarks/host_probe.py",
+  "src/optimizer_platform/integrations/benchmarks/service_recovery.py",
+  "src/optimizer_platform/integrations/benchmarks/campaign_evidence.py",
+  "src/optimizer_platform/integrations/benchmarks/campaign_watchdog.py",
   "scripts/dev_verify.py",
 ]
 
