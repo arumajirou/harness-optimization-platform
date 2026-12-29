@@ -348,6 +348,7 @@ def test_run_resumes_and_reports(fake: Fake, tmp_path: Path, quick: None, capsys
     assert len(study.trials) == 12 and study.left_out == 0
     assert "ANSWER" not in (folder / "trials.jsonl").read_text()  # no text of the model
     assert study.groups["calc"].title == "計算"
+    assert "実際に使った言葉" not in study.variants["r00"].description
     with pytest.raises(SystemExit, match="別の設定"):
         cli.main([*args, "--effort", "high"])
     assert cli.main([*args[:-1], "1", "--minutes", "0"]) == 0  # nothing left to do
