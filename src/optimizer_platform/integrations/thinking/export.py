@@ -44,10 +44,13 @@ def export(
     """`folder` is results/YYYYMMDD-NAME; its name becomes the id and gives the date."""
     rows = list(records)
     used = [m for m in modes.modes if any(r["mode"] == m for r in rows)]
+    # The language of the thinking matters only where the languages are what is compared.
+    natural = set(modes.groups.get("natural", []))
+    natural = natural if natural & set(used) - {modes.baseline} else set()
     variants = {}
     for mode in used:
         text = modes.modes[mode].description
-        if mode in modes.groups.get("natural", []):
+        if mode in natural:
             said = languages([r for r in rows if r["mode"] == mode])
             text += f"実際に使った言葉: {language_text(said)}。"
         variants[mode] = {"title": modes.modes[mode].title, "description": text}
