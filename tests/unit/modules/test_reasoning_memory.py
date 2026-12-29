@@ -88,3 +88,25 @@ def test_verified_record_is_promotable(tmp_path):
     )
     mem.record(rec)
     assert mem.promotable("PYTHON") is not None
+
+
+def test_setgid_parent_inheritance_keeps_storage_private(tmp_path):
+    """Regression: directories created under a setgid parent inherit the group
+    and the setgid bit; permission bits must stay private (no group/other leak)
+    and the database file must be owner-only, like the context_guard storage."""
+    import os
+    import stat
+
+    from optimizer_platform.modules.reasoning.memory import RoutingMemory
+
+    parent = tmp_path / "state"
+    parent.mkdir()
+    os.chmod(parent, 0o3700)  # setgid + 0o700
+    db_path = parent / "db" / "routing.sqlite"
+    RoutingMemory(db_path=db_path)
+    child = parent / "db"
+    assert child.stat().st_mode & stat.S_ISGID  # setgid bit inherited
+    assert (
+        child.stat().st_mode & 0o777 == 0o700
+    )  # no permission leak (setgid may be inherited)
+    assert stat.S_IMODE(db_path.stat().st_mode) == 0o600  # owner-only database

@@ -14,9 +14,11 @@ arbitrary host Python.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .budget import BudgetPolicy
+from .memory import RoutingMemory
 from .modes import ReasoningMode
 from .tools import ToolAvailability
 
@@ -145,6 +147,18 @@ MEMORY_SIGNALS = (
 
 SIMPLE_ARITHMETIC = re.compile(r"\d{1,4}\s*[×x*]\s*\d{1,4}")
 CONFIDENCE_FLOOR = 0.34
+# Below this remaining time an isolated python_reason round trip is not worth
+# starting; the task degrades deterministically instead (choose-python: the
+# isolated runner needs seconds of startup before the first result).
+TIME_BUDGET_FLOOR_S = 5.0
+# Active signal category -> tool the category needs. Semantic/verify work is
+# native reasoning and needs no tool.
+_CATEGORY_TO_TOOL = {
+    "python": "python_reason",
+    "shell": "shell",
+    "mcp": "mcp",
+    "memory": "memory",
+}
 
 
 @dataclass(frozen=True)
@@ -152,6 +166,8 @@ class RoutingContext:
     availability: ToolAvailability
     token_budget: int | None = None
     time_budget_s: float | None = None
+    classifier: Callable[[str], str | None] | None = None
+    memory: RoutingMemory | None = None
 
 
 @dataclass(frozen=True)
@@ -163,6 +179,8 @@ class RouteDecision:
     model_assisted: bool = False
     budget: int = 0
     signals: dict = field(default_factory=dict)
+    required_tools: tuple[str, ...] = ()
+    history_applied: bool = False
 
 
 def _matches(signals: tuple[str, ...], text: str) -> list[str]:
@@ -178,15 +196,108 @@ def _matches(signals: tuple[str, ...], text: str) -> list[str]:
     return hits
 
 
-def _required_tool(mode: ReasoningMode) -> str | None:
-    """Tool a mode needs; HYBRID leans on python_reason for its numeric side."""
-    return {
-        ReasoningMode.PYTHON: "python_reason",
-        ReasoningMode.SHELL: "shell",
-        ReasoningMode.MCP: "mcp",
-        ReasoningMode.MEMORY: "memory",
-        ReasoningMode.HYBRID: "python_reason",
-    }.get(mode)
+def _required_tools_for(mode: ReasoningMode, signals: dict) -> tuple[str, ...]:
+    """Tools the routed mode actually needs, derived from the active signal
+    categories. HYBRID is the union of its categories: a shell+mcp hybrid
+    never requires python_reason, and a computation+semantic hybrid does."""
+    if mode in (ReasoningMode.NATIVE_SIMPLE, ReasoningMode.NATIVE_DEEP):
+        return ()
+    if mode is ReasoningMode.HYBRID:
+        return tuple(
+            _CATEGORY_TO_TOOL[cat]
+            for cat in ("python", "shell", "mcp", "memory")
+            if signals.get(cat)
+        )
+    tool = _CATEGORY_TO_TOOL.get(mode.value.lower())
+    return (tool,) if tool else ()
+
+
+def _dominant_category(signals: dict) -> str | None:
+    best: str | None = None
+    best_count = 0
+    for cat in ("python", "shell", "mcp", "memory", "semantic"):
+        count = len(signals.get(cat) or [])
+        if count > best_count:
+            best, best_count = cat, count
+    return best
+
+
+def route(text: str, context: RoutingContext | None = None) -> RouteDecision:
+    """Classify `text` deterministically. Safe fallback: NATIVE_DEEP.
+
+    Semantics:
+    - `model_assisted` marks a decision whose confidence fell below the floor.
+      Without a classifier the resolution is the deterministic NATIVE_DEEP
+      fallback; with a classifier the model verdict is honoured only when it
+      names a valid mode. The router itself never calls a model.
+    - Every missing required tool degrades to NATIVE_DEEP, never to host
+      Python or any other arbitrary execution.
+    - A remaining time budget below TIME_BUDGET_FLOOR_S skips the isolated
+      python_reason round trip deterministically.
+    - Verified routing history (RoutingMemory.promotable) caps the proposed
+      budget; unverified history is never applied.
+    """
+    if context is None:
+        context = RoutingContext(availability=ToolAvailability())
+    mode, signals, confidence = _classify(text)
+
+    model_assisted = confidence < CONFIDENCE_FLOOR
+    fallback_used = False
+    if model_assisted:
+        verdict_mode: ReasoningMode | None = None
+        if context.classifier is not None:
+            verdict = context.classifier(text)
+            try:
+                verdict_mode = ReasoningMode(verdict) if verdict else None
+            except ValueError:
+                verdict_mode = None
+        if verdict_mode is not None:
+            mode = verdict_mode
+        else:
+            mode = ReasoningMode.NATIVE_DEEP
+            fallback_used = True
+
+    required = _required_tools_for(mode, signals)
+    missing = [
+        tool for tool in required if not getattr(context.availability, tool, False)
+    ]
+    time_too_small = (
+        mode not in (ReasoningMode.NATIVE_SIMPLE, ReasoningMode.NATIVE_DEEP)
+        and "python_reason" in required
+        and context.time_budget_s is not None
+        and context.time_budget_s < TIME_BUDGET_FLOOR_S
+    )
+    if missing or time_too_small:
+        mode = ReasoningMode.NATIVE_DEEP
+        required = ()
+        fallback_used = True
+
+    history_applied = False
+    historical_budget = 0
+    if context.memory is not None:
+        category = _dominant_category(signals)
+        if category is not None:
+            record = context.memory.promotable(category)
+            if record is not None:
+                history_applied = True
+                historical_budget = record.initial_budget
+
+    policy = BudgetPolicy()
+    budget = policy.initial(mode, context.token_budget)
+    if history_applied and historical_budget > 0:
+        budget = min(budget, historical_budget)
+
+    return RouteDecision(
+        mode=mode,
+        confidence=confidence,
+        fallback_used=fallback_used,
+        auto_enabled=False,
+        model_assisted=model_assisted,
+        budget=budget,
+        signals=signals,
+        required_tools=required,
+        history_applied=history_applied,
+    )
 
 
 def _classify(text: str) -> tuple[ReasoningMode, dict, float]:
@@ -231,40 +342,3 @@ def _classify(text: str) -> tuple[ReasoningMode, dict, float]:
     if only == "semantic":
         return ReasoningMode.NATIVE_DEEP, signals, active["semantic"] / (total + 1)
     return ReasoningMode(only.upper()), signals, active[only] / (total + 1)
-
-
-def route(text: str, context: RoutingContext | None = None) -> RouteDecision:
-    """Classify `text` deterministically. Safe fallback: NATIVE_DEEP."""
-    if context is None:
-        context = RoutingContext(availability=ToolAvailability())
-    mode, signals, confidence = _classify(text)
-
-    # Tool availability gate: if the required tool is missing, degrade to native.
-    required = _required_tool(mode)
-    if required and not getattr(context.availability, required, False):
-        policy = BudgetPolicy()
-        return RouteDecision(
-            mode=ReasoningMode.NATIVE_DEEP,
-            confidence=confidence,
-            fallback_used=True,
-            auto_enabled=False,
-            model_assisted=False,
-            budget=policy.initial(ReasoningMode.NATIVE_DEEP, context.token_budget),
-            signals=signals,
-        )
-
-    # Ambiguous: below confidence floor -> model-assisted, safe native fallback.
-    model_assisted = confidence < CONFIDENCE_FLOOR
-    if model_assisted:
-        mode = ReasoningMode.NATIVE_DEEP
-
-    policy = BudgetPolicy()
-    return RouteDecision(
-        mode=mode,
-        confidence=confidence,
-        fallback_used=model_assisted,
-        auto_enabled=False,
-        model_assisted=model_assisted,
-        budget=policy.initial(mode, context.token_budget),
-        signals=signals,
-    )

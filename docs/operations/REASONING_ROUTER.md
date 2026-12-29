@@ -29,13 +29,22 @@ GPU 検証は未承認のため、ベンチマークは `configs/experiments/rea
 | SHELL | ファイル・ログ・ディレクトリの読み取り調査 | shell |
 | MCP | GitHub・PR・Issue・remote・branch | mcp |
 | MEMORY | 過去の失敗・記録・経験の想起 | memory |
-| HYBRID | 計算+意味/検証の混合 | python_reason |
+| HYBRID | 計算+意味/検証、または SHELL+MCP 等の非数値混合 | アクティブカテゴリのツールの和集合 |
 
-`RoutingContext` は利用可能なツール、残トークン、残時間を渡す。ツールが
-利用できないモードは安全な NATIVE_DEEP に強制的にフォールバックする
-(**Python を強制しない、ホスト Python にフォールバックしない**)。
-低信頼度(confidence < 0.34)は model_assisted=True として NATIVE_DEEP に
-倒す。全 decision は `auto_enabled=False`(実行有効化は呼び出し側の決定)。
+`RoutingContext` は利用可能なツール、残トークン、残時間を渡す。
+decision は `required_tools`（モードが実際に必要とするツール。HYBRID は
+アクティブカテゴリの和集合で、SHELL+MCP の混合に python_reason は
+要求しない）を持つ。ツールが利用できないモードは安全な NATIVE_DEEP に
+強制的にフォールバックする(**Python を強制しない、ホスト Python に
+フォールバックしない**)。低信頼度(confidence < 0.34)は model_assisted=True。
+`classifier`（任意のモデル判定コールバック）を渡した場合のみ、モデルの
+判定を有効モードとして採用する; 未指定では決定論的な NATIVE_DEEP
+フォールバックが維持される（ルーター自身がモデルを呼ぶことはない）。
+残時間が 5 秒未満（`TIME_BUDGET_FLOOR_S`）なら隔離 python_reason の
+往復をスキップし、決定論的にフォールバックする。検証済みの過去記録
+（`memory.promotable`）があるカテゴリは提案予算の上限として適用され、
+未検証の記録は決して使わない。全 decision は `auto_enabled=False`
+（実行有効化は呼び出し側の決定）。
 
 ## 3. 適応予算(Phase 3)
 
@@ -64,6 +73,11 @@ GPU 検証は未承認のため、ベンチマークは `configs/experiments/rea
 安全な操作は即停止(`mark_unsafe`)。検証済み結果の再利用と
 許可ツールへの切替は呼び出し側の責務。
 
+**実行層** (`execution.py`): `BoundedRecoveryExecutor` が上記の規則を
+実際のツール呼び出しに適用する。実行前に可用性を検査し、 unavailable/
+unknown ツールは `ExecutionBlocked` で拒否（ホスト実行への降格なし）。
+失敗ごとに `record_failure` で回数を数え、RETRY 以外の決定が出たら実行を終了する。
+
 ## 6. 経験記憶(Phase 6)
 
 `memory.py`: SQLite 1 ファイル。タスク分類・手法・初期/最終予算・
@@ -79,15 +93,21 @@ GPU 検証は未承認のため、ベンチマークは `configs/experiments/rea
 変更していない。ルーターは純 Python モジュールであり、plugin hook から
 参照できる。
 
-**インストール手順(提案・未実行)**:
-1. `modules/reasoning/` を既存 checkout に配置(新規ファイルのみ、既存 plugin は不変)。
-2. thinking-depth plugin の `decide()` 冒頭に、初回呼び出し時のみ
-   `route(text, ctx)` の `budget` を初期値として使う分岐を足す(任意)。
+**インストール手順(提案・未実行・live 変更は明示承認必須)**:
+1. リポジトリの `src/optimizer_platform/integrations/harnesses/opencode_reasoning_adapter/plugin.js` を
+   `~/.config/opencode/plugins/` にシンボリックリンクする(既存 plugin は不変):
+   `ln -s <repo>/src/optimizer_platform/integrations/harnesses/opencode_reasoning_adapter/plugin.js ~/.config/opencode/plugins/reasoning-adapter.js`
+2. OpenCode のプラグイン設定で adapter を有効化する(live 設定変更は承認後)。
 3. `python_reason` ツールは既存 plugin が提供するため追加不要。
+4. 互換性確認: OpenCode 2.x の `ctx.session.hook("context")` API
+   (thinking-depth / context_guard と同一 surface)であること。adapter は
+   `reasoning_budget_tokens` を一切書かない(thinking-depth が唯一の有効
+   コントローラ)ため、予算系の競合は構造的に起きない。
 
 **ロールバック手順(提案・未実行)**:
-1. `modules/reasoning/` の新規ファイルを削除(既存 plugin は元から不変)。
-2. thinking-depth plugin を変更した場合のみ、変更前のバックアップへ戻す。
+1. `rm ~/.config/opencode/plugins/reasoning-adapter.js`(リンク削除のみ。
+   既存 plugin、live 設定、モデル設定は無変更)。
+2. OpenCode を通常会話再開(サービス再読み込みは承認後にのみ)。
 
 **live 設定の変更・サービス再読み込みは明示承認なしに行わない。**
 
@@ -108,3 +128,37 @@ mypy --ignore-missing-imports src/optimizer_platform/modules/reasoning/
 ```
 
 GPU ベンチマークは未承認のため未実行(`arms.toml` の `gpu_approved = false`)。
+
+## 9. 調査所見と進捗(2026-12-29 レビューラウンド)
+
+**invalid_logits とプロバイダ再試行**: リポジトリ全体で `invalid_logits` の
+参照はゼロ。`integrations/models/openai_compatible.py` は HTTP エラー
+(4xx/5xx を含む)を即 `ModelBackendError`("request state is unknown")として
+送出し、再試行しない。再試行するのは connection-refused のみ
+(リクエストが受理される前)。`model_runner.py` は `retryable` でない失敗を
+never blind-retry する。したがって invalid_logits 種の検証エラーは
+このコードベースでは再試行されず、観測された場合もプロバイダ/ルーター
+(127.0.0.1:18081)側の起因である。既存テスト
+`tests/unit/integrations/test_openai_compatible.py`
+(HTTP エラー 1 回試行、refused のみ再試行)がこの挙動を固定済み。
+コード変更なし。
+
+**歴史的性能との接続** (results/20261229-choose-python, 1000 trials):
+r13 auto-select は baseline r00 を下回った(219/250 vs 236/250)ため、
+ルーティングは「タスク冒頭の決定論的分类」のみに使い、タスク中の
+LLM 自己選択は採用しない。計算系は事前決定 Python で 240 正解・平均 1.4 秒。
+同一失敗停止は会話時間 13% 削減(stop-at-same-failure)→ `execution.py` の
+IDENTICAL_STOP と整合。`RoutingMemory.promotable`(verified のみ)で
+検証済み記録のみ次ルーティングの予算上限に反映。
+
+**進捗**: 前ラウンド(bcfa49f)はモジュール+単体テストのみで、実行層・
+CLI・OpenCode adapter が欠落していた。本ラウンドで (a) HYBRID の必要ツール
+をアクティブカテゴリの和集合に変更(SHELL+MCP で python_reason を要求
+しない), (b) 残時間/残トークンをルーティングへ反映, (c) 任意
+classifier によるモデル補助分類(未指定時は決定論的フォールバックを維持),
+(d) `BoundedRecoveryExecutor` による実行層の bounded recovery,
+(e) CLI `interfaces/cli/reasoning_router.py`(fail-closed), (f) adapter
+plugin(`ctx.session.hook("context")`、予算オプション非書き込み),
+(g) memory の保存権限(0o700 dir / 0o600 db)と setgid 継承回帰テスト,
+(h) モック統合テスト(ルーティング→予算→ツール呼び出し→権限→復旧)を
+追加。thinking-depth / python-reason / context_guard plugin は無変更。

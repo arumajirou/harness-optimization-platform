@@ -58,9 +58,12 @@ CREATE TABLE IF NOT EXISTS routing (
 class RoutingMemory:
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        # Private storage: 0o700 directories (setgid inheritance may raise the
+        # group bit, never the permission bits) and an owner-only database file.
+        self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with sqlite3.connect(self.db_path) as con:
             con.executescript(_SCHEMA)
+        self.db_path.chmod(0o600)
 
     def record(self, rec: RoutingRecord) -> None:
         with sqlite3.connect(self.db_path) as con:

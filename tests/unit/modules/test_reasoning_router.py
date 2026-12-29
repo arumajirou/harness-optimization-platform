@@ -88,3 +88,123 @@ def test_budget_proposed_per_mode():
     assert r.budget == 512
     r2 = route("設計を説明せよ", ctx())
     assert r2.budget == 12272
+
+
+# --- HYBRID required tools follow the active categories, never a fixed Python ---
+
+
+def test_shell_plus_mcp_hybrid_does_not_require_python():
+    availability = ToolAvailability(
+        python_reason=False, shell=True, mcp=True, memory=False
+    )
+    r = route(
+        "ログファイルとGitHubのPull Requestを調査せよ", ctx(availability=availability)
+    )
+    assert r.mode is ReasoningMode.HYBRID
+    assert not r.fallback_used
+    assert set(r.required_tools) == {"shell", "mcp"}
+
+
+def test_python_plus_semantic_hybrid_requires_python_reason():
+    availability = ToolAvailability(
+        python_reason=True, shell=False, mcp=False, memory=False
+    )
+    r = route("合計を計算し、その結果の意味を説明せよ", ctx(availability=availability))
+    assert r.mode is ReasoningMode.HYBRID
+    assert r.required_tools == ("python_reason",)
+
+
+def test_hybrid_missing_python_degrades_to_native_deep():
+    availability = ToolAvailability(
+        python_reason=False, shell=True, mcp=True, memory=False
+    )
+    r = route("合計を計算し、その結果の意味を説明せよ", ctx(availability=availability))
+    assert r.mode is ReasoningMode.NATIVE_DEEP
+    assert r.fallback_used
+
+
+# --- Remaining time and token budgets shape the routing decision ---
+
+
+def test_tiny_time_budget_avoids_isolated_python_roundtrip():
+    r = route("1から100000までの素数の個数を計算せよ", ctx(time_budget_s=2.0))
+    assert r.mode is not ReasoningMode.PYTHON
+    assert r.fallback_used
+
+
+def test_generous_time_budget_keeps_python():
+    r = route("1から100000までの素数の個数を計算せよ", ctx(time_budget_s=60.0))
+    assert r.mode is ReasoningMode.PYTHON
+    assert not r.fallback_used
+
+
+# --- Model-assisted classification: optional classifier, deterministic default ---
+
+
+def test_model_classifier_resolves_ambiguous_task():
+    seen: list[str] = []
+
+    def classifier(text: str) -> str | None:
+        seen.append(text)
+        return "PYTHON"
+
+    r = route("これについて", ctx(classifier=classifier))
+    assert seen
+    assert r.mode is ReasoningMode.PYTHON
+    assert r.model_assisted
+    assert not r.fallback_used
+
+
+def test_classifier_result_respects_tool_availability():
+    availability = ToolAvailability(python_reason=False)
+    r = route(
+        "これについて",
+        ctx(availability=availability, classifier=lambda _text: "PYTHON"),
+    )
+    assert r.mode is ReasoningMode.NATIVE_DEEP
+    assert r.fallback_used
+
+
+def test_classifier_none_keeps_deterministic_fallback():
+    r = route("これについて", ctx(classifier=lambda _text: None))
+    assert r.mode is ReasoningMode.NATIVE_DEEP
+    assert r.fallback_used
+
+
+# --- Verified historical performance connects to routing policy ---
+
+
+def _recorded_memory(tmp_path, verified: bool):
+    from optimizer_platform.modules.reasoning.memory import RoutingMemory, RoutingRecord
+
+    mem = RoutingMemory(tmp_path / "routing.sqlite")
+    mem.record(
+        RoutingRecord(
+            task_category="python",
+            method="PYTHON",
+            initial_budget=1024,
+            final_budget=1024,
+            tokens_used=10,
+            tool_calls=1,
+            tool_failures=0,
+            seconds=1.0,
+            verified=verified,
+            model_revision="r1",
+            engine_config="cfg",
+        )
+    )
+    return mem
+
+
+def test_verified_history_is_applied_to_routing(tmp_path):
+    r = route(
+        "1から100までの素数を数えよ", ctx(memory=_recorded_memory(tmp_path, True))
+    )
+    assert r.history_applied
+
+
+def test_unverified_history_is_never_applied(tmp_path):
+    r = route(
+        "1から100までの素数を数えよ", ctx(memory=_recorded_memory(tmp_path, False))
+    )
+    assert not r.history_applied
