@@ -177,3 +177,46 @@ def test_acceptance_gate_requires_both_families_drafts_and_restore():
     zero_offered = [{"family": "swift", "draft": {"drafts_offered": 0}},
                     {"family": "muse", "draft": {"drafts_offered": 5}}]
     assert c.acceptance_gate_decision(stop_ok=True, records=zero_offered, restore_ok=True) == "PROCEED"
+
+# ------------------------------------------------------------ reuse of earlier attempts
+
+def _record(**kw):
+    return {"config_id": "a", "status": c.PASSED, "score": 1.0, "fingerprint": {"cmd": "x"}, "attempt": 1,
+            "screening": {"tasks": [{"task": "t1", "passed": True, "error": None},
+                                    {"task": "t2", "passed": False, "error": None}]}, **kw}
+
+
+def _select(*records, fingerprint=None):
+    return c.select_reusable(list(records), lambda cid: fingerprint or {"cmd": "x"}, ["t1", "t2"])
+
+
+def test_verified_attempt_with_identical_fingerprint_is_reused():
+    reusable, rejected = _select(_record())
+    assert list(reusable) == ["a"] and rejected == {}
+
+
+def test_measurements_are_rejected_with_a_reason():
+    tasks = _record()["screening"]["tasks"]
+    cases = {
+        "no fingerprint": _record(fingerprint=None),
+        "fingerprint differs: cmd": _record(fingerprint={"cmd": "old"}),
+        "incomplete tasks: ['t2']": _record(screening={"tasks": tasks[:1]}),
+        "task errors: ['t1']": _record(screening={"tasks": [{**tasks[0], "error": "timeout"}, tasks[1]]}),
+        "status FAILED is retried": _record(status=c.FAILED),
+    }
+    for reason, record in cases.items():
+        reusable, rejected = _select(record)
+        assert reusable == {} and rejected["a"] == reason
+
+
+def test_permanent_block_is_reused_but_campaign_abort_is_retried():
+    blocked = _record(status=c.BLOCKED, reasons=["rank_total=304 exceeds engine limit 256"], screening=None)
+    assert "a" in _select(blocked)[0]
+    aborted = _record(status=c.BLOCKED, reasons=["campaign abort: GPU ownership changed; refuse"], screening=None)
+    assert c.resume_action(aborted) == "retry"
+    assert _select(aborted)[0] == {}
+
+
+def test_later_failure_does_not_discard_an_earlier_valid_measurement():
+    reusable, _ = _select(_record(), _record(status=c.FAILED, attempt=2))
+    assert reusable["a"]["attempt"] == 1

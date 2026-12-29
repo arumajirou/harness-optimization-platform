@@ -1,14 +1,17 @@
-"""Worker orchestration tests: RED-first negative tests for R03/R04/R07/R08.
+"""Worker orchestration tests: whole campaigns against a fake host.
 
-Imports scripts/campaign_worker.py as a module; all I/O seams are injectable.
+Imports scripts/campaign_worker.py as a module; no live service, lease or GPU is touched.
 """
 
 import importlib.util
 import json
 import sys
+import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from recovery_fakes import FakeHost
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -25,76 +28,186 @@ def _load_worker():
 worker = _load_worker()
 
 
-# ------------------------------------------------------------ R08 restoration
+# ------------------------------------------------------------ whole-campaign runs on a fake host
 
-def test_restore_failure_stays_visible_and_does_not_disarm(tmp_path):
-    snap = {"initial_model_ids": ["m-original"], "configs": {}}
-    calls = {"n": 0}
+@pytest.fixture
+def campaign(tmp_path, monkeypatch):
+    """main() against a fake host; the fake watchdog is armed, nothing is launched."""
+    host = FakeHost()
+    host.load("orig-512k")
+    yaml = tmp_path / "router.yaml"
+    yaml.write_text("models: {}\n")
+    monkeypatch.setattr(worker, "HOST", host)
+    monkeypatch.setattr(worker, "STATE_ROOT", tmp_path / "state")
+    monkeypatch.setattr(worker, "ROUTER_YAML", yaml)
+    monkeypatch.setattr(worker, "CONFIG_FILES", {"router_yaml": yaml})
+    monkeypatch.setattr(worker, "STOP", threading.Event())
+    monkeypatch.setattr(worker, "REPAIRS", {"global": 0, "per_task": {}})
+    monkeypatch.setattr(worker, "LOGF", None)
+    monkeypatch.setattr(worker, "STATE", {})
+    monkeypatch.setattr(worker.cs, "gpu_probe", lambda: {})
+    monkeypatch.setattr(worker, "config_fingerprint", lambda e, info: {"cmd": e.config_id})
+    monkeypatch.setattr(worker.wd, "arm", lambda d, h, **kw: None)
+    monkeypatch.setattr(worker.wd, "is_alive", lambda d, h: True)
+    monkeypatch.setattr(worker, "run_config", _passing)
 
-    def failing_post(url, body, timeout):
-        calls["n"] += 1
-        raise OSError("service unreachable")
+    class Run:
+        def __init__(self):
+            self.host = host
 
-    result = worker.restore_initial(
-        snap, tmp_path,
-        http_post=failing_post,
-        router_running=lambda: [],
-        gpu_busy=lambda: [],
-        sleep=lambda _s: None)
-    assert result["ok"] is False
-    assert (tmp_path / "DISARM_WATCHDOG").exists() is False
-    saved = json.loads((tmp_path / "RESTORE_VERIFICATION.json").read_text())
-    assert saved["ok"] is False
+        def __call__(self, *argv):
+            self.rc = worker.main(["--grace", "60", *argv])
+            self.dir = Path((tmp_path / "state" / "run-latest.txt").read_text().strip())
+            self.progress = json.loads((self.dir / "PROGRESS.json").read_text())
+            self.attempts = worker.ev.AttemptStore(self.dir).read_all()
+            return self
 
-
-def test_restore_uses_snapshot_model_not_hardcoded_fallback(tmp_path):
-    seen = {}
-    snap = {"initial_model_ids": ["m-actual-original"], "configs": {}}
-
-    def ok_post(url, body, timeout):
-        seen["model"] = body.get("model")
-        return {"choices": [{"message": {"content": "42"}}]}
-
-    result = worker.restore_initial(
-        snap, tmp_path,
-        http_post=ok_post,
-        router_running=lambda: [{"model": "m-actual-original", "state": "ready"}],
-        gpu_busy=lambda: [],
-        sleep=lambda _s: None)
-    assert result["ok"] is True
-    assert seen["model"] == "m-actual-original"
-    assert (tmp_path / "DISARM_WATCHDOG").exists() is True  # disarmed only after success
+    return Run()
 
 
-def test_restore_without_recorded_model_fails_loudly(tmp_path):
-    snap = {"initial_model_ids": [], "configs": {}}
-    result = worker.restore_initial(
-        snap, tmp_path,
-        http_post=lambda *a, **k: pytest.fail("must not call"),
-        router_running=lambda: [],
-        gpu_busy=lambda: [],
-        sleep=lambda _s: None)
-    assert result["ok"] is False
-    assert "no initial model" in (result.get("error") or "").lower()
-    assert (tmp_path / "DISARM_WATCHDOG").exists() is False
+def _passing(entry, info, deadline):
+    return {"config_id": entry.config_id, "family": entry.family, "variant": entry.variant,
+            "context": entry.context, "status": "PASSED", "score": 1.0,
+            "fingerprint": {"cmd": entry.config_id},
+            "screening": {"tasks": [{"task": t, "passed": True, "error": None} for t in worker.SCREEN_TASKS]}}
 
 
-# ------------------------------------------------------------ R07 independent watchdog
+def test_model_switch_during_grace_leaves_the_other_client_alone(campaign):
+    """The 2026-12-30 failure: another client loaded a different model in the grace period."""
+    campaign.host.at(30, lambda: campaign.host.load("other-512k"))
+    run = campaign()
+    assert run.rc == 1
+    assert run.host.unloads == [] and run.host.signals == [] and run.host.chats == []
+    assert run.host.serving["model"] == "other-512k"
+    assert run.progress["phase"] == "ABORTED_SERVICE_UNTOUCHED" and run.progress["terminal"]
+    assert "MODEL_CHANGED" in run.progress["abort_reason"]
+    assert run.attempts == []  # nothing ran, so nothing claims to be an attempt
 
-def test_watchdog_script_verifies_identity_not_port(tmp_path):
-    path = worker.write_recovery_watchdog(tmp_path, worker_pid=4242)
-    text = Path(path).read_text()
-    assert "starttime" in text
-    assert "identity" in text.lower() or "cmdline" in text
-    # must not kill purely by port: the port lookup may only feed an identity check
-    assert "watchdog_identity" in text or "identity_matches" in text
+
+def test_complete_campaign_restores_the_exact_original(campaign):
+    run = campaign()
+    assert run.rc == 0
+    assert run.progress["phase"] == "COMPLETED"
+    assert run.progress["completed"] == run.progress["total"] == 72
+    assert run.host.unloads == ["orig-512k"] and run.host.serving["model"] == "orig-512k"
+    assert run.progress["restore"]["restored"] is True
+    assert len(run.attempts) == 72
 
 
-def test_watchdog_runs_as_separately_supervised_service(tmp_path):
-    cmd = worker.build_watchdog_command(tmp_path / "watchdog.py", unit_suffix="test123")
-    assert cmd[0].endswith("systemd-run")
-    assert "--user" in cmd
-    assert any("watchdog.py" in c for c in cmd)
+def test_completed_work_with_failed_restoration_is_not_success(campaign):
+    campaign.host.chat_error = "backend gone"
+    run = campaign()
+    assert run.rc == 3
+    assert run.progress["phase"] == "COMPLETED_RESTORE_FAILED"
+    assert "INFERENCE_FAILED" in run.progress["restore"]["reason"]
+
+
+def test_crash_after_stop_still_restores(campaign, monkeypatch):
+    monkeypatch.setattr(worker, "screening_loop", lambda *a, **k: 1 / 0)
+    run = campaign()
+    assert run.rc == 1
+    assert run.progress["phase"] == "ABORTED_RESTORED"
+    assert "ZeroDivisionError" in run.progress["abort_reason"]
+    assert run.host.serving["model"] == "orig-512k"
+
+
+def test_unarmed_watchdog_aborts_before_any_stop(campaign, monkeypatch):
+    def refuse(d, h, **kw):
+        raise worker.wd.WatchdogError("no systemd")
+    monkeypatch.setattr(worker.wd, "arm", refuse)
+    monkeypatch.setattr(worker.wd, "is_alive", lambda d, h: False)
+    run = campaign()
+    assert run.rc == 1 and run.host.unloads == []
+    assert "no systemd" in run.progress["abort_reason"]
+    assert worker.ev.verify_evidence_dir(run.dir) == []  # the worker finalizes when no watchdog can
+
+
+def test_dead_watchdog_stops_the_campaign_and_restores(campaign, monkeypatch):
+    calls = iter([True] + [False] * 100)
+    monkeypatch.setattr(worker.wd, "is_alive", lambda d, h: next(calls))
+    run = campaign()
+    assert run.progress["phase"] == "ABORTED_RESTORED"
+    assert "watchdog" in run.progress["abort_reason"] and run.attempts == []
+
+
+def test_unverifiable_original_refuses_to_start(campaign):
+    campaign.host.models["orig-512k"]["context"] = None
+    run = campaign()
+    assert run.rc == 1 and run.host.unloads == []
+    assert "context" in run.progress["abort_reason"]
+
+
+def test_worker_leaves_hashing_to_the_watchdog(campaign):
+    run = campaign()
+    assert not (run.dir / "SHA256SUMS").exists()
+
+
+def test_foreign_gpu_process_aborts_and_the_config_stays_retryable(campaign, monkeypatch):
+    def contended(entry, info, deadline):
+        raise worker.CampaignAbort("GPU held by foreign process(es) [7]")
+    monkeypatch.setattr(worker, "run_config", contended)
+    run = campaign()
+    assert run.progress["phase"] == "ABORTED_RESTORED"
+    assert len(run.attempts) == 1
+    assert worker.c.resume_action(run.attempts[0]) == "retry"
+
+
+def test_resume_reuses_matching_attempts_without_running_them(campaign, monkeypatch):
+    ran = []
+
+    def first_three(entry, info, deadline):
+        ran.append(entry.config_id)
+        if len(ran) == 4:
+            raise worker.CampaignAbort("lease contention")
+        return _passing(entry, info, deadline)
+
+    monkeypatch.setattr(worker, "run_config", first_three)
+    first = campaign()
+    before = sorted((p, p.read_bytes()) for p in first.dir.rglob("attempts/*/*.json"))
+    source, done = first.dir, list(ran[:3])
+    ran.clear()
+    ran.extend(["-"] * 4)
+    campaign.host.sleep(1)
+    monkeypatch.setattr(worker, "campaign_stamp", lambda: "second")
+    second = campaign("--resume", str(source))
+    assert second.progress["phase"] == "COMPLETED"
+    assert not set(done) & set(ran) and len(ran) == 4 + 69
+    reused = [a for a in second.attempts if a.get("reused_from")]
+    assert sorted(a["config_id"] for a in reused) == sorted(done)
+    assert all(a["reused_from"]["campaign"] == str(source) for a in reused)
+    assert before == sorted((p, p.read_bytes()) for p in source.rglob("attempts/*/*.json"))
+
+
+def test_acceptance_restores_then_a_refused_second_stop_keeps_the_restored_state(campaign, monkeypatch):
+    enumerate_matrix = worker.c.enumerate_matrix
+    monkeypatch.setattr(worker.c, "enumerate_matrix",
+                        lambda t: [replace(e, registered=True) for e in enumerate_matrix(t)])
+    monkeypatch.setattr(worker, "run_config",
+                        lambda e, i, d: {**_passing(e, i, d), "draft": {"drafts_offered": 5}})
+    restore = worker.restore_original
+
+    def restore_then_switch():
+        result = restore()
+        campaign.host.load("other-512k")
+        return result
+
+    monkeypatch.setattr(worker, "restore_original", restore_then_switch)
+    run = campaign("--acceptance-first")
+    assert len(run.attempts) == 2 and run.host.unloads == ["orig-512k"]
+    assert run.progress["phase"] == "ABORTED_RESTORED"
+    assert "MODEL_CHANGED" in run.progress["abort_reason"]
+
+
+def test_sigterm_during_grace_leaves_the_service_untouched(campaign):
+    campaign.host.at(10, lambda: worker.STOP.set())
+    run = campaign()
+    assert run.progress["phase"] == "ABORTED_SERVICE_UNTOUCHED"
+    assert run.host.unloads == [] and run.host.now < 60
+
+
+def test_lease_script_is_hashed_from_its_real_location():
+    path = worker.CONFIG_FILES["lease_script"]
+    assert str(path).endswith(".local/state/model-launchers/verified-contexts/with-gpu-lease.sh")
 
 
 # ------------------------------------------------------------ duplicate worker
@@ -110,30 +223,6 @@ def test_duplicate_worker_refuses_second_instance(tmp_path):
     lock3.close()
 
 
-# ------------------------------------------------------------ active inference guard
-
-def test_quiescent_refuses_when_requests_active():
-    state = {"n": [{"time": 1.0}, {"time": 2.0}]}
-
-    def getter(url, timeout):
-        return {"live": {"state": "idle"}, "requests": list(state["n"])}
-
-    # stable: no new requests between the two samples
-    assert worker.quiescent(19199, metrics_getter=getter, sleep=lambda _s: None) is True
-
-    # a request arrives during the observation window -> refuse to stop
-    def grow(_s):
-        state["n"].append({"time": 3.0})
-
-    assert worker.quiescent(19199, metrics_getter=getter, sleep=grow) is False
-
-    # engine busy -> refuse even when counts are stable
-    def busy(url, timeout):
-        return {"live": {"state": "busy"}, "requests": []}
-
-    assert worker.quiescent(19199, metrics_getter=busy, sleep=lambda _s: None) is False
-
-
 # ------------------------------------------------------------ R04 bounded GPU wait
 
 def test_gpu_wait_never_exceeds_two_retries(tmp_path):
@@ -141,3 +230,23 @@ def test_gpu_wait_never_exceeds_two_retries(tmp_path):
     from optimizer_platform.modules.benchmarks import campaign as c
     assert c.gpu_wait_action(retries_used=0, remaining_s=600.0, deadline_remaining_s=3600.0) == "WAIT"
     assert c.gpu_wait_action(retries_used=2, remaining_s=600.0, deadline_remaining_s=3600.0) == "ABORT"
+
+
+def test_a_live_process_that_never_reports_healthy_is_a_launch_failure(campaign, monkeypatch):
+    class Alive:
+        pid = 1
+
+        def poll(self):
+            return None
+
+    class Nothing:
+        def add_tree(self, host, pid):
+            pass
+
+    def refuse(*args, **kwargs):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(worker, "owned", Nothing)
+    monkeypatch.setattr(worker, "http_json", refuse)
+    monkeypatch.setattr(worker.time, "sleep", lambda s: None)
+    assert worker.wait_service(1, Alive(), 0.05) is False

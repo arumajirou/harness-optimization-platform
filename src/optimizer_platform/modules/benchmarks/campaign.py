@@ -240,6 +240,8 @@ def classify_blocked_reason(reasons) -> str:
     Unknown reasons classify as permanent: never burn retries on them.
     """
     text = " ".join(str(r).lower() for r in (reasons or ()))
+    if text.startswith("campaign abort"):
+        return "transient"  # contention for the host says nothing about this configuration
     if any(m in text for m in _PERMANENT_MARKERS):
         return "permanent"
     if any(m in text for m in _TRANSIENT_MARKERS):
@@ -255,6 +257,46 @@ def resume_action(rec: dict) -> str:
     if status == BLOCKED:
         return "retry" if classify_blocked_reason(rec.get("reasons") or ()) == "transient" else "keep"
     return "retry"  # FAILED / TIMED_OUT / NOT_EXECUTED / ATTEMPTED / PLANNED
+
+
+def _reuse_problem(record: dict, fingerprint: dict, task_names: list[str]) -> str | None:
+    """Why this attempt cannot stand for a new measurement, or None."""
+    if resume_action(record) == "retry":
+        return f"status {record.get('status')} is retried"
+    recorded = record.get("fingerprint")
+    if not recorded:
+        return "no fingerprint"
+    changed = sorted(k for k in fingerprint.keys() | recorded.keys() if fingerprint.get(k) != recorded.get(k))
+    if changed:
+        return f"fingerprint differs: {', '.join(changed)}"
+    if record.get("status") == BLOCKED:
+        return None
+    tasks = {t.get("task"): t for t in (record.get("screening") or {}).get("tasks") or []}
+    missing = [n for n in task_names if tasks.get(n, {}).get("passed") is None]
+    if missing:
+        return f"incomplete tasks: {missing}"
+    errors = [n for n in task_names if tasks[n].get("error")]
+    return f"task errors: {errors}" if errors else None
+
+
+def select_reusable(records: list[dict], fingerprint_of, task_names: list[str]) -> tuple[dict, dict]:
+    """Split earlier attempts into {config_id: reusable record} and {config_id: rejection reason}.
+
+    The newest valid attempt wins; a later failure does not invalidate it.
+    """
+    by_config: dict[str, list[dict]] = {}
+    for record in records:
+        by_config.setdefault(str(record.get("config_id")), []).append(record)
+    reusable, rejected = {}, {}
+    for cid, attempts in by_config.items():
+        fingerprint = fingerprint_of(cid)
+        problems = [(_reuse_problem(r, fingerprint, task_names), r) for r in reversed(attempts)]
+        valid = next((r for problem, r in problems if problem is None), None)
+        if valid is not None:
+            reusable[cid] = valid
+        else:
+            rejected[cid] = str(problems[0][0])
+    return reusable, rejected
 
 
 def dedupe_latest(records: list[dict]) -> list[dict]:

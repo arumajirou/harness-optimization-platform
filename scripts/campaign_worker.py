@@ -6,16 +6,21 @@ speculative-decoding evidence, screening tasks, restoration and reporting.
 Supervised by an independently launched systemd user service (watchdog),
 never by a bare child process of the worker itself.
 
-Recovery invariants (R01-R11):
-  * ownership verified before any stop/kill (ancestry, starttime, exe, cgroup)
-  * stop failure or shared GPU ownership failure aborts the WHOLE campaign
-  * GPU waits bounded (2 retries) and clamped to the remaining deadline
-  * nvidia-smi probe failure is UNKNOWN, never FREE; leases only probed
-  * cleanup tracks the full owned process tree, including setsid escapees
-  * restoration uses the recorded initial model only; DISARM only after ok
-  * monotonic global deadline (<=36000s, 1800s reserve); timeouts clamped
-  * resume keeps verified results, retries transient BLOCKED, appends only
-  * SHA256SUMS finalized once, after writers stopped, excluding itself
+Recovery invariants:
+  * the served model is rediscovered and verified right before a planned stop;
+    if another client changed it, nothing is touched and the campaign aborts
+  * a restoration is owed only after a stop was announced, and then always run
+  * the watchdog is an independent systemd unit; without it nothing is stopped
+  * stop failure or shared GPU/lease ownership failure aborts the WHOLE campaign
+  * UNKNOWN probe results are never FREE; leases are observed, never locked
+  * launched processes are tracked by (pid, start time) until they are dead
+  * one monotonic deadline (<=36000s, 1800s reserve) bounds the work;
+    restoration has its own budget and cannot be starved by an overrun
+  * every attempt is an immutable file; resume reuses matching measurements
+  * exactly one terminal state in PROGRESS.json; evidence is hashed by the
+    watchdog after the worker and all engines have exited
+
+Exit codes: 0 completed, 1 aborted, 2 duplicate worker, 3 restoration failed.
 """
 
 from __future__ import annotations
@@ -25,7 +30,6 @@ import fcntl
 import json
 import os
 import shlex
-import shutil
 import signal
 import subprocess
 import sys
@@ -33,6 +37,7 @@ import threading
 import time
 import traceback
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 HOME = Path.home()
@@ -40,7 +45,11 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
 from optimizer_platform.modules.benchmarks import campaign as c  # noqa: E402
+from optimizer_platform.integrations.benchmarks import campaign_evidence as ev  # noqa: E402
 from optimizer_platform.integrations.benchmarks import campaign_service as cs  # noqa: E402
+from optimizer_platform.integrations.benchmarks import campaign_watchdog as wd  # noqa: E402
+from optimizer_platform.integrations.benchmarks import service_recovery as sr  # noqa: E402
+from optimizer_platform.integrations.benchmarks.host_probe import HostProbe  # noqa: E402
 
 RUN_CODE = HOME / ".local/state/multi-model-adapter-optimization/run/code"
 sys.path.insert(0, str(RUN_CODE))
@@ -57,11 +66,22 @@ BASALT_SRC = HOME / ".local/opt/basalt/src"
 BASALT_REL = HOME / ".local/opt/basalt/releases/v0.12.0"
 DATASET_ROOT = Path("/mnt/e/env/harness/benchmark-runtime/datasets")
 STATE_ROOT = HOME / ".local/state/adapter-spec-benchmark"
+CONFIG_FILES = {
+    "router_yaml": ROUTER_YAML,
+    "opencode_json": OPENCODE_JSON,
+    "lease_script": HOME / ".local/state/model-launchers/verified-contexts/with-gpu-lease.sh",
+    "engine_src_binary": BASALT_SRC / "bin/basalt",
+    "engine_rel_binary": BASALT_REL / "bin/basalt",
+}
 
 BUDGET_MAX = 36000.0
 RESERVE = 1800.0
 GRACE_DEFAULT = 480.0
 PORT = 19400
+STOP_POLICY = sr.StopPolicy()
+RESTORE_POLICY = sr.RestorePolicy()
+WATCHDOG_MARGIN = 900.0  # beyond budget and restoration before the worker counts as hung
+PROTOCOL_VERSION = 1  # raise when run_config/run_task measure something different
 MAX_LAUNCH_TRIES = 2
 MAX_REPAIRS_GLOBAL = 20
 MAX_REPAIRS_TASK = 5
@@ -79,8 +99,9 @@ STOP = threading.Event()
 LOGF = None
 D: Path = STATE_ROOT  # campaign dir, set in main
 REPAIRS = {"global": 0, "per_task": {}}
-OWNED_PIDS: set[int] = set()
+STATE: dict = {}  # merged telemetry behind RUN_STATE.json and PROGRESS.json
 SCANNER = None  # lazy cs.real_proc_scanner()
+HOST = None  # lazy HostProbe; tests inject a fake host
 
 
 class CampaignAbort(Exception):
@@ -94,9 +115,20 @@ def scanner():
     return SCANNER
 
 
+def host():
+    global HOST
+    if HOST is None:
+        HOST = HostProbe(router_url=ROUTER, router_unit=ROUTER_SERVICE, lease_paths=LEASE_PATHS)
+    return HOST
+
+
+def owned() -> wd.OwnedProcesses:
+    return wd.OwnedProcesses(D)
+
+
 def now() -> float:
     """Monotonic clock: the deadline never depends on wall-clock adjustments."""
-    return time.monotonic()
+    return host().monotonic()
 
 
 def iso() -> str:
@@ -111,38 +143,30 @@ def log(msg: str) -> None:
         LOGF.flush()
 
 
-def wj(path: Path, obj) -> None:
-    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1))
-    os.replace(tmp, path)
-
-
-def wtxt(path: Path, text: str) -> None:
-    """Atomic plain-text write (R11: state updates never tear)."""
-    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
-    tmp.write_text(text)
-    os.replace(tmp, path)
+wj = ev.atomic_write_json
+wtxt = ev.atomic_write_text
 
 
 def rj(path: Path, default=None):
-    try:
-        return json.loads(Path(path).read_text())
-    except Exception:
-        return default
+    return ev.read_json(path, default)
 
 
-def append_result(rec: dict) -> None:
+def append_result(rec: dict) -> dict:
+    """The immutable attempt file is the record; results.jsonl is a convenience log."""
+    saved = ev.AttemptStore(D).write(rec)
     with open(D / "results.jsonl", "a") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    wtxt(D / "run-latest.txt", str(D) + "\n")
+        fh.write(json.dumps(saved, ensure_ascii=False) + "\n")
+    return saved
 
 
-def state_update(**kw) -> dict:
-    st = rj(D / "RUN_STATE.json", {}) or {}
-    st.update(kw)
-    st["updated"] = iso()
-    wj(D / "RUN_STATE.json", st)
-    return st
+def state_update(*, terminal: bool = False, **kw) -> None:
+    """Publish PROGRESS.json (and the RUN_STATE.json telemetry) atomically."""
+    STATE.update(kw)
+    fields = {k: v for k, v in STATE.items() if k != "phase"}
+    doc = ev.write_progress(D / "PROGRESS.json", phase=STATE.get("phase", "STARTING"),
+                            terminal=terminal, campaign=str(D), **fields)
+    wj(D / "RUN_STATE.json", doc)
+    wd.mirror_progress(str(STATE_ROOT / "PROGRESS.json"), doc, claim=True)
 
 
 def http_json(url: str, data: dict | None = None, timeout: float = 30.0):
@@ -184,83 +208,30 @@ def note_repair(task_key: str) -> bool:
 
 # ---------------------------------------------------------------- preflight
 
-def router_running_list() -> list[dict]:
-    try:
-        return http_json(ROUTER + "/running", timeout=10).get("running", [])
-    except Exception:
-        return []
-
-
-def router_main_pid() -> int | None:
-    """R02: the managed router's MainPID from systemd, not from a port guess."""
-    try:
-        out = subprocess.run(["systemctl", "--user", "show", ROUTER_SERVICE,
-                              "-p", "MainPID", "--value"],
-                             capture_output=True, text=True, timeout=10).stdout.strip()
-        return int(out) if out.isdigit() and int(out) > 0 else None
-    except Exception:
-        return None
-
-
-def service_pid(port: int) -> int | None:
-    try:
-        out = subprocess.run(["ss", "-H", "-lntp", f"sport = :{port}"],
-                             capture_output=True, text=True, timeout=10).stdout
-        for tok in out.split():
-            if "pid=" in tok:
-                return int(tok.split("pid=")[1].split(",")[0])
-    except Exception:
-        pass
-    return None
-
-
-def capture_service_identity(port: int) -> dict | None:
-    """Snapshot the live listener's identity for later ownership verification."""
-    pid = service_pid(port)
-    if not pid:
-        return None
-    reader = cs.ProcReader()
-    stat = reader.stat(pid) or ""
-    return {"pid": pid, "starttime": cs.parse_starttime(stat),
-            "exe": reader.exe(pid), "cgroup": reader.cgroup(pid),
-            "cmdline": (reader.cmdline(pid) or "")[:200]}
-
-
-def capture_initial_state(deadline: c.Deadline | None = None) -> dict:
-    running = router_running_list()
-    services_by_port: dict[str, dict] = {}
-    for run in running:
-        cmd = str(run.get("cmd", "")) + " " + str(run.get("proxy", ""))
-        port = None
-        for tok in shlex.split(cmd):
-            if tok.isdigit() and 1024 < int(tok) < 65536:
-                port = int(tok)
-                break
-        if port:
-            ident = capture_service_identity(port)
-            if ident:
-                ident["model"] = run.get("model")
-                services_by_port[str(port)] = ident
-    router_pid = router_main_pid()
-    router_cgroup = cs.ProcReader().cgroup(router_pid) if router_pid else None
-    snap = {
+def capture_initial_state() -> tuple[sr.Discovery, dict[str, str]]:
+    """Verified original service plus the config hashes restoration must still match."""
+    found = sr.discover(host())
+    hashes = {str(p): host().config_hash(str(p)) for p in CONFIG_FILES.values()}
+    wj(D / "snapshot.json", {
         "captured_at": iso(),
-        "router_running": running,
-        "initial_model_ids": [r.get("model") for r in running],
-        "router_main_pid": router_pid,
-        "router_cgroup": router_cgroup,
-        "services_by_port": services_by_port,
-        "configs": {
-            "router_yaml": sha(ROUTER_YAML),
-            "opencode_json": sha(OPENCODE_JSON),
-            "lease_script": sha(LEASE_PATHS[0].parent.parent / "model-launchers/verified-contexts/with-gpu-lease.sh"),
-            "engine_src_binary": sha(BASALT_SRC / "bin/basalt"),
-            "engine_rel_binary": sha(BASALT_REL / "bin/basalt"),
-        },
+        "original": found.service.to_dict() if found.service else None,
+        "failures": [str(f) for f in found.failures],
+        "router_models": list(found.running_models),
+        "router_capabilities": vars(host().router_capabilities()),
+        "config_hashes": hashes,
         "gpu": cs.gpu_probe(),
-    }
-    wj(D / "snapshot.json", snap)
-    return snap
+    })
+    return found, {p: h for p, h in hashes.items() if h}
+
+
+def unverifiable(found: sr.Discovery) -> str | None:
+    """Why this service could not be restored exactly, so must not be stopped."""
+    if found.service is None:
+        return found.reason
+    if not found.service.context or not found.service.engine_model:
+        return (f"original context/model identity unknown (context={found.service.context}, "
+                f"engine_model={found.service.engine_model})")
+    return None
 
 
 def entry_config_path(entry) -> Path | None:
@@ -307,6 +278,35 @@ def resolve_entry(entry) -> dict:
     return info
 
 
+_HASHES: dict[str, dict] = {}
+
+
+def cached_sha(path: Path, head_mb: int = 0) -> dict:
+    key = f"{path}:{head_mb}"
+    if key not in _HASHES:
+        _HASHES[key] = sha(path, head_mb)
+    return _HASHES[key]
+
+
+def engine_binary(info: dict) -> Path:
+    return (BASALT_REL if info["engine"] == "v0.12.0" else BASALT_SRC) / "bin/basalt"
+
+
+def config_fingerprint(entry, info: dict) -> dict:
+    """Everything that changes what a measurement means. Equal means reusable."""
+    return {
+        "protocol": PROTOCOL_VERSION,
+        "cmd": entry.cmd,
+        "context": entry.context,
+        "config_sha256": info.get("config_sha256"),
+        "engine_binary": cached_sha(engine_binary(info)).get("sha256"),
+        "model": cached_sha(Path(info["model_file"]), 16) if info.get("model_file") else None,
+        "adapters": [cached_sha(Path(a)) for a in info.get("adapters", [])],
+        "tasks": SCREEN_TASKS,
+        "graders_sha256": cached_sha(RUN_CODE / "tasks.py").get("sha256"),
+    }
+
+
 def spec_variant(entry, info: dict, deadline: c.Deadline | None = None) -> Path | None:
     """A config JSON with speculative decoding enabled, validated by the real CLI."""
     cfg_path = info.get("config_path")
@@ -342,20 +342,6 @@ def launch_cmd(entry, port: int) -> tuple[list[str], str | None]:
     return parts, cwd
 
 
-def expected_exe(cmd: str) -> str | None:
-    """The executable the router spawns for this model (after the lease wrapper)."""
-    try:
-        parts = shlex.split(cmd)
-    except ValueError:
-        return None
-    if "--" in parts:
-        parts = parts[parts.index("--") + 1:]
-    for tok in parts:
-        if tok.startswith("/") and ("python" in tok or "basalt" in tok):
-            return tok
-    return None
-
-
 def wait_service(port: int, proc: subprocess.Popen, timeout_s: float,
                  deadline: c.Deadline | None = None) -> bool:
     """Health poll that gives up early when the process dies (load failure)."""
@@ -364,81 +350,49 @@ def wait_service(port: int, proc: subprocess.Popen, timeout_s: float,
     while time.monotonic() < end:
         if proc.poll() is not None:
             return False
+        owned().add_tree(host(), proc.pid)
         try:
             if http_json(f"http://127.0.0.1:{port}/health", timeout=5).get("status") == "ok":
                 return True
         except Exception:
             pass
         time.sleep(2)
-    return proc.poll() is None
+    return False
 
 
-def quiescent(port: int, *, metrics_getter=None, sleep=time.sleep, seconds: float = 5.0) -> bool:
-    """No active inference requests: engine idle and request count stable."""
-    getter = metrics_getter or (lambda url, timeout: http_json(url, timeout=timeout))
-    try:
-        m1 = getter(f"http://127.0.0.1:{port}/metrics", 10)
-        sleep(seconds)
-        m2 = getter(f"http://127.0.0.1:{port}/metrics", 10)
-    except Exception:
-        return False
-    return (m2.get("live", {}).get("state") == "idle"
-            and len(m2.get("requests", [])) == len(m1.get("requests", [])))
+def planned_stop(original: sr.ServiceObservation, config_hashes: dict[str, str],
+                 deadline: c.Deadline) -> None:
+    """Stop the original service, or abort the campaign with the exact reason."""
+    policy = sr.StopPolicy(STOP_POLICY.quiet_seconds, clamp(STOP_POLICY.timeout_seconds, deadline),
+                           STOP_POLICY.poll_seconds)
+    if not wd.is_alive(D, host()):
+        raise CampaignAbort("watchdog is not running; refusing to stop the service")
+    previous = wd.recovery_state(D)
+    report = sr.stop_service(original, host(), policy,
+                             on_intent=lambda _target: wd.require_restoration(D, original, config_hashes))
+    if not report.acted and wd.recovery_state(D) != previous:
+        wd.withdraw_restoration(D, previous)
+    number = len(list(D.glob("stop-report-*.json"))) + 1
+    wj(D / f"stop-report-{number:02d}.json", report.to_dict())
+    state_update(phase="SERVICE_STOPPED" if report.stopped else "STOP_FAILED",
+                 stop={"stopped": report.stopped, "acted": report.acted, "method": report.method,
+                       "reason": report.reason or None})
+    log(f"planned stop stopped={report.stopped} acted={report.acted} {report.reason}")
+    if not report.stopped:
+        raise CampaignAbort(f"planned stop failed: {report.reason}")
 
 
-def stop_initial(snap: dict, *, deadline: c.Deadline | None = None,
-                 proc_reader=None) -> tuple[bool, list[str]]:
-    """Planned stop of the managed service: R02 ownership verified, quiescence checked.
-
-    Ownership = router MainPID ancestry + captured starttime + exe + cgroup.
-    Refusals are recorded reasons; nothing is killed without verified identity.
-    Returns (stopped, reasons).
-    """
-    reader = proc_reader or cs.ProcReader()
-    router_pid = snap.get("router_main_pid") or router_main_pid()
-    services = snap.get("services_by_port") or {}
-    stopped = False
-    reasons: list[str] = []
-    for run in snap.get("router_running", []):
-        cmd = run.get("cmd", "")
-        port = None
-        for tok in shlex.split(cmd):
-            if tok.isdigit() and 1024 < int(tok) < 65536:
-                port = int(tok)
-                break
-        if not port:
-            continue
-        pid = service_pid(port)
-        if not pid:
-            continue
-        ident = services.get(str(port))
-        if not ident:
-            reasons.append(f"REFUSE stop :{port} pid {pid}: no captured identity")
-            continue
-        ok, reason = cs.verify_service_identity(
-            pid, router_pid=router_pid, proc=reader,
-            expected_exe=ident.get("exe"), captured_starttime=ident.get("starttime"),
-            expected_cgroup=snap.get("router_cgroup"))
-        if not ok:
-            reasons.append(f"REFUSE stop :{port} pid {pid}: {reason}")
-            continue
-        if not quiescent(port):
-            reasons.append(f"REFUSE stop :{port} pid {pid}: active inference requests")
-            continue
-        log(f"stopping managed service :{port} pid {pid} (identity verified)")
-        try:
-            os.killpg(os.getpgid(pid), signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        stopped = True
-    if stopped:
-        # bounded drain wait, clamped to the remaining budget (R04/R09)
-        end = time.monotonic() + clamp(240.0, deadline)
-        while time.monotonic() < end and not STOP.is_set():
-            if cs.gpu_busy() == []:
-                break
-            time.sleep(2)
-    return stopped, reasons
+def restore_original() -> dict | None:
+    """Pay back an announced stop; ``None`` when nothing was ever stopped."""
+    state = wd.recovery_state(D)
+    if not state.get("restore_needed") or state.get("restored"):
+        return None
+    survivors = owned().terminate(host())
+    if survivors:
+        log(f"owned processes survived SIGKILL: {[p.pid for p in survivors]}")
+    result = wd.restore_recorded(D, host(), RESTORE_POLICY, by="worker")
+    log(f"restore restored={result['restored']} {result['reason'] or ''}")
+    return result
 
 
 # ---------------------------------------------------------------- tasks
@@ -580,28 +534,33 @@ def chat_model_name(entry, info: dict, metrics: dict) -> str:
     return cs.engine_state(metrics).get("model") or "plain"
 
 
-def check_leases_free(deadline: c.Deadline | None = None) -> None:
-    """R05: both existing GPU leases must be free; the worker never holds them
-    (the launcher acquires them), it only probes. Contention aborts the campaign."""
-    reasons = cs.validate_leases(LEASE_PATHS)
-    if reasons:
-        raise CampaignAbort("lease contention: " + "; ".join(reasons))
+def check_leases_free() -> None:
+    """Both GPU leases must be free; the launcher acquires them, the worker only looks."""
+    held = [s for s in map(host().lease, host().lease_paths) if s.state != "FREE"]
+    if held:
+        raise CampaignAbort("lease contention: " + "; ".join(
+            f"{s.path} {s.state} by {list(s.holders)}" for s in held))
 
 
 def gpu_gate(deadline: c.Deadline, retries_used: int) -> None:
-    """R03/R04/R05: shared GPU ownership failure stops the ENTIRE campaign.
+    """Shared GPU ownership failure stops the ENTIRE campaign.
 
     UNKNOWN (probe failure) is never FREE. Foreign processes abort. Own
     leftovers get a bounded wait: max two retries, clamped to the deadline.
     """
-    busy = cs.gpu_busy()
-    if busy is None:
-        raise CampaignAbort("GPU probe UNKNOWN (nvidia-smi failure); refusing to treat as FREE")
+    def busy_pids() -> list[int]:
+        apps = host().gpu_apps()
+        if apps is None:
+            raise CampaignAbort("GPU probe UNKNOWN (nvidia-smi failure); refusing to treat as FREE")
+        mine = {p.pid for p in owned().alive(host())}
+        foreign = [pid for pid, _ in apps if pid not in mine]
+        if foreign:
+            raise CampaignAbort(f"GPU held by foreign process(es) {foreign}; whole campaign stops")
+        return [pid for pid, _ in apps]
+
+    busy = busy_pids()
     if not busy:
         return
-    foreign = [pid for pid, _ in busy if pid not in OWNED_PIDS]
-    if foreign:
-        raise CampaignAbort(f"GPU held by foreign process(es) {foreign}; whole campaign stops")
     remaining = deadline.remaining(now())
     wait_s = min(600.0, remaining)
     if c.gpu_wait_action(retries_used=retries_used, remaining_s=wait_s,
@@ -610,56 +569,34 @@ def gpu_gate(deadline: c.Deadline, retries_used: int) -> None:
     deadline.note_retry(now())
     note_repair("gpu_wait")
     log(f"GPU busy with owned leftovers {busy}; bounded wait {wait_s:.0f}s")
-    end = time.monotonic() + wait_s
-    while time.monotonic() < end and not STOP.is_set():
-        b = cs.gpu_busy()
-        if b == []:
+    end = now() + wait_s
+    while now() < end and not STOP.is_set():
+        if not busy_pids():
             return
-        if b is None or any(pid not in OWNED_PIDS for pid, _ in b):
-            raise CampaignAbort("GPU ownership changed during wait; campaign stops")
-        time.sleep(5)
+        host().sleep(5)
     raise CampaignAbort("GPU not free within bounded wait")
 
 
-def record_service_identity(port: int, model_id: str) -> None:
-    """Give the independent watchdog the identity of the service we launched (R07)."""
-    ident = capture_service_identity(port)
-    if ident:
-        ident["model"] = model_id
-        ident["recorded_at"] = iso()
-        wj(D / "service-identity.json", ident)
-        OWNED_PIDS.add(ident["pid"])
+def cleanup_service(proc: subprocess.Popen | None) -> None:
+    """Stop the FULL owned tree; a parent exiting proves nothing about GPU children.
 
-
-def cleanup_service(proc: subprocess.Popen | None, deadline: c.Deadline | None = None) -> None:
-    """R06: kill the FULL owned tree; a parent exiting proves nothing about GPU children."""
+    Whatever survives stays registered, so gpu_gate, restoration and the
+    watchdog still know it is ours.
+    """
     if proc is None:
         return
-    try:
-        tree = cs.tracked_pids(proc.pid, scanner=scanner())
-    except Exception:
-        tree = set()
-    cs.stop_tree_deep(proc, scanner=scanner(), grace=clamp(5.0, deadline))
-    OWNED_PIDS.discard(proc.pid)
-    OWNED_PIDS.update(tree)
-    # wait until no owned pid remains on the GPU, bounded
-    end = time.monotonic() + clamp(120.0, deadline)
-    while time.monotonic() < end:
-        busy = cs.gpu_busy()
-        if busy is None:
-            time.sleep(1)
-            continue
-        if not any(pid in OWNED_PIDS for pid, _ in busy):
-            break
-        time.sleep(1)
-    OWNED_PIDS.intersection_update(tree | {proc.pid})
-    OWNED_PIDS.difference_update(tree)
+    owned().add_tree(host(), proc.pid)
+    cs.stop_tree_deep(proc, scanner=scanner())
+    survivors = owned().terminate(host())
+    if survivors:
+        log(f"owned processes still alive: {[p.pid for p in survivors]}")
 
 
 def run_config(entry, info: dict, deadline: c.Deadline) -> dict:
     rec = {"config_id": entry.config_id, "family": entry.family, "variant": entry.variant,
            "profile": entry.profile, "context": entry.context, "status": c.ATTEMPTED,
-           "started": iso(), "run_id": f"{entry.config_id}-{int(time.time())}"}
+           "started": iso(), "run_id": f"{entry.config_id}-{int(time.time())}",
+           "fingerprint": config_fingerprint(entry, info)}
     if not entry.registered:
         rec.update(status=c.BLOCKED, reasons=["model registration not found; not invented"])
         return rec
@@ -686,7 +623,7 @@ def run_config(entry, info: dict, deadline: c.Deadline) -> dict:
             return rec
         gpu_gate(deadline, gpu_retries)
         gpu_retries += 1
-        check_leases_free(deadline)
+        check_leases_free()
         argv, cwd = launch_cmd(entry, port)
         if variant:
             joined = " ".join(argv)
@@ -697,17 +634,16 @@ def run_config(entry, info: dict, deadline: c.Deadline) -> dict:
             lf.flush()
             proc = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT,
                                     cwd=cwd, start_new_session=True)
-        OWNED_PIDS.add(proc.pid)
+        owned().add_tree(host(), proc.pid)
         if wait_service(port, proc, clamp(900 if entry.context >= 262144 else 480, deadline), deadline):
             launched = True
-            record_service_identity(port, entry.config_id)
             break
         log(f"launch failed {entry.config_id} attempt {attempt}")
         note_repair(entry.config_id)
         deadline.note_retry(now())
         if proc.poll() is not None:
             rec["load_failure"] = log_path.read_text(errors="replace")[-800:]
-        cleanup_service(proc, deadline)
+        cleanup_service(proc)
         proc = None
     if not launched:
         rec.update(status=c.FAILED, reasons=["service did not become healthy"], finished=iso())
@@ -716,12 +652,11 @@ def run_config(entry, info: dict, deadline: c.Deadline) -> dict:
         metrics = http_json(f"http://127.0.0.1:{port}/metrics", timeout=clamp(20.0, deadline))
         eng = cs.engine_state(metrics)
         rec["engine"] = eng
-        engine_bin = BASALT_REL / "bin/basalt" if info["engine"] == "v0.12.0" else BASALT_SRC / "bin/basalt"
         rec["engine_revision"] = {"engine": eng.get("engine"), "commit": eng.get("commit"),
-                                  "binary": sha(engine_bin)}
+                                  "binary": cached_sha(engine_binary(info))}
         rec["model_file"] = info.get("model_file")
-        rec["model_hash"] = sha(Path(info["model_file"]), head_mb=16) if info.get("model_file") else None
-        rec["adapter_hashes"] = [sha(Path(a)) for a in info.get("adapters", [])]
+        rec["model_hash"] = cached_sha(Path(info["model_file"]), 16) if info.get("model_file") else None
+        rec["adapter_hashes"] = [cached_sha(Path(a)) for a in info.get("adapters", [])]
         model_ids = [m.get("id") for m in metrics.get("models") or []]
         reasons = c.classify_load(
             expected_adapters=tuple(info.get("adapters", ())),
@@ -751,15 +686,15 @@ def run_config(entry, info: dict, deadline: c.Deadline) -> dict:
             return rec
         time.sleep(1)
         metrics2 = http_json(f"http://127.0.0.1:{port}/metrics", timeout=clamp(20.0, deadline))
-        ev = cs.draft_evidence(metrics2, after_epoch=probe_start)
-        rec["draft"] = ev
-        if not ev["drafts_offered"]:
+        draft = cs.draft_evidence(metrics2, after_epoch=probe_start)
+        rec["draft"] = draft
+        if not draft["drafts_offered"]:
             rec.update(status=c.BLOCKED,
                        reasons=["no draft tokens proposed (spec not active); no spec=0 fallback"])
             return rec
-        rec["draft_acceptance"] = ev["draft_acceptance"]
-        rec["decode_tps"] = ev["decode_tok_s"]
-        rec["prefill_tok_s"] = ev["prefill_tok_s"]
+        rec["draft_acceptance"] = draft["draft_acceptance"]
+        rec["decode_tps"] = draft["decode_tok_s"]
+        rec["prefill_tok_s"] = draft["prefill_tok_s"]
         screening = run_screening(port, served, SCREEN_TASKS, deadline=deadline)
         rec["screening"] = screening
         rec["score"] = screening["score"]
@@ -782,7 +717,7 @@ def run_config(entry, info: dict, deadline: c.Deadline) -> dict:
         rec["status"] = c.PASSED if screening["score"] == 1.0 else c.PARTIAL
         rec["finished"] = iso()
     finally:
-        cleanup_service(proc, deadline)
+        cleanup_service(proc)
     return rec
 
 
@@ -832,7 +767,7 @@ def run_screening_port(entry, info, task_names, deadline: c.Deadline) -> dict:
     proc = None
     try:
         gpu_gate(deadline, 0)
-        check_leases_free(deadline)
+        check_leases_free()
         argv, cwd = launch_cmd(entry, port)
         variant = spec_variant(entry, info, deadline)
         if variant and "launch-basalt.py" in " ".join(argv):
@@ -840,12 +775,11 @@ def run_screening_port(entry, info, task_names, deadline: c.Deadline) -> dict:
         log_path = D / "logs" / (entry.config_id + ".detailed.log")
         with open(log_path, "a") as lf:
             proc = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT, cwd=cwd, start_new_session=True)
-        OWNED_PIDS.add(proc.pid)
+        owned().add_tree(host(), proc.pid)
         if not wait_service(port, proc, clamp(900.0, deadline), deadline):
             return {"config_id": entry.config_id, "family": entry.family, "variant": entry.variant,
                     "context": entry.context, "status": c.FAILED,
                     "reasons": ["detailed service did not become healthy"]}
-        record_service_identity(port, entry.config_id)
         metrics = http_json(f"http://127.0.0.1:{port}/metrics", timeout=clamp(20.0, deadline))
         model = chat_model_name(entry, info, metrics)
         screening = run_screening(port, model, task_names, deadline=deadline)
@@ -854,282 +788,21 @@ def run_screening_port(entry, info, task_names, deadline: c.Deadline) -> dict:
                 "screening": screening, "score": screening["score"],
                 "samples": screening["ran"], "finished": iso()}
     finally:
-        cleanup_service(proc, deadline)
+        cleanup_service(proc)
 
 
-# ---------------------------------------------------------------- restoration (R08)
+# ---------------------------------------------------------------- watchdog
 
-def default_http_post(url: str, body: dict, timeout: float):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())
-
-
-def restore_initial(snap: dict, d, *, http_post=None, router_running=None, gpu_busy=None,
-                    sleep=time.sleep, deadline: c.Deadline | None = None) -> dict:
-    """Restore the ACTUAL initial model; verify; DISARM only after success."""
-    d = Path(d)
-    result: dict = {"started": iso(), "checks": {}, "error": None}
-    post = http_post or default_http_post
-    running_fn = router_running or router_running_list
-    busy_fn = gpu_busy or cs.gpu_busy
-    ids = snap.get("initial_model_ids") or []
-    if not ids:
-        result["error"] = "no initial model recorded; refusing hardcoded fallback"
-        result["ok"] = False
-        wj(d / "RESTORE_VERIFICATION.json", result)
-        log(f"restore failed: {result['error']}")
-        return result
-    mid = ids[0]
-    timeout = clamp(900.0, deadline)
-    for i in range(4):
-        try:
-            r = post(ROUTER + "/v1/chat/completions",
-                     {"model": mid, "max_tokens": 64, "temperature": 0,
-                      "messages": [{"role": "user",
-                                    "content": "What is 17+25? Reply with the number only."}]},
-                     timeout)
-            content = (r.get("choices") or [{}])[0].get("message", {}).get("content") or ""
-            result["checks"]["api_reply"] = "42" in content
-            result["reply"] = content[:80]
-            break
-        except Exception as exc:
-            result["error"] = repr(exc)[:200]
-            sleep(15 * (i + 1))
-    run = [r for r in running_fn() if r.get("model") == mid]
-    result["checks"]["model_ready"] = bool(run) and run[0].get("state") == "ready"
-    g = busy_fn()
-    result["checks"]["one_gpu_process"] = (g is not None and len(g) <= 1)
-    drift = []
-    for name, rec in (snap.get("configs") or {}).items():
-        if not isinstance(rec, dict) or not rec.get("sha256"):
-            continue
-        cur = sha(Path(rec.get("path", "")))
-        if not cur.get("exists") or cur.get("sha256") != rec["sha256"]:
-            drift.append(name)
-    result["checks"]["config_hashes"] = not drift
-    if drift:
-        result["error"] = (result["error"] or "") + f" config drift: {drift}"
-    result["ok"] = bool(result["checks"]) and all(result["checks"].values()) and result["error"] is None
-    result["finished"] = iso()
-    wj(d / "RESTORE_VERIFICATION.json", result)
-    if result["ok"]:
-        (d / "DISARM_WATCHDOG").write_text("restored\n")
-    else:
-        (d / "RESTORE_FAILED").write_text(f"restore failed: {result.get('error')}\n")
-    log(f"restore ok={result['ok']} {result['checks']}")
-    return result
-
-
-_RESTORE_STANDALONE = '''#!/usr/bin/env python3
-"""Standalone restoration: the recorded initial model only. No hardcoded fallback."""
-import json, subprocess, sys, time, urllib.request
-from pathlib import Path
-D = Path("__D__")
-snap = json.loads((D / "snapshot.json").read_text())
-ROUTER = "http://127.0.0.1:19091"
-ids = snap.get("initial_model_ids") or []
-if not ids:
-    (D / "RESTORE_FAILED").write_text("standalone: no initial model recorded\\n")
-    sys.exit(1)
-mid = ids[0]
-for _ in range(90):
-    try:
-        out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=10)
-        if out.returncode != 0:
-            sys.exit(1)  # probe UNKNOWN: refuse to proceed, never assume FREE
-        if not out.stdout.strip():
-            break
-    except Exception:
-        sys.exit(1)
-    time.sleep(2)
-ok = False
-for i in range(6):
-    try:
-        req = urllib.request.Request(ROUTER + "/v1/chat/completions",
-            data=json.dumps({"model": mid, "max_tokens": 64, "temperature": 0,
-                "messages": [{"role": "user", "content": "What is 17+25? Reply with the number only."}]}).encode(),
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=900) as r:
-            resp = json.loads(r.read())
-        content = (resp.get("choices") or [{}])[0].get("message", {}).get("content") or ""
-        if "42" in content:
-            ok = True
-            break
-    except Exception:
-        time.sleep(20 * (i + 1))
-if ok:
-    (D / "DISARM_WATCHDOG").write_text("standalone restore ok=True\\n")
-else:
-    (D / "RESTORE_FAILED").write_text("standalone restore failed\\n")
-    sys.exit(1)
-'''
-
-_WATCHDOG = '''#!/usr/bin/env python3
-"""Independent recovery watchdog (R07): identity-verified cleanup only.
-
-Runs as its own systemd user service. Never kills by port alone: every
-candidate is matched against recorded identities (pid + starttime +
-cmdline marker + cgroup) via campaign.watchdog_identity_matches, which
-also handles PID reuse and worker death. Failed restoration stays visible.
-"""
-import json, os, signal, subprocess, sys, time
-from pathlib import Path
-
-sys.path.insert(0, "__REPO_SRC__")
-from optimizer_platform.modules.benchmarks import campaign as c  # noqa: E402
-from optimizer_platform.integrations.benchmarks import campaign_service as cs  # noqa: E402
-
-D = Path("__D__")
-WORKER_PID = __WORKER_PID__
-PORT = __PORT__
-INTERVAL = 30.0
-RESTORE_ATTEMPTS = 3
-
-
-def read_identity(pid):
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace").replace("\\0", " ")
-        cgroup = Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit(":", 1)[-1]
-    except OSError:
-        return None
-    return {"pid": pid, "starttime": cs.parse_starttime(stat),
-            "cmdline_marker": str(D), "cgroup": cgroup, "cmdline": cmdline[:200]}
-
-
-def worker_identity():
-    try:
-        return json.loads((D / "worker-identity.json").read_text())
-    except Exception:
-        return None
-
-
-def phase():
-    try:
-        return (json.loads((D / "RUN_STATE.json").read_text()) or {}).get("phase", "")
-    except Exception:
-        return ""
-
-
-def port_pid():
-    try:
-        out = subprocess.run(["ss", "-H", "-lntp", f"sport = :{PORT}"],
-                             capture_output=True, text=True, timeout=10).stdout
-        for tok in out.split():
-            if "pid=" in tok:
-                return int(tok.split("pid=")[1].split(",")[0])
-    except Exception:
-        pass
-    return None
-
-
-def cleanup_owned_service():
-    pid = port_pid()
-    if not pid:
-        return
-    try:
-        ident = json.loads((D / "service-identity.json").read_text())
-    except Exception:
-        ident = None
-    current = read_identity(pid)
-    if not ident or not current:
-        print("watchdog: no recorded service identity; refusing port-only kill")
-        return
-    if not c.watchdog_identity_matches(ident, current):
-        print("watchdog: port pid identity mismatch (PID reuse?); refusing to kill")
-        return
-    try:
-        os.killpg(os.getpgid(pid), signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-
-
-def restore():
-    try:
-        r = subprocess.run([sys.executable, str(D / "restore_standalone.py")], timeout=1800)
-        return r.returncode == 0
-    except Exception:
-        return False
-
-
-def main():
-    wid = worker_identity()
-    failures = 0
-    while True:
-        if (D / "DISARM_WATCHDOG").exists():
-            return 0
-        cur = read_identity(WORKER_PID)
-        if wid and c.watchdog_identity_matches(wid, cur):
-            time.sleep(INTERVAL)  # worker alive, same process: hands off
-            continue
-        if phase() in ("RESTORED", "DONE", "ABORTED"):
-            return 0
-        print("watchdog: worker gone; identity-checked cleanup + restore")
-        cleanup_owned_service()
-        if restore():
-            return 0
-        failures += 1
-        if failures >= RESTORE_ATTEMPTS:
-            (D / "RESTORE_WATCHDOG_FAILED").write_text("restore failed after attempts\\n")
-            return 1  # no DISARM: failed restoration stays visible
-        time.sleep(INTERVAL)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-'''
-
-
-def write_restore_standalone(d: Path) -> Path:
-    path = Path(d) / "restore_standalone.py"
-    path.write_text(_RESTORE_STANDALONE.replace("__D__", str(d)))
-    return path
-
-
-def write_recovery_watchdog(d: Path, worker_pid: int) -> Path:
-    path = Path(d) / "watchdog.py"
-    text = (_WATCHDOG
-            .replace("__REPO_SRC__", str(REPO / "src"))
-            .replace("__D__", str(d))
-            .replace("__WORKER_PID__", str(worker_pid))
-            .replace("__PORT__", str(PORT)))
-    path.write_text(text)
-    return path
-
-
-def build_watchdog_command(watchdog_path: Path, unit_suffix: str) -> list[str]:
-    """R07: a separately supervised recovery service, not a bare child process."""
-    return ["systemd-run", "--user", f"--unit=adapter-campaign-watchdog-{unit_suffix}",
-            "--collect", "--", "/usr/bin/env", "python3", str(watchdog_path)]
-
-
-def arm_watchdog(deadline: c.Deadline | None = None) -> bool:
-    write_restore_standalone(D)
-    reader = cs.ProcReader()
-    wid = {"pid": os.getpid(),
-           "starttime": cs.parse_starttime(reader.stat(os.getpid()) or ""),
-           "cmdline_marker": str(D),
-           "cgroup": reader.cgroup(os.getpid())}
-    wj(D / "worker-identity.json", wid)
-    script = write_recovery_watchdog(D, os.getpid())
-    (D / "DISARM_WATCHDOG").unlink(missing_ok=True)
-    cmd = build_watchdog_command(script, unit_suffix=time.strftime("%Y%m%d%H%M%S"))
-    if shutil.which("systemd-run"):
-        try:
-            subprocess.run(cmd, capture_output=True, text=True,
-                           timeout=clamp(60.0, deadline), check=True)
-            log("watchdog armed via systemd-run user service")
-            return True
-        except Exception as exc:
-            log(f"systemd-run watchdog failed: {exc!r}; falling back to detached process")
-    p = subprocess.Popen(["/usr/bin/env", "python3", str(script)],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
-    log(f"watchdog armed detached pid {p.pid}")
-    return True
+def arm_watchdog(deadline: c.Deadline) -> None:
+    """Start the independent watchdog and prove it runs. Raises; there is no fallback."""
+    hard = deadline.started_at + deadline.budget_seconds + RESTORE_POLICY.budget_seconds + WATCHDOG_MARGIN
+    me = host().process(os.getpid())
+    if me is not None:
+        wd.write_config(D, wd.WatchdogConfig(
+            worker=me, hard_deadline=hard, router_url=ROUTER, router_unit=ROUTER_SERVICE,
+            lease_paths=tuple(map(str, LEASE_PATHS)), progress_mirror=str(STATE_ROOT / "PROGRESS.json")))
+    identity = wd.arm(D, host(), unit=f"adapter-campaign-watchdog-{D.name}")
+    log(f"watchdog armed: {identity}")
 
 
 def acquire_worker_lock(d: Path):
@@ -1142,14 +815,11 @@ def acquire_worker_lock(d: Path):
         return None
 
 
-# ---------------------------------------------------------------- aggregation (R10/R11)
+# ---------------------------------------------------------------- aggregation
 
 def aggregate(t0_wall: float) -> None:
-    """Mutable live telemetry. SHA256SUMS is NOT written here: writers are live."""
-    results_path = D / "results.jsonl"
-    records = []
-    if results_path.exists():
-        records = [json.loads(line) for line in results_path.read_text().splitlines() if line.strip()]
+    """Live telemetry derived from the attempts; unexecuted configs are filled in here only."""
+    records = ev.AttemptStore(D).read_all()
     seen = {r["config_id"] for r in records}
     yaml_text = ROUTER_YAML.read_text()
     for e in c.enumerate_matrix({"swift": yaml_text, "muse": yaml_text}):
@@ -1165,15 +835,14 @@ def aggregate(t0_wall: float) -> None:
     rows = c.ranking_rows(latest)
     if rows:
         import csv
-        with open(D / "ranking.csv", "w", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=list(rows[0]))
-            w.writeheader()
-            w.writerows(rows)
-    for name in ("RUN_STATE.json", "progress.txt", "status.txt", "stage.txt", "run-latest.txt"):
-        src = D / name
-        if src.exists():
-            (STATE_ROOT / name).write_bytes(src.read_bytes())
+        import io
+        buf = io.StringIO(newline="")
+        w = csv.DictWriter(buf, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+        wtxt(D / "ranking.csv", buf.getvalue())
     st = rj(D / "RUN_STATE.json", {}) or {}
+    wj(STATE_ROOT / "RUN_STATE.json", st)
     lines = c.progress_lines({
         "elapsed_min": summary["elapsed_min"],
         "remaining_min": round(max(0.0, BUDGET_MAX - (time.time() - t0_wall)) / 60, 1),
@@ -1185,14 +854,15 @@ def aggregate(t0_wall: float) -> None:
         "vram_mib": st.get("vram_mib"), "power_w": st.get("power_w"),
         "draft_acceptance": st.get("draft_acceptance"),
     })
-    (D / "progress.txt").write_text("\n".join(lines) + "\n")
-    (STATE_ROOT / "progress.txt").write_text("\n".join(lines) + "\n")
-    (STATE_ROOT / "stage.txt").write_text(str(st.get("phase", "")) + "\n")
-    (STATE_ROOT / "status.txt").write_text(json.dumps(summary, ensure_ascii=False) + "\n")
+    wtxt(D / "progress.txt", "\n".join(lines) + "\n")
+    wtxt(STATE_ROOT / "progress.txt", "\n".join(lines) + "\n")
+    wtxt(STATE_ROOT / "stage.txt", str(st.get("phase", "")) + "\n")
+    wtxt(STATE_ROOT / "status.txt", json.dumps(summary, ensure_ascii=False) + "\n")
     rep = ["# ベンチマークキャンペーン報告", "",
            f"- 経過時間: {summary['elapsed_min']} 分 / 予算 {BUDGET_MAX/60:.0f} 分",
            f"- 完了設定: {summary['completed']}/{summary['records']}",
            "- ステータス内訳: " + ", ".join(f"{k}={v}" for k, v in sorted(summary["counts"].items())),
+           f"- 終了状態: {st.get('phase')} (復元: {st.get('restore') or '対象外'})",
            f"- アボート理由: {st.get('abort_reason') or 'なし'}", ""]
     rep += ["- " + line for line in lines]
     rep += ["", "## 設定別結果 (上位20)", ""]
@@ -1206,58 +876,192 @@ def aggregate(t0_wall: float) -> None:
             rep.append(f"- {r['config_id']}: {'; '.join(map(str, r.get('reasons', [])))}")
     rep += ["", "## 未実行/BLOCKED の正直な記録", "",
             "予算内に実行できなかった設定は NOT EXECUTED と記録し、根拠のない成功は記録していません。"]
-    (STATE_ROOT / "REPORT_JA.md").write_text("\n".join(rep) + "\n")
-    (D / "REPORT_JA.md").write_text("\n".join(rep) + "\n")
-
-
-def finalize_evidence() -> None:
-    """R11: SHA256 finalized ONCE, after writers stopped; excludes itself and telemetry."""
-    import hashlib
-    sums = []
-    for p in sorted(D.rglob("*")):
-        if not p.is_file():
-            continue
-        rel = p.relative_to(D)
-        if "ws" in rel.parts or ".tmp" in p.name:
-            continue
-        if not c.is_immutable_evidence(p.name):
-            continue
-        sums.append(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {rel}")
-    tmp = D / ("SHA256SUMS.tmp" + str(os.getpid()))
-    tmp.write_text("\n".join(sums) + "\n")
-    os.replace(tmp, D / "SHA256SUMS")
+    wtxt(STATE_ROOT / "REPORT_JA.md", "\n".join(rep) + "\n")
+    wtxt(D / "REPORT_JA.md", "\n".join(rep) + "\n")
 
 
 # ---------------------------------------------------------------- main
 
-def main() -> int:
+def campaign_stamp() -> str:
+    return time.strftime("%Y%m%d-%H%M%S")
+
+
+def load_reusable(sources: list[str], entries: list, infos: dict) -> dict[str, dict]:
+    """Valid attempts of earlier campaigns; every rejection is recorded with its reason."""
+    dirs = [Path(s).resolve() for s in sources] or sorted(
+        p for p in STATE_ROOT.glob("campaign-*") if p != D and (p / "attempts").is_dir())
+    records, notes = [], {}
+    for d in dirs:
+        try:
+            records += [{**r, "source_campaign": r.get("reused_from", {}).get("campaign", str(d))}
+                        for r in ev.AttemptStore(d).read_all()]
+        except ev.EvidenceError as exc:
+            notes[str(d)] = str(exc)
+    by_id = {e.config_id: e for e in entries}
+    reusable, rejected = c.select_reusable(
+        [r for r in records if r.get("config_id") in by_id],
+        lambda cid: config_fingerprint(by_id[cid], infos[cid]), SCREEN_TASKS)
+    wj(D / "resume.json", {"sources": [str(d) for d in dirs], "unreadable_sources": notes,
+                           "reused": sorted(reusable), "rejected": rejected})
+    return reusable
+
+
+def adopt(record: dict) -> dict:
+    """Carry an earlier measurement into this campaign, pointing at its origin."""
+    body = {k: v for k, v in record.items() if k not in ("attempt", "record_sha256", "source_campaign")}
+    origin = record.get("reused_from") or {
+        "campaign": record["source_campaign"], "attempt": record["attempt"],
+        "record_sha256": record["record_sha256"]}
+    return append_result({**body, "reused_from": origin})
+
+
+def attempt_config(entry, info: dict, deadline: c.Deadline) -> dict:
+    """Run one configuration and record the attempt, also when the campaign must stop."""
+    base = {"config_id": entry.config_id, "family": entry.family, "variant": entry.variant,
+            "context": entry.context}
+    if not wd.is_alive(D, host()):
+        raise CampaignAbort("watchdog is not running; campaign stops")
+    try:
+        return append_result(run_config(entry, info, deadline))
+    except CampaignAbort as ab:
+        append_result({**base, "status": c.BLOCKED, "reasons": [f"campaign abort: {ab}"[:300]]})
+        raise
+    except Exception as exc:
+        log("config error: " + traceback.format_exc()[-500:])
+        return append_result({**base, "status": c.FAILED, "reasons": [repr(exc)[:200]]})
+
+
+def screening_loop(order: list, infos: dict, done: dict[str, dict], deadline: c.Deadline,
+                   t0_wall: float) -> None:
+    """Every configuration without a usable record, once. Raises CampaignAbort to stop."""
+    no_progress = 0
+    state_update(phase="SCREENING", current_benchmark="screen")
+    for e in order:
+        if e.config_id in done:
+            continue
+        if STOP.is_set() or deadline.work_cutoff(now()):
+            raise CampaignAbort("deadline or stop signal")
+        state_update(current_model=e.config_id, current_context=e.context)
+        log(f"RUN {e.config_id} ctx={e.context} ({len(done) + 1}/{len(order)})")
+        rec = done[e.config_id] = attempt_config(e, infos[e.config_id], deadline)
+        verified = rec.get("status") in (c.PASSED, c.PARTIAL)
+        no_progress = 0 if verified else no_progress + 1
+        state_update(completed=len(done), delta_pct=round(100 * len(done) / len(order), 1),
+                     decode_tps=rec.get("decode_tps"),
+                     draft_acceptance=(rec.get("draft") or {}).get("draft_acceptance"),
+                     stalled="なし" if verified else rec["status"])
+        aggregate(t0_wall)
+        if c.no_progress_stall(no_progress):
+            raise CampaignAbort(f"stall: {no_progress} consecutive configs without verified progress")
+
+
+def acceptance(ids: list[str], by_id: dict, infos: dict, done: dict[str, dict],
+               deadline: c.Deadline) -> None:
+    """One Swift and one Muse configuration plus a verified restoration, or abort."""
+    state_update(phase="ACCEPTANCE")
+    records = []
+    for cid in ids:
+        if cid not in by_id or not by_id[cid].registered:
+            raise CampaignAbort(f"acceptance config not registered: {cid}")
+        if cid not in done:
+            state_update(current_model=cid, current_benchmark="acceptance")
+            log(f"ACCEPTANCE {cid}")
+            done[cid] = attempt_config(by_id[cid], infos[cid], deadline)
+        records.append(done[cid])
+    restored = restore_original()
+    decision = c.acceptance_gate_decision(
+        stop_ok=True, records=records, restore_ok=restored is None or restored["restored"])
+    state_update(phase="ACCEPTANCE_DONE", decision=decision)
+    log(f"acceptance decision: {decision}")
+    if decision == "ABORT":
+        raise CampaignAbort("acceptance gates failed (drafts/restore)")
+
+
+def run_phases(args, entries: list, deadline: c.Deadline, t0_wall: float) -> None:
+    """All campaign work. Returning means completed; every other end raises."""
+    infos = {e.config_id: resolve_entry(e) for e in entries}
+    wj(D / "entry-info.json", infos)
+    order = c.fair_order(sorted(entries, key=lambda e: ({"normal": 0, "selected": 1,
+                                                         "all": 2}[e.variant], e.context)))
+    done: dict[str, dict] = {}
+    if args.resume is not None:
+        done = {cid: adopt(r) for cid, r in load_reusable(args.resume, entries, infos).items()}
+        log(f"resume: {len(done)} attempts reused")
+    state_update(completed=len(done), reused=len(done), total=len(entries))
+
+    found, hashes = capture_initial_state()
+    log(f"initial service: {found.running_models} {found.reason}")
+    if not args.skip_stop and (problem := unverifiable(found)):
+        raise CampaignAbort(f"original service cannot be verified: {problem}")
+    arm_watchdog(deadline)
+    state_update(phase="GRACE", watchdog_armed=True)
+    log(f"grace period {args.grace:.0f}s before touching the GPU")
+    end = now() + clamp(args.grace, deadline)
+    while now() < end and not STOP.is_set():
+        host().sleep(1)
+    if STOP.is_set():
+        raise CampaignAbort("stop signal during grace period")
+
+    stop: Callable[[], None] = (lambda: None) if args.skip_stop else (
+        lambda: planned_stop(found.service, hashes, deadline))  # type: ignore[arg-type]
+    stop()
+    if args.acceptance_first:
+        acceptance([args.swift_acceptance, args.muse_acceptance],
+                   {e.config_id: e for e in entries}, infos, done, deadline)
+        stop()
+    screening_loop(order, infos, done, deadline, t0_wall)
+
+
+def finish(reason: str | None, t0_wall: float) -> int:
+    """Restore if owed, then publish the single terminal state."""
+    if wd.recovery_state(D).get("restore_needed"):
+        state_update(phase="RESTORING", abort_reason=reason)
+    try:
+        result = restore_original()
+    except Exception as exc:
+        log("restore error: " + traceback.format_exc()[-800:])
+        result = {"restored": False, "reason": f"restoration crashed: {exc!r}"[:300]}
+    state = wd.recovery_state(D)
+    needed, restored = bool(state.get("restore_needed")), bool(state.get("restored"))
+    phase = ev.terminal_phase(completed=reason is None, restore_needed=needed, restored=restored)
+    summary = {k: result.get(k) for k in ("restored", "reason", "triggers", "elapsed_seconds")} if result else None
+    state_update(terminal=True, phase=phase, abort_reason=reason, finished=iso(),
+                 restore=summary or ({"restored": restored} if needed else None))
+    aggregate(t0_wall)
+    log(f"campaign ended: {phase} {reason or ''}")
+    if needed and not restored:
+        return 3
+    return 0 if reason is None else 1
+
+
+def main(argv: list[str] | None = None) -> int:
     global D, LOGF
     ap = argparse.ArgumentParser()
     ap.add_argument("--grace", type=float, default=GRACE_DEFAULT)
     ap.add_argument("--budget", type=float, default=BUDGET_MAX)
-    ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--resume", nargs="*", metavar="CAMPAIGN_DIR",
+                    help="reuse valid attempts of these campaigns (default: all earlier ones)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--skip-stop", action="store_true")
     ap.add_argument("--acceptance-first", action="store_true",
                     help="run one Swift + one Muse config and verify gates before the full campaign")
     ap.add_argument("--swift-acceptance", default="swift-selected-jafix-192k")
     ap.add_argument("--muse-acceptance", default="muse-selected-hermes-128k")
-    args = ap.parse_args()
-    budget = min(float(args.budget), BUDGET_MAX)  # R09 hard cap
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    D = STATE_ROOT / f"campaign-{stamp}"
-    D.mkdir(parents=True, exist_ok=True)
-    (D / "logs").mkdir(exist_ok=True)
-    LOGF = open(D / "worker.log", "a")
+    args = ap.parse_args(argv)
+    budget = min(float(args.budget), BUDGET_MAX)  # hard cap
+    STATE_ROOT.mkdir(parents=True, exist_ok=True)
     lock = acquire_worker_lock(STATE_ROOT)
     if lock is None:
-        log("duplicate worker refused: another campaign worker holds the state lock")
+        print("duplicate worker refused: another campaign worker holds the state lock", flush=True)
         return 2
-    wtxt(D / "run-latest.txt", str(D) + "\n")
-    wtxt(STATE_ROOT / "run-latest.txt", str(D) + "\n")  # atomic pointer update
+    D = STATE_ROOT / f"campaign-{campaign_stamp()}"
+    D.mkdir()
+    (D / "logs").mkdir()
+    LOGF = open(D / "worker.log", "a")
+    STATE.clear()
+    wtxt(STATE_ROOT / "run-latest.txt", str(D) + "\n")
     t0_wall = time.time()
-    t0 = now()  # monotonic
-    deadline = c.Deadline(started_at=t0, budget_seconds=budget, reserve_seconds=RESERVE)
+    deadline = c.Deadline(started_at=now(), budget_seconds=budget, reserve_seconds=RESERVE)
     signal.signal(signal.SIGTERM, lambda *_: STOP.set())
     signal.signal(signal.SIGINT, lambda *_: STOP.set())
 
@@ -1268,193 +1072,26 @@ def main() -> int:
     wj(D / "manifest.json", manifest)
     wj(STATE_ROOT / "manifest.json", manifest)
     log(f"matrix enumerated: {len(entries)} entries")
-
-    snap = capture_initial_state(deadline)
-    log(f"initial model: {snap['initial_model_ids']}")
     if args.dry_run:
-        state_update(phase="DRY_RUN", ok=True)
+        state_update(phase="DRY_RUN", terminal=True)
         aggregate(t0_wall)
-        return 0
-
-    infos = {e.config_id: resolve_entry(e) for e in entries}
-    wj(D / "entry-info.json", infos)
-
-    arm_watchdog(deadline)
-    state_update(phase="PREFLIGHT_DONE", watchdog_armed=True)
-    log(f"grace period {args.grace:.0f}s before touching the GPU")
-    for _ in range(int(clamp(args.grace, deadline))):
-        if STOP.is_set():
-            break
-        time.sleep(1)
-    if STOP.is_set():
-        state_update(phase="ABORTED")
-        finalize_evidence()
-        return 1
-
-    aborted_reason: str | None = None
-    stop_ok = True
-    if not args.skip_stop:
-        stopped, reasons = stop_initial(snap, deadline=deadline)
-        stop_ok = stopped
-        state_update(phase="SERVICE_STOPPED", service_stopped_by_worker=stopped,
-                     service_stopped_epoch=time.time() if stopped else None)
-        for r in reasons:
-            log(r)
-        log(f"initial service stopped={stopped}")
-        # R03: a failed planned stop must NOT enter SCREENING
-        if c.stop_phase_outcome(stopped) == "ABORT":
-            aborted_reason = "planned stop failed: " + ("; ".join(reasons) or "no service stopped")
-
-    results: list[dict] = []
-    done_ids: dict[str, dict] = {}
-    if args.resume and (D / "results.jsonl").exists():
-        for line in (D / "results.jsonl").read_text().splitlines():
-            if line.strip():
-                r = json.loads(line)
-                done_ids[r["config_id"]] = r
-    order = c.fair_order(sorted(entries, key=lambda e: ({"normal": 0, "selected": 1,
-                                                         "all": 2}[e.variant], e.context)))
-
-    def screening_loop() -> str | None:
-        nonlocal results
-        consecutive_no_progress = 0
-        state_update(phase="SCREENING", current_benchmark="screen")
-        for idx, e in enumerate(order):
-            if STOP.is_set() or deadline.work_cutoff(now()):
-                for rest in order[idx:]:
-                    if rest.config_id not in done_ids:
-                        r = {"config_id": rest.config_id, "family": rest.family,
-                             "variant": rest.variant, "context": rest.context,
-                             "status": c.NOT_EXECUTED, "reasons": ["deadline or stop signal"]}
-                        append_result(r)
-                        results.append(r)
-                return "deadline or stop signal"
-            prev = done_ids.get(e.config_id)
-            if prev and c.resume_action(prev) == "keep":  # R10: verified/permanent kept
-                results.append(prev)
-                continue
-            info = infos[e.config_id]
-            state_update(current_model=e.config_id, current_context=e.context,
-                         completed=len(results), current_benchmark="screen")
-            log(f"RUN {e.config_id} ctx={e.context} ({len(results)+1}/{len(entries)})")
-            try:
-                rec = run_config(e, info, deadline)
-            except CampaignAbort as ab:
-                # R03: shared GPU ownership / lease failure stops the ENTIRE campaign
-                log(f"CAMPAIGN ABORT: {ab}")
-                abort_rec = {"config_id": e.config_id, "family": e.family, "variant": e.variant,
-                             "context": e.context, "status": c.BLOCKED,
-                             "reasons": [f"campaign abort: {ab}"[:300]]}
-                append_result(abort_rec)
-                results.append(abort_rec)
-                for rest in order[idx + 1:]:
-                    if rest.config_id not in done_ids:
-                        r = {"config_id": rest.config_id, "family": rest.family,
-                             "variant": rest.variant, "context": rest.context,
-                             "status": c.NOT_EXECUTED, "reasons": ["campaign aborted"]}
-                        append_result(r)
-                        results.append(r)
-                return str(ab)
-            except Exception as exc:
-                log("config error: " + traceback.format_exc()[-500:])
-                rec = {"config_id": e.config_id, "family": e.family, "variant": e.variant,
-                       "context": e.context, "status": c.FAILED, "reasons": [repr(exc)[:200]]}
-            append_result(rec)
-            results.append(rec)
-            done_ids[e.config_id] = rec
-            if rec.get("status") in (c.PASSED, c.PARTIAL):
-                consecutive_no_progress = 0
-            else:
-                consecutive_no_progress += 1
-            if c.no_progress_stall(consecutive_no_progress):
-                reason = (f"stall: {consecutive_no_progress} consecutive configs "
-                          "without verified progress")
-                log(reason)
-                for rest in order[idx + 1:]:
-                    if rest.config_id not in done_ids:
-                        r = {"config_id": rest.config_id, "family": rest.family,
-                             "variant": rest.variant, "context": rest.context,
-                             "status": c.NOT_EXECUTED, "reasons": ["stall stop"]}
-                        append_result(r)
-                        results.append(r)
-                return reason
-            ev = rec.get("draft") or {}
-            state_update(delta_pct=round(100 * len(results) / len(entries), 1),
-                         decode_tps=rec.get("decode_tps"),
-                         draft_acceptance=ev.get("draft_acceptance"),
-                         stalled="なし" if rec["status"] in (c.PASSED, c.PARTIAL) else rec["status"])
-            aggregate(t0_wall)
-        return None
-
-    if aborted_reason is None and args.acceptance_first:
-        # Phase 4: acceptance gates before the full campaign proceeds
-        state_update(phase="ACCEPTANCE")
-        acc_records: list[dict] = []
-        for cid in (args.swift_acceptance, args.muse_acceptance):
-            e = next((x for x in entries if x.config_id == cid), None)
-            if e is None or not e.registered:
-                rec = {"config_id": cid, "family": cid.split("-")[0], "variant": "selected",
-                       "context": None, "status": c.BLOCKED,
-                       "reasons": ["acceptance config not registered"]}
-            else:
-                state_update(current_model=cid, current_benchmark="acceptance")
-                log(f"ACCEPTANCE {cid}")
-                try:
-                    rec = run_config(e, infos[cid], deadline)
-                except CampaignAbort as ab:
-                    rec = {"config_id": cid, "family": e.family, "variant": e.variant,
-                           "context": e.context, "status": c.BLOCKED,
-                           "reasons": [f"campaign abort: {ab}"[:300]]}
-                except Exception as exc:
-                    log("acceptance error: " + traceback.format_exc()[-500:])
-                    rec = {"config_id": cid, "family": e.family, "variant": e.variant,
-                           "context": e.context, "status": c.FAILED, "reasons": [repr(exc)[:200]]}
-            append_result(rec)
-            results.append(rec)
-            acc_records.append(rec)
-            done_ids[cid] = rec
-            aggregate(t0_wall)
-        restore_acc = restore_initial(snap, D, deadline=deadline)
-        decision = c.acceptance_gate_decision(
-            stop_ok=stop_ok, records=acc_records,
-            restore_ok=restore_acc.get("ok") is True)
-        state_update(phase="ACCEPTANCE_DONE", decision=decision)
-        log(f"acceptance decision: {decision}")
-        if decision == "ABORT":
-            aborted_reason = "acceptance gates failed (stop/drafts/restore)"
-        else:
-            if not args.skip_stop:
-                stopped2, reasons2 = stop_initial(snap, deadline=deadline)
-                for r in reasons2:
-                    log(r)
-                if not stopped2:
-                    aborted_reason = "planned stop before full campaign failed"
-            if aborted_reason is None:
-                abort = screening_loop()
-                if abort:
-                    aborted_reason = abort
-    elif aborted_reason is None:
-        abort = screening_loop()
-        if abort:
-            aborted_reason = abort
-
-    state_update(phase="RESTORING", abort_reason=aborted_reason)
-    restore_result = restore_initial(snap, D, deadline=deadline)
-    if restore_result.get("ok"):
-        state_update(phase="RESTORED")
+        code = 0
     else:
-        # R08: failed restoration stays visible
-        state_update(phase="RESTORE_FAILED", restore_error=restore_result.get("error"))
-    aggregate(t0_wall)
-    if aborted_reason is not None:
-        state_update(phase="ABORTED", reasons=[str(aborted_reason)][:2])
-        finalize_evidence()
-        log(f"campaign aborted: {aborted_reason}")
-        return 1
-    state_update(phase="DONE", finished=iso())
-    finalize_evidence()
-    log("campaign finished")
-    return 0
+        reason: str | None = None
+        try:
+            run_phases(args, entries, deadline, t0_wall)
+        except (CampaignAbort, wd.WatchdogError) as ab:
+            reason = str(ab)
+        except Exception as exc:
+            reason = f"unexpected error: {exc!r}"[:300]
+            log(traceback.format_exc()[-2000:])
+        code = finish(reason, t0_wall)
+    LOGF.close()
+    LOGF = None
+    if not wd.is_alive(D, host()):
+        ev.finalize_evidence(D)  # no watchdog will: this process is the last writer
+    lock.close()
+    return code
 
 
 if __name__ == "__main__":
