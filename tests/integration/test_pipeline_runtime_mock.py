@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from optimizer_platform.modules.pipeline.execution import ExecutionRefused
 from optimizer_platform.modules.pipeline.jobs import (
     JobNotReady,
     JobSpec,
@@ -32,12 +33,17 @@ class MockEndpoint:
         self.inflight = 0
         self.max_inflight = 0
         self.spans: list[tuple[float, float]] = []
+        self.bodies: list[dict] = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", 0))
-                self.rfile.read(length)
+                raw = self.rfile.read(length)
+                try:
+                    outer.bodies.append(json.loads(raw))
+                except json.JSONDecodeError:
+                    outer.bodies.append({"_raw": raw.decode("utf-8", "replace")})
                 with outer.lock:
                     outer.inflight += 1
                     outer.max_inflight = max(outer.max_inflight, outer.inflight)
@@ -92,7 +98,7 @@ def _gpu_spec(task_id, deps, payload=None):
         deps=deps,
         kind="inference",
         resource_class="gpu",
-        payload=payload or {},
+        payload=payload if payload is not None else {"prompt": "t"},
     )
 
 
@@ -137,6 +143,12 @@ def test_overlap_inference_and_tool_via_barrier():
     assert endpoint.max_inflight == 1  # single inference stream
     # dependency order: d started after g finished
     assert states["d"] == "SUCCEEDED"
+    # actual request payload follows the OpenAI-compatible contract
+    body = endpoint.bodies[0]
+    assert isinstance(body.get("model"), str) and body["model"]
+    assert isinstance(body.get("messages"), list) and body["messages"]
+    assert body["messages"][0]["role"] == "user"
+    assert "stream" in body
 
 
 def test_single_stream_serialises_three_inference_jobs():
@@ -175,7 +187,7 @@ def test_permission_refusal_at_submit():
         allowed_tools={"shell"}, inference_url="http://127.0.0.1:1/v1"
     )
     try:
-        with pytest.raises(Exception):
+        with pytest.raises(ExecutionRefused):
             adapter.submit_dag([_tool_spec("t", (), lambda: "x", tool="python_reason")])
     finally:
         adapter.shutdown()
@@ -204,16 +216,24 @@ def test_router_maps_modes_to_resource_specs():
     assert shell_spec.resource_class == "cpu" and shell_spec.tool == "shell"
 
 
-def test_adapter_never_writes_provider_budget_option():
-    """Single thinking-budget controller: the adapter proposes budgets in job
-    metadata only; it must never write the provider option (thinking-depth
-    plugin owns it in the live runtime)."""
+def test_budget_travels_as_request_option_only():
+    """Single thinking-budget controller: the adapter carries the proposed
+    budget inside the inference request payload (``options``), and nothing in
+    the pipeline package writes the live provider/session option — the
+    thinking-depth plugin remains the only session-level budget writer."""
     from pathlib import Path
 
-    source = Path("src/optimizer_platform/modules/pipeline/jobs.py").read_text(
+    jobs_src = Path("src/optimizer_platform/modules/pipeline/jobs.py").read_text(
         encoding="utf-8"
     )
-    assert "reasoning_budget_tokens" not in source
+    for line in jobs_src.splitlines():
+        if "reasoning_budget_tokens" in line:
+            assert '"options"' in line, f"budget key outside request options: {line}"
+    # no session/provider option writes anywhere in the pipeline package
+    for py in Path("src/optimizer_platform/modules/pipeline").glob("*.py"):
+        text = py.read_text(encoding="utf-8")
+        assert "event.options" not in text, py
+        assert "setOption" not in text, py
 
 
 def test_arm_e_experience_memory_adapts_budget(tmp_path):
@@ -277,17 +297,22 @@ def test_arm_e_experience_memory_adapts_budget(tmp_path):
         )
     )
     clock = Clock()
+    applied: list[int] = []
     run = Run(
         run_id="e",
-        base_sha="cd4f392",
+        base_sha="fa217364",
         tasks={t: Task(t, deps=d, resource_class=k) for t, (d, k) in dag.items()},
         budget=ResourceBudget(cpu=4),
     )
 
     async def execute(task):
-        # experience memory: verified policy caps the proposed budget; unverified ignored
-        rec = mem.promotable("python" if task.resource_class == "cpu" else "semantic")
+        # experience memory: verified records supply the applied budget;
+        # unverified records are never promoted (RoutingMemory contract)
+        category = "python" if task.resource_class == "cpu" else "semantic"
+        rec = mem.promotable(category)
         assert rec is None or rec.verified
+        if rec is not None:
+            applied.append(rec.initial_budget)
         await clock.sleep(dur[task.id])
         return task.id
 
@@ -295,3 +320,8 @@ def test_arm_e_experience_memory_adapts_budget(tmp_path):
     results = asyncio.run(sched.run_all())
     makespan = max(r.ended for r in results.values())
     assert makespan == 6.0  # pipelined optimum, same as arm D
+    # the verified record is genuinely consulted: every cpu task applies its
+    # verified budget (1024), and the unverified semantic budget (99999) is
+    # never used — arm E is memory-driven, not a repeat of arm D's makespan.
+    assert applied.count(1024) == 3  # tasks a, b, d (cpu/python category)
+    assert 99999 not in applied

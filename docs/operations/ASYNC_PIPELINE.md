@@ -50,32 +50,62 @@
   thinking-depth plugin が唯一の有効予算書き込み者、ソースガードテストで固定）。
 - 重複 Evidence: 同期バリア（endpoint 初回リクエスト着地で tool を開放）+
   `time.monotonic` span 積で overlap > 0 を時刻 Evidence として証明（設定フラグ not）。
-- arm E: 検証済み experience memory のみ予算へ反映、未検証は無視、makespan は D と同値。
+- arm E: 検証済み experience memory のみ予算へ反映（verified 記録の budget が実際に適用
+  されることをテストで固定、未検証 99999 は不採用）、makespan は D と同値。
+- **P0 修正（最終ラウンド）**: OpenAI 互換トランスポート（model/messages/options/stream/
+  provider errors、`transport.py`）、原子的 single-DAG admission（同時 submit は
+  `DagAdmissionError` で拒否）、GPU リース（cancel 後の HTTP リクエスト終了まで保持、
+  終了確認不能なら quarantine + fail-closed）、submit 前検証（重複 id / invalid kind /
+  欠落依存 / invalid resource class）、job 保持上限・決定的 shutdown。
+- **Build/Auto 統合（P0-4）**: `interfaces/cli/job_service.py` が Job API
+  （submit/poll/retrieve/cancel）を HTTP 公開、plugin は `jobServiceUrl` 設定時に
+  `job_client.mjs` 経由で routing 決定を Job API へ委譲（分類のみでは不十分）。
+  Node テスト 8 件 + Job service 統合テスト 3 件で実 HTTP 経路を検証。
 - **既知の範囲制限（レビュー記載）**: `cancel(job_id)` は wrapper タスクごと取消するため
-  同一 DAG の他 job にも影響する（job 単位取消は未実装）。同時実行 DAG は 1 つのみ
-  （`_current` 単一スロット）。複数 DAG / job 単位取消が必要になる時点で拡張する。
+  同一 DAG の他 job にも影響する（job 単位取消は未実装）。同時実行 DAG は admission で
+  1 つに固定（2 つ目の submit は 409/`DagAdmissionError`）。複数 DAG / job 単位取消が
+  必要になる時点で拡張する。
 
-**実 GPU ベンチマーク用コマンド（別承認・未実行）**:
+**実 GPU 受け入れの単一再現コマンド（別承認・未実行）**:
 ```bash
-# 承認後にのみ: gpu_approved=true を設定し、実モデル・実 VRAM で実行
-uv run --no-sync python -m optimizer_platform.interfaces.cli.async_pipeline --arm d  # CPU mock の再現
-# 実 GPU arm E は configs/experiments/reasoning_router/arms.toml の GPU gate 承認後
+# 検証済み推論 endpoint（Basalt ローカルルータ）+ 検証済みモデル。承認後にのみ実行。
+BASE_URL="http://127.0.0.1:18081/v1/chat/completions"
+MODEL="swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+# 1) Job service 起動（一時的ポート、URL を JSON 出力）
+PYTHONPATH=src uv run --no-sync python -m optimizer_platform.interfaces.cli.job_service \
+  --inference-url "$BASE_URL" --model "$MODEL" > /tmp/jobsvc.json &
+JOB_URL=$(python3 -c "import json;print(json.load(open('/tmp/jobsvc.json'))['url'])")
+# 2) ベンチマーク DAG 投入（GPU 単一ストリーム + 依存順序の受け入れ）
+curl -s -X POST "$JOB_URL/v1/jobs" -H 'Content-Type: application/json' -d '{
+  "specs": [
+    {"task_id":"g1","kind":"inference","resource_class":"gpu","payload":{"prompt":"bench-1"}},
+    {"task_id":"g2","kind":"inference","resource_class":"gpu","deps":["g1"],"payload":{"prompt":"bench-2"}}
+  ]}'
+# 3) GET /v1/jobs/<id> の state 遷移で acceptance 判定
+#    promotion gate（凍結済み）: arm A 比 中央値 ≥10% 短縮・P95 悪化なし・品質非劣化
 ```
+注: tool ツールは本番 registry への注入が必要（既定は未登録 → 400 fail-closed）。
+tool 併用 DAG の受け入れは registry 注入の承認後。
 
 **本番有効化 / ロールバック手順（提案・live 変更は別承認）**:
 ```bash
 # 有効化: OpenCode plugin として adapter を読み込み（#52 ラウンド3 の手順）、
-#   adapter の budgetWriter は defer のまま（単一書き込み規則）。
-# ロールバック: rm ~/.config/opencode/plugins/reasoning-adapter.js
-#   パイプライン本体は rm -rf src/optimizer_platform/modules/pipeline 等（文書冒頭）。
-#   既存ソースファイルの削除をロールバック手段にしない（task 安全規則）。
+#   jobServiceUrl オプションを Job service に向ける、budgetWriter は defer のまま
+#   （単一書き込み規則: thinking-depth plugin が唯一の session 予算書き込み者）。
+# ロールバック（非破壊・ソースファイル削除なし）:
+#   1) plugin: opencode.json で {"enabled": false}（rollback-safe 経路をテスト済み）、
+#      または plugin ファイルを plugins ディレクトリから退避（mv）。
+#   2) Job service: プロセス停止（SIGTERM → 決定的 shutdown + リース drain/quarantine）。
+#   3) コード: 機能ブランチのコミットを git revert（rm による削除はしない）。
 ```
 
 ## 検証レベルの峻別
 
-- implementation verified: pytest（pipeline 41 件）+ 既存スイート非回帰
+- implementation verified: pytest（pipeline 単体 + 統合 + P0 ネガティブ + Job service）+ 既存スイート非回帰
 - mock runtime integration verified: 上記ベンチマーク/スケジューラテスト（fake clock + 実タイマー両方）
-- live OpenCode integration: **未検証**（PR #52 ラウンド3の診断どおり分離機構不在 + 稼働 service）
+  + Job service 実 HTTP 経路（submit/poll/retrieve/cancel）+ plugin 委譲（Node 21 件）
+- live OpenCode integration: **未検証**（PR #52 ラウンド3の診断どおり分離機構不在 + 稼働 service；
+  plugin 委譲は mock fetch + 実 Job service で検証、OpenCode 本体での実行は境界）
 - real GPU benchmark: **未承認**（CPU のみ；`arms.toml` gpu_approved=false 相当）
 - production activation: **未実行**
 
@@ -83,11 +113,13 @@ uv run --no-sync python -m optimizer_platform.interfaces.cli.async_pipeline --ar
 
 ```bash
 # 受け入れ（CPU のみ、再現可能）
-uv run --no-sync python -m pytest -q tests/unit/modules/test_pipeline_*.py tests/integration/test_pipeline_mock_benchmark.py
+uv run --no-sync python -m pytest -q tests/unit/modules/test_pipeline_*.py \
+  tests/integration/test_pipeline_mock_benchmark.py tests/integration/test_pipeline_runtime_*.py \
+  tests/integration/test_job_service.py
+node --test tests/node/*.test.mjs
 PYTHONPATH=src uv run --no-sync python -m optimizer_platform.interfaces.cli.async_pipeline --arm d
-# ロールバック: 新規ファイルは modules/pipeline/ と CLI のみ。削除するだけで既存機能は無変。
-rm -rf src/optimizer_platform/modules/pipeline src/optimizer_platform/interfaces/cli/async_pipeline.py \
-       tests/unit/modules/test_pipeline_*.py tests/integration/test_pipeline_mock_benchmark.py
+# ロールバック: 非破壊のみ（git revert コミット / plugin enabled:false / service 停止）。
+# ソースファイルの削除をロールバック手段にしない（task 安全規則）。
 ```
 
 ## 未対応（承認境界）

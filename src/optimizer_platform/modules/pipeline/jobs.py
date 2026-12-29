@@ -1,41 +1,60 @@
-"""AS05 runtime integration: external scheduler adapter with a non-blocking
+"""AS05/P0 runtime integration: external scheduler adapter with a non-blocking
 job layer (submit / poll / retrieve / cancel) over the DAG scheduler.
 
-Isolated OpenCode execution is unavailable on this host (documented boundary:
-plugin discovery needs a project opencode.jsonc, config-dir env isolation does
-not work, HOME isolation collides with the live managed service). This module
-therefore implements the compatible external scheduler + non-blocking job
-adapter required by issue #53: single-stream inference through one executor,
-parallel tool execution through BoundedExecution, dependency ordering,
-permission enforcement and single-writer behaviour preserved by the existing
-scheduler. The seven-mode router maps task text to resource/tool specs; the
-router budget is proposal-only metadata — the live thinking-depth plugin stays
-the single effective budget writer (this module never writes the provider
-option).
+Isolated OpenCode execution is unavailable on this host (documented boundary),
+so this module implements the compatible external scheduler + non-blocking job
+adapter required by issue #53.
+
+P0 guarantees:
+- OpenAI-compatible transport (transport.py) with the verified Basalt request
+  shape (model/messages/options/streaming/provider errors), not the old
+  prompt-only mock protocol.
+- Atomic single-DAG admission: concurrent ``submit_dag`` calls are refused, so
+  global GPU exclusivity cannot be bypassed.
+- Cancellation/shutdown: the GPU lease stays held until the in-flight HTTP
+  request is confirmed terminated; on unconfirmed termination the lease is
+  quarantined and further GPU work fails closed.
+
+P1: HYBRID expands to a dependency-aware DAG (tool tasks + final inference);
+the proposed budget travels in request options (session-level budget writing
+stays with the live thinking-depth plugin — the OpenCode adapter never writes
+it); base_sha is the verified runtime revision; terminal events record
+``ended_at`` exactly once; submit validates ids/kinds/deps/resource classes;
+bounded job retention and deterministic shutdown.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import threading
 import time
-import urllib.request
 import uuid
 from collections.abc import Callable
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from optimizer_platform.modules.reasoning.router import RoutingContext, route
+from optimizer_platform.modules.reasoning.tools import ToolAvailability
 
 from .execution import BoundedExecution, ExecutionRefused
 from .models import Run, Task
+from .transport import ChatCompletionsTransport, ChatMessage, GpuLease, ProviderError
 
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
+VERIFIED_RUNTIME_SHA = "fa21736434c666be1aef51e87a091dfdb20f0e2b"
+VERIFIED_MODEL = "swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+JOB_RETENTION = 256
+SHUTDOWN_GRACE_S = 5.0
+RESOURCE_CLASSES = ("cpu", "gpu", "writer", "none")
+JOB_KINDS = ("tool", "inference")
 
 
 class JobNotReady(Exception):
     """Result requested before the job succeeded."""
+
+
+class DagAdmissionError(Exception):
+    """Concurrent DAG submission refused; GPU exclusivity preserved."""
 
 
 @dataclass
@@ -68,11 +87,20 @@ def route_to_spec(
         {"python_reason", "shell", "mcp", "memory"}
     ),
 ) -> JobSpec:
-    """Seven-mode router -> resource/tool spec (budget stays proposal-only).
-    Availability comes from the allowed set: the router degrades unavailable
-    tool modes to NATIVE_DEEP by design."""
-    from optimizer_platform.modules.reasoning.tools import ToolAvailability
+    """Seven-mode router -> single resource/tool spec (budget proposal-only)."""
+    return route_to_dag_specs(text, task_id, allowed)[0]
 
+
+def route_to_dag_specs(
+    text: str,
+    task_id: str,
+    allowed: frozenset[str] | set[str] = frozenset(
+        {"python_reason", "shell", "mcp", "memory"}
+    ),
+) -> list[JobSpec]:
+    """HYBRID expands into a dependency-aware DAG: one task per required tool,
+    then a final GPU inference task depending on all tool tasks. Other modes
+    yield a single spec."""
     availability = ToolAvailability(
         python_reason="python_reason" in allowed,
         shell="shell" in allowed,
@@ -81,102 +109,185 @@ def route_to_spec(
     )
     decision = route(text, RoutingContext(availability=availability))
     mode = decision.mode.value
+    budget = decision.budget
     if mode in ("NATIVE_SIMPLE", "NATIVE_DEEP"):
-        spec = JobSpec(
-            task_id=task_id,
+        return [
+            JobSpec(
+                task_id=task_id,
+                kind="inference",
+                resource_class="gpu",
+                payload={
+                    "mode": mode,
+                    "prompt": text,
+                    "options": {"reasoning_budget_tokens": budget},
+                },
+            )
+        ]
+    if mode == "PYTHON":
+        return [
+            JobSpec(
+                task_id=task_id,
+                kind="tool",
+                resource_class="cpu",
+                tool="python_reason",
+                payload={
+                    "mode": mode,
+                    "prompt": text,
+                    "options": {"reasoning_budget_tokens": budget},
+                },
+            )
+        ]
+    if mode == "SHELL":
+        return [
+            JobSpec(
+                task_id=task_id,
+                kind="tool",
+                resource_class="cpu",
+                tool="shell",
+                payload={
+                    "mode": mode,
+                    "prompt": text,
+                    "options": {"reasoning_budget_tokens": budget},
+                },
+            )
+        ]
+    if mode == "MCP":
+        return [
+            JobSpec(
+                task_id=task_id,
+                kind="tool",
+                resource_class="cpu",
+                tool="mcp",
+                payload={
+                    "mode": mode,
+                    "prompt": text,
+                    "options": {"reasoning_budget_tokens": budget},
+                },
+            )
+        ]
+    if mode == "MEMORY":
+        return [
+            JobSpec(
+                task_id=task_id,
+                kind="tool",
+                resource_class="cpu",
+                tool="memory",
+                payload={
+                    "mode": mode,
+                    "prompt": text,
+                    "options": {"reasoning_budget_tokens": budget},
+                },
+            )
+        ]
+    # HYBRID: every required tool becomes its own task; final inference waits.
+    tools = list(decision.required_tools) or ["python_reason"]
+    specs: list[JobSpec] = []
+    for index, tool in enumerate(tools):
+        specs.append(
+            JobSpec(
+                task_id=f"{task_id}:tool:{index}",
+                kind="tool",
+                resource_class="cpu",
+                tool=tool,
+                payload={
+                    "mode": mode,
+                    "prompt": text,
+                    "options": {"reasoning_budget_tokens": budget},
+                },
+            )
+        )
+    specs.append(
+        JobSpec(
+            task_id=f"{task_id}:infer",
             kind="inference",
             resource_class="gpu",
-            payload={"mode": mode},
+            deps=tuple(spec.task_id for spec in specs),
+            payload={
+                "mode": mode,
+                "prompt": text,
+                "options": {"reasoning_budget_tokens": budget},
+            },
         )
-    elif mode == "PYTHON":
-        spec = JobSpec(
-            task_id=task_id,
-            kind="tool",
-            resource_class="cpu",
-            tool="python_reason",
-            payload={"mode": mode},
-        )
-    elif mode == "SHELL":
-        spec = JobSpec(
-            task_id=task_id,
-            kind="tool",
-            resource_class="cpu",
-            tool="shell",
-            payload={"mode": mode},
-        )
-    elif mode == "MCP":
-        spec = JobSpec(
-            task_id=task_id,
-            kind="tool",
-            resource_class="cpu",
-            tool="mcp",
-            payload={"mode": mode},
-        )
-    elif mode == "MEMORY":
-        spec = JobSpec(
-            task_id=task_id,
-            kind="tool",
-            resource_class="cpu",
-            tool="memory",
-            payload={"mode": mode},
-        )
-    else:  # HYBRID: numeric side first, native side needs no tool
-        tools = decision.required_tools
-        tool = tools[0] if tools else None
-        spec = JobSpec(
-            task_id=task_id,
-            kind="tool",
-            resource_class="cpu",
-            tool=tool,
-            payload={"mode": mode},
-        )
-    spec.payload["proposed_budget"] = decision.budget
-    return spec
+    )
+    return specs
 
 
 class RuntimeAdapter:
     """Non-blocking job API backed by a dedicated event-loop thread.
 
     Scope limitation (independent review): ``cancel`` cancels the whole
-    wrapper task (DAG-wide, not per-job) and only one DAG is in flight at a
-    time (``_current`` single slot). Extend before multi-DAG / per-job needs.
+    wrapper task (DAG-wide, not per-job) and admission is single-DAG
+    (concurrent submits are refused, P0-2). The GPU lease keeps inference
+    exclusive across cancellation until termination is confirmed (P0-3).
     """
 
     def __init__(
-        self, allowed_tools: set[str] | frozenset[str], inference_url: str | None = None
+        self,
+        allowed_tools: set[str] | frozenset[str],
+        inference_url: str | None = None,
+        model: str = VERIFIED_MODEL,
+        stream: bool = False,
+        timeout_s: float = 30.0,
     ):
         self.allowed = frozenset(allowed_tools)
         self.inference_url = inference_url
         self._bounded = BoundedExecution(allowed_tools=self.allowed)
         self._jobs: dict[str, Job] = {}
+        self._order: list[str] = []
         self._lock = threading.Lock()
+        self._admission = threading.Lock()
+        self._admitted = False
+        self._closed = False
         self._current: Future | None = None
         self._holder: list[asyncio.Task] = []
+        self._lease = GpuLease()
+        self._infer_pool = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="gpu-infer"
+        )
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(
             target=self._loop.run_forever, daemon=True, name="runtime-adapter"
         )
         self._thread.start()
+        self._transport = (
+            ChatCompletionsTransport(
+                inference_url, model, timeout_s=timeout_s, stream=stream
+            )
+            if inference_url
+            else None
+        )
 
     # ------------------------------------------------------------- job api
     def submit_dag(self, specs: list[JobSpec]) -> dict[str, str]:
-        """Validate permissions synchronously, then start the DAG without
-        blocking the caller. Returns task_id -> job_id immediately."""
+        """Validate synchronously, admit atomically (single DAG), start
+        without blocking. Returns task_id -> job_id immediately."""
+        if self._closed:
+            raise RuntimeError("adapter is shut down")
+        self._validate(specs)
+        with self._admission:
+            if self._admitted:
+                raise DagAdmissionError(
+                    "concurrent DAG submission refused; single-DAG admission keeps GPU exclusivity"
+                )
+            self._admitted = True
         for spec in specs:
             if spec.kind == "tool" and spec.tool not in self.allowed:
+                self._release_admission()
                 raise ExecutionRefused(
                     f"tool {spec.tool!r} is not in the allowed set; submission refused"
                 )
-            if spec.kind == "inference" and not self.inference_url:
+            if spec.kind == "inference" and self._transport is None:
+                self._release_admission()
                 raise ExecutionRefused(
                     "no inference endpoint configured; submission refused"
                 )
         job_ids = {spec.task_id: uuid.uuid4().hex for spec in specs}
         with self._lock:
+            self._prune_retention()
             for spec in specs:
-                self._jobs[job_ids[spec.task_id]] = Job(
-                    id=job_ids[spec.task_id], task_id=spec.task_id
-                )
+                job = Job(id=job_ids[spec.task_id], task_id=spec.task_id)
+                self._jobs[job.id] = job
+                self._order.append(job.id)
 
         async def wrapper() -> None:
             current = asyncio.current_task()
@@ -186,9 +297,48 @@ class RuntimeAdapter:
                 await self._run(specs, job_ids)
             finally:
                 self._holder.clear()
+                self._release_admission()
 
         self._current = asyncio.run_coroutine_threadsafe(wrapper(), self._loop)
         return dict(job_ids)
+
+    def _validate(self, specs: list[JobSpec]) -> None:
+        seen: set[str] = set()
+        ids = {spec.task_id for spec in specs}
+        for spec in specs:
+            if spec.task_id in seen:
+                raise ValueError(f"duplicate task id in submission: {spec.task_id}")
+            seen.add(spec.task_id)
+            if spec.kind not in JOB_KINDS:
+                raise ValueError(
+                    f"invalid job kind {spec.kind!r} for task {spec.task_id}"
+                )
+            if spec.resource_class not in RESOURCE_CLASSES:
+                raise ValueError(
+                    f"invalid resource_class {spec.resource_class!r} for task {spec.task_id}"
+                )
+            for dep in spec.deps:
+                if dep not in ids:
+                    raise ValueError(
+                        f"task {spec.task_id} depends on missing task {dep}"
+                    )
+            if spec.kind == "tool" and (spec.tool is None or spec.fn is None):
+                raise ValueError(f"tool task {spec.task_id} requires tool and fn")
+
+    def _release_admission(self) -> None:
+        with self._admission:
+            self._admitted = False
+
+    def _prune_retention(self) -> None:
+        while len(self._order) > JOB_RETENTION:
+            for job_id in list(self._order):
+                job = self._jobs.get(job_id)
+                if job is not None and job.state in TERMINAL:
+                    del self._jobs[job_id]
+                    self._order.remove(job_id)
+                    break
+            else:
+                break  # nothing terminal to evict; keep bounded by live jobs
 
     def poll(self, job_id: str) -> str:
         with self._lock:
@@ -196,6 +346,14 @@ class RuntimeAdapter:
         if job is None:
             raise KeyError(job_id)
         return job.state
+
+    def job_snapshot(self, job_id: str) -> tuple[str, object, str | None]:
+        """(state, result, error) for external services; KeyError if unknown."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+        if job is None:
+            raise KeyError(job_id)
+        return job.state, job.result, job.error
 
     def retrieve(self, job_id: str) -> object:
         with self._lock:
@@ -249,9 +407,17 @@ class RuntimeAdapter:
                 self._loop.call_soon_threadsafe(self._holder[0].cancel)
             else:
                 future.cancel()
-            deadline = time.monotonic() + 5.0
+            deadline = time.monotonic() + SHUTDOWN_GRACE_S
             while time.monotonic() < deadline and not future.done():
                 time.sleep(0.01)
+        # GPU lease: wait until the in-flight request confirmed termination;
+        # otherwise quarantine (fail closed) — P0-3.
+        if not self._lease.wait_until_free(SHUTDOWN_GRACE_S):
+            self._lease.quarantine(
+                "shutdown: in-flight inference termination unconfirmed"
+            )
+        self._closed = True
+        self._infer_pool.shutdown(wait=True)
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(timeout=5)
 
@@ -272,15 +438,16 @@ class RuntimeAdapter:
                 "failed": "FAILED",
                 "blocked": "FAILED",
                 "cancelled": "CANCELLED",
-                "retry_wait": "RUNNING",
+                "retry_wait": "RETRY_WAIT",
             }.get(name, "QUEUED")
             with self._lock:
                 job = self._jobs[job_id]
                 job.state = state
-                if name == "started":
+                if name == "started" and job.started_at is None:
                     job.started_at = time.monotonic()
-                if name in TERMINAL or name == "blocked":
-                    job.ended_at = time.monotonic()
+                if name in ("completed", "failed", "blocked", "cancelled"):
+                    if job.ended_at is None:
+                        job.ended_at = time.monotonic()
                     if name in ("failed", "blocked"):
                         job.error = f"event:{name}"
 
@@ -298,7 +465,7 @@ class RuntimeAdapter:
 
         run = Run(
             run_id=f"runtime-{uuid.uuid4().hex[:8]}",
-            base_sha="cd4f392",
+            base_sha=VERIFIED_RUNTIME_SHA,
             tasks={
                 spec.task_id: Task(
                     spec.task_id, deps=spec.deps, resource_class=spec.resource_class
@@ -320,19 +487,35 @@ class RuntimeAdapter:
                         job.error = str(exc)
 
     async def _infer(self, payload: dict) -> str:
-        url = self.inference_url
-        if url is None:
+        transport = self._transport
+        if transport is None:
             raise ExecutionRefused("no inference endpoint configured")
-
-        def post() -> str:
-            request = urllib.request.Request(
-                url,
-                data=json.dumps({"prompt": payload.get("prompt", "")}).encode(),
-                headers={"Content-Type": "application/json"},
-                method="POST",
+        if self._lease.quarantined:
+            raise ProviderError(
+                "GPU lease quarantined: previous request termination unconfirmed"
             )
-            with urllib.request.urlopen(request, timeout=30) as response:
-                body = json.loads(response.read())
-            return body["choices"][0]["message"]["content"]
+        prompt = payload.get("prompt")
+        if not isinstance(prompt, str) or not prompt:
+            raise ProviderError("inference payload missing prompt")
+        options = payload.get("options") or None
+        messages = [ChatMessage(role="user", content=prompt)]
 
-        return await asyncio.to_thread(post)
+        def guarded() -> str:
+            # The lease is held until the HTTP call returns: cancellation of
+            # the asyncio side cannot terminate it (P0-3).
+            if not self._lease.acquire(timeout_s=60.0):
+                raise ProviderError("GPU lease unavailable (quarantined or held)")
+            try:
+                return transport.complete(messages, options=options)
+            finally:
+                self._lease.release()
+
+        future = asyncio.get_running_loop().run_in_executor(self._infer_pool, guarded)
+        return await asyncio.wrap_future(future)
+
+
+def adapter_from_config(
+    allowed: set[str], base_url: str, model: str = VERIFIED_MODEL
+) -> RuntimeAdapter:
+    """Convenience factory for the reproducible CLI/plugin path."""
+    return RuntimeAdapter(allowed_tools=allowed, inference_url=base_url, model=model)

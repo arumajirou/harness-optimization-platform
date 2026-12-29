@@ -23,6 +23,8 @@ import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { cancelJob, specsFromDecision, submitJobs, waitForTerminal } from "./job_client.mjs"
+
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 const CANDIDATES = [512, 1024, 2048, 4096, 8192, 12272]
 const CACHE_LIMIT = 64
@@ -121,6 +123,9 @@ function runPinned(python, args, text, timeoutMs) {
 
 export default {
   id: "reasoning-adapter",
+  // External cancel entry point: Build/Auto (or an operator) can cancel a
+  // running job through the job service. Additive to the {id, setup} contract.
+  cancel: (jobServiceUrl, jobId, opts) => cancelJob(jobServiceUrl, jobId, opts),
   async setup(ctx) {
     // Fail-closed on unsupported runtime API (item 22).
     if (typeof ctx?.session?.hook !== "function" || typeof ctx?.tool?.hook !== "function") {
@@ -133,6 +138,7 @@ export default {
     const stateDir = options.stateDir ?? join(homedir(), ".local/state/reasoning-adapter")
     const memoryDb = options.memoryDb ?? null
     const budgetWriter = options.budgetWriter ?? "defer"
+    const jobServiceUrl = options.jobServiceUrl ?? null
     if (budgetWriter === "own") {
       if (existsSync(join(homedir(), ".config/opencode/plugins/thinking-depth"))) {
         throw new Error("reasoning-adapter: budgetWriter=own refused while thinking-depth is installed (single-writer rule)")
@@ -198,6 +204,29 @@ export default {
         route: { mode: decision.mode, confidence: decision.confidence, proposed_budget: decision.budget, required_tools: decision.required_tools, fallback_used: decision.fallback_used, history_applied: decision.history_applied },
         applied_budget: appliedBudget, budget_writer: budgetWriter, language_check: language,
       })
+
+      // Build/Auto runtime path (issue #53 P0-4): when a job service is
+      // configured, the routed work is submitted through the asynchronous
+      // Job API (submit -> poll -> retrieve). Failures are audited and never
+      // retried on the host.
+      if (jobServiceUrl) {
+        try {
+          const specs = specsFromDecision(decision, text, key)
+          const jobs = await submitJobs(jobServiceUrl, specs, { timeoutMs, fetchImpl: options.fetchImpl })
+          const jobStates = {}
+          for (const [taskId, jobId] of Object.entries(jobs)) {
+            const final = await waitForTerminal(jobServiceUrl, jobId, {
+              timeoutMs: timeoutMs * 4,
+              fetchImpl: options.fetchImpl,
+            })
+            jobStates[taskId] = final.state === "SUCCEEDED" ? final.result ?? "SUCCEEDED" : final.state
+          }
+          state.jobResult = jobStates
+          audit({ session: event.sessionID, job: { submitted: Object.keys(jobs).length, states: jobStates } })
+        } catch (err) {
+          audit({ session: event.sessionID, job_error: String((err && err.message) || err) })
+        }
+      }
     })
 
     await ctx.tool.hook("execute.before", async (event) => {
