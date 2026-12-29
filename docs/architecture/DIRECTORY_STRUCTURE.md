@@ -61,6 +61,7 @@ harness-optimization-platform/
 ├── catalog/
 │   ├── dependencies.yaml          # URL、固定版、license、検証状態
 │   └── integrations.yaml          # 能力、契約版、既知の制約
+├── results/                       # 公開する測定結果(数字だけ)とHTMLレポート
 └── var/                           # git対象外、ローカル実行時のみ
     ├── db/
     ├── runs/<experiment_id>/
