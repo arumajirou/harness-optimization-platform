@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,11 @@ def tiny(**extra: Any) -> Any:
 def test_steps_are_paragraphs_with_a_label() -> None:
     text = "2+3 = 5.\nSo 5.\n\nWait, let me verify.\n\n\nDone."
     found = st.steps(text)
-    assert [text[a:b] for a, b, _ in found] == ["2+3 = 5.\nSo 5.", "Wait, let me verify.", "Done."]
+    assert [text[a:b] for a, b, _ in found] == [
+        "2+3 = 5.\nSo 5.",
+        "Wait, let me verify.",
+        "Done.",
+    ]
     assert [r for *_, r in found] == [False, True, False]
 
 
@@ -138,3 +143,43 @@ def test_generate_steers_only_its_kind() -> None:
     assert rows[0].ids == plain.ids
     assert rows[1].ids[0] == plain.ids[0]  # the prompt was read without it
     assert strong.rows == [False, False] or not strong.rows[0]
+
+
+FAKE_TOOL = """#!{python}
+import struct, sys
+data = open(sys.argv[2], "rb").read()
+out = open(sys.argv[3], "wb")
+out.write(struct.pack("<ii", 2, 3))
+while data:
+    head, data = data.split(b"\\n", 1)
+    size, count = map(int, head.split())
+    spans = []
+    for _ in range(count):
+        line, data = data.split(b"\\n", 1)
+        spans.append(tuple(map(int, line.split())))
+    text, data = data[:size], data[size:]
+    for a, b in spans:
+        read = b <= int(sys.argv[5])  # one token a byte
+        out.write(struct.pack("<i6f", b - a if read else 0, *[len(text[a:b].decode())] * 6))
+"""
+
+
+def test_gguf_means_uses_byte_offsets_and_marks_what_was_not_read(
+    tmp_path: Path,
+) -> None:
+    tool = tmp_path / "tool"
+    tool.write_text(FAKE_TOOL.format(python=sys.executable))
+    tool.chmod(0o700)
+    texts = ["検算する。\n\n5だ。", "ok"]
+    spans = [[(a, b) for a, b, _ in st.steps(text)] for text in texts]
+    first, second = st.gguf_means(tool, tmp_path / "m.gguf", spans, texts, 1, 20)
+    assert first.shape == (3, 2, 3) and second.shape == (3, 1, 3)
+    assert (first[:2, 0] == 5).all() and (second[:2] == 2).all()
+    assert first[:, 1].isnan().all() and first[2].isnan().all()  # too far, and the last layer
+
+
+def test_fit_ignores_the_last_layer() -> None:
+    means, reflective, group, _ = planted()
+    means[-1] = torch.nan
+    directions, scores = st.fit(means, reflective, group, keep=1, components=16)
+    assert list(directions) == [2] and len(scores) == len(means) - 1

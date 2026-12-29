@@ -13,6 +13,7 @@ dependencies = ["PyYAML>=6"]
 dev = ["pytest>=8"]
 optuna = ["optuna==5.1.0"]
 opik = ["opik==2.5.16"]
+latent = ["accelerate>=1,<2", "torch==2.15.0", "transformers==5.27.1"]
 oss = ["optuna==5.1.0", "opik==2.5.16"]
 
 [tool.setuptools.packages.find]

@@ -3,6 +3,9 @@
     python -m optimizer_platform.integrations.thinking.steer --model NAME --revision SHA --records DIR --mode l00 \\
         --out reflection.gguf
 
+    ... steer --gguf MODEL.gguf --residuals scripts/thinking/residuals ... reads a quantized model on
+    the CPU instead of `--model`, so the full weights are not needed.
+
 `--records` is a finished comparison; its thinking is read, not generated again. The file is a
 llama.cpp control vector, which Basalt also reads (`"mode": "project"`), so one direction serves the
 Transformers test (`latent --steer`) and the real server.
@@ -19,6 +22,8 @@ import argparse
 import json
 import re
 import struct
+import subprocess
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -76,11 +81,53 @@ def step_means(
     hooks = [layer.register_forward_hook(keep(i)) for i, layer in enumerate(layers)]
     try:
         device = model.get_input_embeddings().weight.device
-        model(input_ids=torch.tensor([ids], device=device), use_cache=False, logits_to_keep=1)
+        model(
+            input_ids=torch.tensor([ids], device=device),
+            use_cache=False,
+            logits_to_keep=1,
+        )
     finally:
         for hook in hooks:
             hook.remove()
     return torch.stack([kept[i] for i in range(len(layers))])
+
+
+def gguf_means(
+    tool: Path,
+    gguf: Path,
+    texts: list[list[tuple[int, int]]],
+    raw: list[str],
+    threads: int,
+    most: int,
+) -> list[torch.Tensor]:
+    """`step_means` of every text by the llama.cpp tool (scripts/thinking/residuals.cpp), from the
+    character spans of its steps. A step beyond `most` tokens is NaN; so is the last layer."""
+    with tempfile.TemporaryDirectory() as folder:
+        source, target = Path(folder, "texts"), Path(folder, "means")
+        with source.open("wb") as f:
+            for text, spans in zip(raw, texts, strict=True):
+                f.write(f"{len(text.encode())} {len(spans)}\n".encode())
+                for span in spans:
+                    a, b = (len(text[:at].encode()) for at in span)
+                    f.write(f"{a} {b}\n".encode())
+                f.write(text.encode())
+        subprocess.run([tool, gguf, source, target, str(threads), str(most)], check=True)
+        data = target.read_bytes()
+    layers, width = struct.unpack_from("<ii", data)
+    size, at, found = layers * width, 8, []
+    for spans in texts:
+        means = torch.full((layers + 1, len(spans), width), torch.nan)
+        for i in range(len(spans)):
+            if struct.unpack_from("<i", data, at)[0]:
+                row = torch.frombuffer(
+                    bytearray(data[at + 4 : at + 4 + 4 * size]), dtype=torch.float32
+                )
+                means[:-1, i] = row.view(layers, width)
+            at += 4 + 4 * size
+        found.append(means)
+    if at != len(data):
+        raise ValueError(f"{tool}: unexpected size of the result")
+    return found
 
 
 def direction(means: torch.Tensor, reflective: torch.Tensor, components: int) -> torch.Tensor:
@@ -105,7 +152,11 @@ def separation(means: torch.Tensor, reflective: torch.Tensor, d: torch.Tensor) -
 
 
 def fit(
-    means: torch.Tensor, reflective: torch.Tensor, group: torch.Tensor, keep: int, components: int
+    means: torch.Tensor,
+    reflective: torch.Tensor,
+    group: torch.Tensor,
+    keep: int,
+    components: int,
 ) -> tuple[dict[int, torch.Tensor], list[float]]:
     """Directions of the `keep` layers that separate held-out problems best, and every layer's
     score. Odd problems choose the layers, all problems give the final directions."""
@@ -114,7 +165,7 @@ def fit(
         if min(int(reflective[part].sum()), int((~reflective[part]).sum())) < MIN_STEPS:
             raise ValueError(f"each half needs {MIN_STEPS} reflective and {MIN_STEPS} other steps")
     scores = []
-    for layer in means:
+    for layer in means[:-1]:
         d = direction(layer[~held], reflective[~held], components)
         scores.append(separation(layer[held], reflective[held], d))
     # Layer 0 takes no llama.cpp control vector, and the last one only feeds the output head.
@@ -226,10 +277,65 @@ def _spans(offsets: list[tuple[int, int]], start: int, end: int) -> tuple[int, i
     return (inside[0], inside[-1] + 1) if inside else (0, 0)
 
 
+def _collect(
+    args: argparse.Namespace, records: list[dict[str, Any]]
+) -> tuple[list[torch.Tensor], list[bool], list[int]]:
+    """The means, the label and the problem number of every step."""
+    problems = sorted({r["problem"] for r in records})
+    found = [steps(r["thinking"]) for r in records]
+    parts, labels, groups = [], [], []
+    if args.gguf:
+        spans = [[(a, b) for a, b, _ in one] for one in found]
+        raw = [r["thinking"] for r in records]
+        parts = gguf_means(args.residuals, args.gguf, spans, raw, args.threads, args.max_tokens)
+        for n, (record, one) in enumerate(zip(records, found, strict=True)):
+            read = ~parts[n][0].isnan().any(-1)
+            parts[n] = parts[n][:, read]
+            labels += [mark for (*_, mark), ok in zip(one, read.tolist(), strict=True) if ok]
+            groups += [problems.index(record["problem"])] * int(read.sum())
+        return parts, labels, groups
+
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tokenizer: Any = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
+    model: Any = AutoModelForCausalLM.from_pretrained(
+        args.model,
+        revision=args.revision,
+        dtype=torch.bfloat16,
+        **({"device_map": "auto", "offload_folder": args.offload} if args.offload else {}),
+    )
+    model = (model if args.offload else model.to("cuda")).eval()
+    width = model.get_input_embeddings().weight.shape[1]
+    for n, (record, one) in enumerate(zip(records, found, strict=True)):
+        batch = tokenizer(
+            record["thinking"],
+            return_offsets_mapping=True,
+            add_special_tokens=False,
+            truncation=True,
+            max_length=args.max_tokens,
+        )
+        ranges, marks = [], []
+        for start, end, reflective in one:
+            a, b = _spans(batch["offset_mapping"], start, end)
+            if b > a:
+                ranges.append((a, b))
+                marks.append(reflective)
+        if ranges:
+            parts.append(step_means(model, batch["input_ids"], ranges, width))
+            labels += marks
+            groups += [problems.index(record["problem"])] * len(marks)
+        print(f"[{n + 1}/{len(records)}] {record['problem']}", flush=True)
+    return parts, labels, groups
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="steer", description=__doc__)
-    parser.add_argument("--model", required=True)
-    parser.add_argument("--revision", required=True, help="the commit of the weights")
+    parser.add_argument("--model", required=True, help="also the name written into the file")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--revision", help="the commit of the weights, read with Transformers")
+    source.add_argument("--gguf", type=Path, help="a quantized file, read with --residuals")
+    parser.add_argument("--residuals", type=Path, help="built by scripts/thinking/residuals.sh")
+    parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--records", type=Path, required=True)
     parser.add_argument("--mode", default="l00", help="whose thinking is read")
     parser.add_argument("--out", type=Path, required=True)
@@ -245,41 +351,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    if args.gguf and not args.residuals:
+        parser.error("--gguf needs --residuals")
 
     lines = (args.records / "attempts.jsonl").read_text(encoding="utf-8").splitlines()
     records = [r for r in map(json.loads, lines) if r["mode"] == args.mode and r["thinking"]]
     records = sorted(records, key=lambda r: -len(r["thinking"]))[: args.texts]
-    tokenizer: Any = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
-    model: Any = AutoModelForCausalLM.from_pretrained(
-        args.model,
-        revision=args.revision,
-        dtype=torch.bfloat16,
-        **({"device_map": "auto", "offload_folder": args.offload} if args.offload else {}),
-    )
-    model = (model if args.offload else model.to("cuda")).eval()
-    width = model.get_input_embeddings().weight.shape[1]
-    problems = sorted({r["problem"] for r in records})
-    parts, labels, groups = [], [], []
-    for n, record in enumerate(records):
-        batch = tokenizer(
-            record["thinking"],
-            return_offsets_mapping=True,
-            add_special_tokens=False,
-            truncation=True,
-            max_length=args.max_tokens,
-        )
-        spans, marks = [], []
-        for start, end, reflective in steps(record["thinking"]):
-            a, b = _spans(batch["offset_mapping"], start, end)
-            if b > a:
-                spans.append((a, b))
-                marks.append(reflective)
-        if spans:
-            parts.append(step_means(model, batch["input_ids"], spans, width))
-            labels += marks
-            groups += [problems.index(record["problem"])] * len(marks)
-        print(f"[{n + 1}/{len(records)}] {record['problem']}", flush=True)
+    parts, labels, groups = _collect(args, records)
     directions, scores = fit(
         torch.cat(parts, dim=1),
         torch.tensor(labels),

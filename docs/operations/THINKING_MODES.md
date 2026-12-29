@@ -45,6 +45,8 @@ scripts/thinking/compare.sh report --out var/runs/thinking/RUN
 - `code` の問題は Python の関数を求めるので、`lang-run` とは一緒に使えない。
 - 指示だけの方式も、思考の最初の1行をこちらで書いてから続きを書かせる。
 - 文法の方式は、Basalt を `--gbnf-grammar on` で起動したときだけ動く。
+- Basalt は、文法に書いた `</think>` のトークンを受け付けない(制御トークンのため)。文法は、行の後なら
+  いつでも終われるように書き、繰り返しにはすべて上限を付ける。`</think>` は道具が足す。
 - `r10`(Lean風)は書き方だけで、Lean では検証しない。`r09` は使う Python に `z3-solver` が要る。
 - `e02` と `e03` は、256トークン考えるごとに仮の答えを短く書かせ、2回または3回続けて同じなら思考を
   終える。仮の答えにかかった時間とトークンも含めて測る。`code` の問題では仮の答えを聞かない。
@@ -85,7 +87,11 @@ python -m optimizer_platform.integrations.thinking report --config configs/exper
 ```
 
 - GPU を使う。LLM サーバーと同時には動かさない。`--revision` は重みのコミットSHA。
-- 1問につき4方式を4回ずつ、同じ入力の16行としてまとめて動かす。
+- 必要な部品は `latent` の追加依存(`uv sync --extra latent`)に入っている。
+- `--model` には、PC の中のパスではなくモデル名を書く。公開用の変換は、パスのある記録を受け付けない。
+- 1問につき5方式を4回ずつ、同じ入力の20行としてまとめて動かす。
+- `l01` は偶然の要素がないので、4回とも同じ思考になる。ほかの方式より情報が少ない。
+- 思考の上限は8,192、答えの上限は1,024トークン。2,048と512では、360件のうち198件が答えの前に切れた。
 - 「秒」は、トークン数に1手の実測時間を掛けた値。方式どうしの長さの比であり、Basalt の速さではない。
 - `l03`(CoTS)は論文の式から書いた。論文が別に守っている数学記号の一覧は入れていない。
 - `l04`(SeLaR)は、上位3候補の迷いが大きい所だけ混ぜる。長さはほとんど変わらず、正答率を上げる方式。
@@ -93,23 +99,41 @@ python -m optimizer_platform.integrations.thinking report --config configs/exper
 ## 活性値の制御(steer)
 
 モデルの内部で「もう一度確かめよう」に当たる向きを見つけ、思考中だけ弱める(Reflection Steering、
-arXiv 2608.25542)。再学習は要らない。向きは3段階で確かめる。
+arXiv 2608.25542)。再学習は要らない。向きはモデルごとに違うので、使うモデルで作る。
+
+Qwen4 では、圧縮済みの GGUF を CPU で読んで作る。元の重み(約111GB)は要らない。
 
 ```bash
-# 1. 小型モデルの普通の思考(l00)から向きを作る
-python -m optimizer_platform.integrations.thinking.steer --model Qwen/Qwen3.5-4B --revision SHA \
-  --records var/runs/thinking/latent-1 --mode l00 --out reflection.gguf
-# 2. 別の seed の問題で、弱めた場合と比べる
-python -m optimizer_platform.integrations.thinking.latent run --model Qwen/Qwen3.5-4B --revision SHA \
-  --modes steer --steer reflection.gguf --seed 2 --out var/runs/thinking/steer-1
+# 1. 読み取りの道具を作る(llama.cpp の決まった版を取り、CPU 用に組み立てる)
+scripts/thinking/residuals.sh var/tools/residuals
+# 2. 普段の思考(r00)の記録から向きを作る。GGUF は分割の1つ目を指す
+python -m optimizer_platform.integrations.thinking.steer --model Swift-Qwen4-35B-A3B \
+  --gguf Swift-Qwen4-35B-A3B-Q4_K_M-00001-of-00002.gguf --residuals var/tools/residuals/residuals \
+  --threads 8 --records var/runs/thinking/RUN --mode r00 --out reflection.gguf
 ```
 
-3. 効果があれば、Swift-Qwen4 の BF16 の重み(約111GB)で向きを作り直し(`--records` に `r00` の記録、
-   `--offload` に空きのあるフォルダ。`accelerate` が要る)、Basalt の設定に別名を足す。
+3. Basalt 0.12.0 以降の設定に、別名を2つ足す(`s05` と、2倍の強さの `s06`)。`basalt config check FILE` で確かめてから起動する。
 
 ```json
-{ "alias": "qwen4-steered", "base": "今の別名",
-  "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true } }
+{ "version": 2,
+  "engine": { "max-context": 524288, "kv": "int8" },
+  "server": { "host": "127.0.0.1", "port": 19095 },
+  "models": [
+    { "alias": "qwen4", "model": "/PATH/Swift-Qwen4-35B-A3B-NVFP4.basalt" },
+    { "alias": "qwen4-steered", "base": "qwen4",
+      "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true } },
+    { "alias": "qwen4-steered-strong", "base": "qwen4",
+      "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true, "scale": 2 } } ] }
+```
+
+小型モデルでは、Transformers だけで作って比べられる。
+
+```bash
+python -m optimizer_platform.integrations.thinking.steer --model Qwen/Qwen3.5-4B --revision SHA \
+  --records var/runs/thinking/latent-1 --mode l00 --out reflection.gguf
+# 別の seed の問題で、弱めた場合と比べる
+python -m optimizer_platform.integrations.thinking.latent run --model Qwen/Qwen3.5-4B --revision SHA \
+  --modes steer --steer reflection.gguf --seed 2 --out var/runs/thinking/steer-1
 ```
 
 設定を足すには Basalt の再起動が要る。その後 `scripts/thinking/compare.sh run --modes steer` で比べる。

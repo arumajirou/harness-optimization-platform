@@ -26,7 +26,6 @@ from optimizer_platform.integrations.thinking.solve import Settings, final_answe
 from optimizer_platform.integrations.thinking.wording import language_of
 from optimizer_platform.modules.evaluation.study import load_study
 
-CLOSE_ID = 7
 MODES = load_modes()
 Script = Callable[[dict[str, Any]], tuple[str, str]]
 
@@ -56,7 +55,7 @@ class Fake:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/tokenize":
                     text = body["content"]
-                    ids = [CLOSE_ID] if text == "</think>" else [1] * len(text.split())
+                    ids = [1] * len(text.split())
                     return self._json(200, {"tokens": ids})
                 if self.path == "/apply-template":
                     think = "<think></think>" if body["reasoning_effort"] == "none" else "<think>"
@@ -98,7 +97,7 @@ def attempt(fake: Fake, mode: str, problem: Problem | None = None) -> Any:
         RawClient(fake.url, "m"),
         problem or Problem("p-0", "calc", "2+3?", "5"),
         MODES.modes[mode],
-        Settings(close_id=CLOSE_ID),
+        Settings(),
         1,
         lambda code, language: sandbox.run_program(code, language, isolated=False),
     )
@@ -148,7 +147,7 @@ def test_grammar_holds_the_thinking_only(fake: Fake, shown: str) -> None:
     )
     result = attempt(fake, "g04")
     assert result.correct and result.calls == 2 and not result.capped
-    assert f"<[{CLOSE_ID}]>" in fake.requests[0]["grammar"]
+    assert fake.requests[0]["grammar"] == MODES.modes["g04"].grammar
     assert "grammar" not in fake.requests[1]
     assert fake.requests[1]["prompt"].endswith("a = 2+3 = 5\n</think>\n\n")
 
@@ -213,8 +212,10 @@ def test_modes_file() -> None:
     with pytest.raises(ValueError, match="unknown mode"):
         MODES.select(["r99"])
     for mode in MODES.modes.values():
-        assert ("@CLOSE@" in mode.grammar) == bool(mode.grammar)
-        assert "@CLOSE@" not in mode.grammar_for(5)
+        # Basalt refuses control tokens such as </think>: a grammar must be able to end without one,
+        # and only a grammar without endless repetition is sure to end.
+        rules = re.sub(r'"(\\.|[^"\\])*"|\[(\\.|[^\]\\])*\]|#.*', "", mode.grammar)
+        assert "<[" not in mode.grammar and not re.search(r"[*+]|,\}", rules)
 
 
 def test_generated_problems_are_stable_and_answerable() -> None:
@@ -348,6 +349,7 @@ def test_run_resumes_and_reports(fake: Fake, tmp_path: Path, quick: None, capsys
     assert len(study.trials) == 12 and study.left_out == 0
     assert "ANSWER" not in (folder / "trials.jsonl").read_text()  # no text of the model
     assert study.groups["calc"].title == "計算"
+    assert "実際に使った言葉" not in study.variants["r00"].description
     with pytest.raises(SystemExit, match="別の設定"):
         cli.main([*args, "--effort", "high"])
     assert cli.main([*args[:-1], "1", "--minutes", "0"]) == 0  # nothing left to do
@@ -428,7 +430,7 @@ def test_program_in_another_language(fake: Fake, monkeypatch: pytest.MonkeyPatch
         return sandbox.RunResult(True, "5\n", "", 0.1)
 
     mode, problem = MODES.modes["r18x"], Problem("p-0", "calc", "2+3?", "5")
-    client, settings = RawClient(fake.url, "m"), Settings(close_id=CLOSE_ID)
+    client, settings = RawClient(fake.url, "m"), Settings()
     assert solve(client, problem, mode, settings, 1, run).correct
     assert ran == [("print(2+3)\n", "lua")]
     with pytest.raises(ValueError, match="code problems"):
@@ -514,7 +516,7 @@ def test_empty_trial_answers_never_settle(fake: Fake) -> None:
 
 def test_probing_keeps_the_thinking_limit(fake: Fake) -> None:
     fake.script = _probing([str(n) for n in range(9)], [("a ", "length")] * 9)
-    settings = Settings(think_tokens=600, close_id=CLOSE_ID)
+    settings = Settings(think_tokens=600)
     problem = Problem("p-0", "calc", "2+3?", "5")
     result = solve(RawClient(fake.url, "m"), problem, MODES.modes["e02"], settings, 1, no_run)
     assert result.capped and not result.settled
