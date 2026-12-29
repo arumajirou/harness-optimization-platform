@@ -11,6 +11,7 @@ python -m optimizer_platform.interfaces.cli.study check results    # 形と、�
 python -m optimizer_platform.interfaces.cli.study report results   # 各 report.html と index.html を作る
 ```
 
+`index.html` がほかの PR とぶつかったら、main を取り込んでから `report` をもう一度実行し、作り直したものをコミットする。
 HTML は1つのファイルで開ける。サーバーもインターネットも要らない。明るい画面と暗い画面の両方に対応する。
 
 思考方式の測定(`scripts/thinking/compare.sh run`)の記録は、次のコマンドで公開用に変える。
