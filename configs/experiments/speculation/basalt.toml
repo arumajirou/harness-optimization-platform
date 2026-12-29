@@ -1,0 +1,95 @@
+# Compare Basalt settings, drafters and versions for Swift-Qwen4-35B-A3B on one RTX 5070 Ti (16 GB).
+# Paths come from the environment, so that no path of a PC is published:
+#   SPEED_BASALT       folder of the installed Basalt
+#   SPEED_PACK         the .basalt model file in use today
+#   SPEED_PACK_AGENT   the copy made by scripts/speculation/prepare_drafter.sh   (stage drafter)
+#   SPEED_BASALT_NEW   folder of a newer Basalt                                  (stage engine)
+# A variant whose variable is missing is skipped. The first variant is the baseline.
+
+[study]
+id = "qwen4-basalt-speed"
+title = "Qwen4 の推論を速くする設定の比較"
+question = "答えの質を落とさずに、Qwen4 の返答を今より速くできる設定、先読みモデル、Basalt の版はどれか。"
+environment = { "GPU" = "RTX 5070 Ti 16GB", "CPU" = "Ryzen 9 9950X", "モデル" = "Swift-Qwen4-35B-A3B NVFP4", "エンジン" = "Basalt 0.10.0", "同時に解く数" = "1件", "思考の深さ" = "low" }
+limits = [
+  "同じ型の問題を、名前と数字を変えて使っています。型の数は12なので、範囲は実際より狭く見えることがあります。",
+  "問題は自動で作った短い課題で、実際の開発作業そのものではありません。",
+  "コードの問題は、文法と関数名だけを調べます。実行して正しいかは調べません。",
+  "文章の問題は、最後まで書けたかと長さだけを調べます。内容の良し悪しは調べません。",
+]
+
+[gpu]
+index = 0
+max_used_mib = 1024
+
+[server]
+home = "${SPEED_BASALT}"
+pack = "${SPEED_PACK}"
+port = 18931
+max_context = 524288
+startup_timeout = 600
+prefix = ["taskset", "-c", "0-7"]
+command = [
+  "{home}/.venv/bin/python", "-m", "serve.server",
+  "--engine-bin", "{home}/bin/basalt",
+  "--model", "{pack}",
+  "--host", "127.0.0.1",
+  "--port", "{port}",
+  "--max-context", "{max_context}",
+]
+flags = { "--kv" = "int8" }
+
+[[variants]]
+id = "today"
+title = "今の設定"
+description = "ふだん使っている設定のままです。"
+
+[[variants]]
+id = "draft-mtp"
+title = "先読みを MTP に替える"
+description = "モデルに付属する別の先読み方式を使います。GPU のメモリーを約0.5GB空けられます。"
+flags = { "--drafter" = "mtp" }
+
+[[variants]]
+id = "spec-16"
+title = "先読みを長くする"
+description = "一度に先読みする上限を8から16に増やします。"
+flags = { "--spec" = "16" }
+
+[[variants]]
+id = "kv-nvfp4"
+title = "会話の記憶を4ビットにする"
+description = "KVキャッシュを小さくして、空いた GPU メモリーにモデルの部品を多く置きます。わずかに精度が落ちる可能性があります。"
+flags = { "--kv" = "nvfp4" }
+
+[[variants]]
+id = "ple-ram"
+title = "単語の表をメモリーに置く"
+description = "SSD から読んでいる表（約10.7GB）をメインメモリーに置きます。"
+flags = { "--ple-io" = "ram" }
+
+[[variants]]
+id = "all-cores"
+title = "CPU のコアを制限しない"
+description = "今はコア0から7だけを使っています。その制限を外します。"
+prefix = []
+
+[[variants]]
+id = "park-16g"
+title = "前の会話をメモリーに残す"
+description = "別の会話に移っても、前の会話の計算結果を最大16GBまで残します。"
+flags = { "--conversation-cache-mib" = "16384" }
+
+[[variants]]
+id = "draft-agent"
+title = "開発作業向けの先読みモデル"
+description = "ツール呼び出しと開発作業で追加学習した先読みモデルに替えます。答えを書くモデルは同じです。"
+group = "drafter"
+pack = "${SPEED_PACK_AGENT}"
+
+[[variants]]
+id = "engine-new"
+title = "新しい Basalt"
+description = "Basalt 0.12.0 を、今の版とは別の場所に入れて使います。"
+group = "engine"
+home = "${SPEED_BASALT_NEW}"
