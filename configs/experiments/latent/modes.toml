@@ -1,0 +1,37 @@
+# How the next input is made while the model thinks (optimizer_platform.integrations.thinking.latent). The answer after
+# </think> is always written with ordinary tokens.
+baseline = "l00"
+
+[groups]
+latent = ["l00", "l01", "l02", "l03", "l04"]
+steer = ["l00", "l05"]
+
+[[mode]]
+id = "l00"
+title = "普通のトークン"
+description = "候補から1語を選び、その語を読んで次を考える、普通のやり方。"
+
+[[mode]]
+id = "l01"
+title = "Soft Thinking(上位10候補を混ぜる)"
+description = "1語に決めず、上位10候補を混ぜたものを次に読む。"
+
+[[mode]]
+id = "l02"
+title = "Soft Thinking + Gumbelの乱数"
+description = "候補の混ぜ方に、少し偶然を加える。"
+
+[[mode]]
+id = "l03"
+title = "CoTS(迷った分だけ混ぜる)"
+description = "迷いが大きいときほど、ほかの候補を多く混ぜる。"
+
+[[mode]]
+id = "l04"
+title = "SeLaR(迷った所だけ混ぜる)"
+description = "迷った所だけ候補を混ぜ、ほかは普通に進む。"
+
+[[mode]]
+id = "l05"
+title = "確かめ直しを弱める(活性値の制御)"
+description = "AIの内部の数値を少しずらし、確かめ直しを起こりにくくする。"
