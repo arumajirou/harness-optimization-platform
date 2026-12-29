@@ -13,6 +13,7 @@ import json
 import sys
 from pathlib import Path
 
+from optimizer_platform.modules.reasoning.language_guard import check_language
 from optimizer_platform.modules.reasoning.memory import RoutingMemory
 from optimizer_platform.modules.reasoning.router import RoutingContext, route
 from optimizer_platform.modules.reasoning.tools import ToolAvailability
@@ -24,6 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="reasoning-router")
     parser.add_argument("--text", default=None)
     parser.add_argument("--stdin", action="store_true")
+    parser.add_argument("--language-check", action="store_true")
     parser.add_argument(
         "--available", default="", help="comma-separated available tools"
     )
@@ -37,6 +39,19 @@ def main(argv: list[str] | None = None) -> int:
         text = sys.stdin.read()
     else:
         text = ""
+    if args.language_check:
+        result = check_language(text)
+        print(
+            json.dumps(
+                {
+                    "violation": result.violation,
+                    "lang": result.lang,
+                    "reason": result.reason,
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
     available = {name.strip() for name in args.available.split(",") if name.strip()}
     availability = ToolAvailability(**{name: name in available for name in _TOOL_NAMES})
     memory = (

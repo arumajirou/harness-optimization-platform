@@ -97,17 +97,25 @@ unknown ツールは `ExecutionBlocked` で拒否（ホスト実行への降格�
 1. リポジトリの `src/optimizer_platform/integrations/harnesses/opencode_reasoning_adapter/plugin.js` を
    `~/.config/opencode/plugins/` にシンボリックリンクする(既存 plugin は不変):
    `ln -s <repo>/src/optimizer_platform/integrations/harnesses/opencode_reasoning_adapter/plugin.js ~/.config/opencode/plugins/reasoning-adapter.js`
-2. OpenCode のプラグイン設定で adapter を有効化する(live 設定変更は承認後)。
-3. `python_reason` ツールは既存 plugin が提供するため追加不要。
-4. 互換性確認: OpenCode 2.x の `ctx.session.hook("context")` API
-   (thinking-depth / context_guard と同一 surface)であること。adapter は
-   `reasoning_budget_tokens` を一切書かない(thinking-depth が唯一の有効
-   コントローラ)ため、予算系の競合は構造的に起きない。
+2. 設定 options(安全な既定): `{ enabled: true, budgetWriter: "defer", python: "python3", timeoutMs: 15000, stateDir: "~/.local/state/reasoning-adapter", memoryDb: null, extraCliArgs: [] }`。
+   - `enabled: false` がオンの.rollback(登録なし・状態ファイルなし)。
+   - `budgetWriter: "defer"`(既定): thinking-depth が唯一の有効な予算書き込み者。adapter は提案予算のみ記録。
+   - `budgetWriter: "own"`: thinking-depth が存在すれば setup が拒否(単一書き込み規則)。
+3. 受け入れコマンド(mock runtime、live 変更なし):
+   `node --test tests/node/reasoning_adapter.test.mjs`(12 件: 7モード/予算/権限/復旧/キャッシュ/タイムアウト/ロールバック)
+   `uv run --no-sync python -m pytest -q tests/unit/integrations/test_reasoning_adapter.py tests/node` は pytest 対象外(node は別ランナー)。
+4. 互換性確認: plugin 検出は `~/.config/opencode/{plugin,plugins}` の両ディレクトリと
+   `{id, setup}` / `{id, server}` 両 shape を認識することを実証済み(2.6.5)。
+   **ただし検出はプロジェクトに `opencode.jsonc` があることをトリガーにする**(`opencode.json` だけでは
+   `opencode plugin list` が "No plugins found" を返す — 2026-12-29 実証)。
 
 **ロールバック手順(提案・未実行)**:
-1. `rm ~/.config/opencode/plugins/reasoning-adapter.js`(リンク削除のみ。
-   既存 plugin、live 設定、モデル設定は無変更)。
-2. OpenCode を通常会話再開(サービス再読み込みは承認後にのみ)。
+1. `rm ~/.config/opencode/plugins/reasoning-adapter.js`(リンク削除のみ)。または設定で `enabled: false`。
+2. 状態ファイル(任意): `rm -rf ~/.local/state/reasoning-adapter/`(監査 JSONL のみ)。
+3. OpenCode を通常会話再開(サービス再読み込みは承認後にのみ)。
+
+**latency(実測 2026-12-29)**: 決定論的 CLI 1 回あたり約 37ms(非同期 spawn)。
+同一タスクは hash キャッシュで 2 回目以降 0ms(item 19)。同期 spawnSync は不使用(item 17)。
 
 **live 設定の変更・サービス再読み込みは明示承認なしに行わない。**
 
@@ -151,14 +159,35 @@ LLM 自己選択は採用しない。計算系は事前決定 Python で 240 正
 IDENTICAL_STOP と整合。`RoutingMemory.promotable`(verified のみ)で
 検証済み記録のみ次ルーティングの予算上限に反映。
 
-**進捗**: 前ラウンド(bcfa49f)はモジュール+単体テストのみで、実行層・
-CLI・OpenCode adapter が欠落していた。本ラウンドで (a) HYBRID の必要ツール
-をアクティブカテゴリの和集合に変更(SHELL+MCP で python_reason を要求
-しない), (b) 残時間/残トークンをルーティングへ反映, (c) 任意
-classifier によるモデル補助分類(未指定時は決定論的フォールバックを維持),
-(d) `BoundedRecoveryExecutor` による実行層の bounded recovery,
-(e) CLI `interfaces/cli/reasoning_router.py`(fail-closed), (f) adapter
-plugin(`ctx.session.hook("context")`、予算オプション非書き込み),
-(g) memory の保存権限(0o700 dir / 0o600 db)と setgid 継承回帰テスト,
-(h) モック統合テスト(ルーティング→予算→ツール呼び出し→権限→復旧)を
-追加。thinking-depth / python-reason / context_guard plugin は無変更。
+**進捗**(ラウンド 2): HYBRID の必要ツール和集合、実行層 `BoundedRecoveryExecutor`、
+CLI、adapter v1(観測のみ)、memory 権限、setgid 回帰テスト、モック統合テスト。
+
+**ラウンド 3(実行統合)**:
+- **plugin 検出の診断(item 3)**: `opencode plugin list` が "No plugins found" を返すのは
+  cwd のプロジェクトに `opencode.jsonc` が無く、plugin サブシステムが有効化されないため。
+  `opencode.json`(非 jsonc)では再発。検出ディレクトリは `~/.config/opencode/plugin/` と
+  `plugins/` の両方、shape は `{id, setup(ctx)}` と `{id, server}` 両方を認識(実証)。
+  `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME` では plugin 検出は分離せず、`HOME` 分離は
+  稼働中 managed service のポート競合で失敗 → **live 分離実行は現状不可(承認境界)**。
+- **invalid_logits の実証拠(item 15)**: `~/.local/share/opencode/log/opencode.log` に 12 件
+  (2026-12-25/26)。プロバイダは **HTTP 200 の本文**に
+  `{"error":{"type":"server_error","code":500,"message":"generation failed: invalid_logits"}}`
+  を返し、opencode は `AI.Error.Provider` → "Failed to drain Session" /
+  "background compaction failed"。背景 compaction が同一の決定論的エラーを
+  数回にわたって再試行する(同一失敗停止なし)。リポジトリ側クライアントは
+  200+error 本文を parse 失敗として扱い再試行しない。**根本原因は未確定**
+  (ログにモデル相関なし、プロバイダ/ルーター 18081 側)。opencode コアの再試行方針は
+  live 変更のため未修正(承認境界)。adapter の復旧上限(同一 2 回/修復 5 回)は
+  ツール経路をカバー。
+- **adapter v2(実行統合)**: `ctx.session.hook("context")` で 7 モード分類(非同期・
+  hash キャッシュ・ピン留め CLI・env ホワイトリスト)、`budgetWriter` 単一書き込み規則
+  (defer 既定 / own は thinking-depth 存在時拒否、候補 512..12272 に clamp)、
+  `ctx.tool.hook("execute.before")` で可用性 enforcement(無条件拒否)、
+  `"execute.after"` で復旧カウンタと telemetry、監査 JSONL(route/proposed/applied
+  budget/latency/tool calls/failures/retries/language check)、`enabled`/stateDir 設定、
+  構造化 content(parts)対応、未対応 API は setup が throw(fail-closed)。
+  実効権限は runtime config(`opencode.json` permissions)から導出、読取失敗時は全不可用。
+- **検証レベルの峻別**: implementation verified(pytest 694+ / node 12)・
+  mock runtime integration verified(node shim + 実 CLI)・**live OpenCode integration
+  は未検証**(分離機構不在+稼働 service、承認境界)・real model benchmark 未承認・
+  production activation 未実行。
