@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .memory import _strip
 from .recovery import (
     RecoveryAction,
     RecoveryState,
@@ -55,15 +56,16 @@ class BoundedRecoveryExecutor:
         attempts = 0
         while True:
             attempts += 1
-            signature = f"{tool}:{sorted(args.items())}:"
+            signature = f"{tool}:{sorted(args, key=str)}:"
             try:
                 output = call()
             except Exception as exc:  # noqa: BLE001 - bounded recovery must observe any tool failure
+                text = _strip(str(exc))
                 action = record_failure(
-                    self.state, f"{signature}{type(exc).__name__}:{exc}"
+                    self.state, f"{signature}{type(exc).__name__}:{text}"
                 )
                 if action is not RecoveryAction.RETRY:
-                    return ExecutionResult(False, str(exc), attempts, action)
+                    return ExecutionResult(False, text, attempts, action)
                 continue
             if detect_truncation(output) or detect_invalid_arguments(output):
                 action = record_failure(self.state, f"{signature}output:invalid")

@@ -75,6 +75,28 @@ def test_distinct_failures_stop_at_repair_bound():
     assert len(calls) <= 6
 
 
+def test_mixed_type_args_signature_is_safe():
+    ex = BoundedRecoveryExecutor(FULL)
+
+    def fail():
+        raise Boom("x")
+
+    result = ex.run("shell", {"a": 1, "b": "text", "c": [1, 2]}, fail)
+    assert not result.ok
+
+
+def test_failure_text_is_secret_redacted():
+    ex = BoundedRecoveryExecutor(FULL)
+
+    def fail():
+        raise Boom("auth failed token=hunter2-abc123")  # gitleaks:allow - redaction fixture
+
+    result = ex.run("shell", {}, fail)
+    assert not result.ok
+    assert "hunter2-abc123" not in result.output
+    assert "[redacted]" in result.output
+
+
 def test_truncated_output_counts_as_failure():
     outcomes = ["prefix [truncated] tail", "clean"]
 
