@@ -454,7 +454,7 @@ class RuntimeAdapter:
         async def execute(task: Task) -> object:
             spec = by_id[task.id]
             if spec.kind == "inference":
-                value: object = await self._infer(spec.payload)
+                value: object = await self._infer(spec.payload, task.id)
             elif spec.tool is not None and spec.fn is not None:
                 value = await self._bounded.execute(spec.tool, spec.payload, spec.fn)
             else:
@@ -486,7 +486,7 @@ class RuntimeAdapter:
                         job.state = "FAILED"
                         job.error = str(exc)
 
-    async def _infer(self, payload: dict) -> str:
+    async def _infer(self, payload: dict, job_id: str | None = None) -> str:
         transport = self._transport
         if transport is None:
             raise ExecutionRefused("no inference endpoint configured")
@@ -506,7 +506,7 @@ class RuntimeAdapter:
             if not self._lease.acquire(timeout_s=60.0):
                 raise ProviderError("GPU lease unavailable (quarantined or held)")
             try:
-                return transport.complete(messages, options=options)
+                return transport.complete(messages, options=options, job_id=job_id)
             finally:
                 self._lease.release()
 

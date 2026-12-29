@@ -193,6 +193,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="async-pipeline")
     parser.add_argument("--arm", choices=["a", "b", "c", "d", "e"], default="d")
     parser.add_argument("--iterations", type=int, default=1)
+    parser.add_argument(
+        "--basalt-status-url",
+        default=None,
+        help="read-only Basalt /v1/status telemetry (never mutates Basalt)",
+    )
     args = parser.parse_args(argv)
 
     def single() -> dict:
@@ -229,10 +234,38 @@ def main(argv: list[str] | None = None) -> int:
             }
         return {"arm": "e", **run_arm_e()}
 
+    def measure(fn):
+        """Run fn() with read-only Basalt telemetry around it (requirement 10)."""
+        if not args.basalt_status_url:
+            return fn()
+        from optimizer_platform.modules.pipeline.basalt import (
+            BasaltStatusError,
+            fetch_status,
+        )
+
+        before = None
+        try:
+            before = fetch_status(args.basalt_status_url).requests_total
+        except BasaltStatusError:
+            before = None
+        result = fn()
+        try:
+            after = fetch_status(args.basalt_status_url)
+            if before is not None:
+                result["basalt_requests_delta"] = after.requests_total - before
+            result["basalt_running_after"] = after.concurrency_running
+            result["basalt_queued_after"] = after.concurrency_queued
+        except BasaltStatusError as exc:
+            result["basalt_error"] = str(exc)
+        return result
+
     if args.iterations <= 1:
-        print(json.dumps(single(), ensure_ascii=False))
+        print(json.dumps(measure(single), ensure_ascii=False))
         return 0
-    makespans = [single()["makespan_s"] for _ in range(args.iterations)]
+    makespans = []
+    for _ in range(args.iterations):
+        result = measure(single)
+        makespans.append(result["makespan_s"])
     makespans.sort()
     p50 = statistics.median(makespans)
     p95 = makespans[max(0, min(len(makespans) - 1, round(0.95 * len(makespans)) - 1))]

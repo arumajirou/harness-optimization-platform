@@ -123,6 +123,21 @@ external スケジューラのリクエストは single-DAG admission + GPU リ�
 #   3) コード: 機能ブランチのコミットを git revert（rm による削除はしない）。
 ```
 
+## Basalt 統合（read-only テレメトリ + 整合、requirement 3/10/11）
+
+- **Basalt が GPU 承認を所有する**（AdmissionQueue / slot 管理 / KV 承認制御 /
+  /v1/status）。本 PR は**重複 GPU 推論スケジューラを実装しない**: GpuLease は
+  クライアント側単一ストリームガード（HTTP 終了まで保持）、Basalt はサーバー側
+  承認（slots 1/1）— 両者は層状（lease は Basalt 承认を代替しない）。
+- `modules/pipeline/basalt.py`: read-only `/v1/status` フェッチャ +
+  `CorrelatedSpan`（job id + monotonic span + Basalt リクエストカウンタ差分）。
+  transport は `X-Job-Id` ヘッダで相関付与（未知ヘッダはサーバー是无視）。
+- CLI `--basalt-status-url`: ベンチマーク前後の read-only テレメトリ
+  （Basalt への変更なし、シミュレーションアームは HTTP 発行ゼロ = delta 0 を正直に報告）。
+- 検証: 隔離 mock Basalt（status + chat dialect + 実カウンタ + 相関ヘッダ、
+  7 テスト）。**実 GPU ベンチは別承認（未実行）** — requirement 12 どおり
+  mock 検証を先に行っている。
+
 ## 検証レベルの峻別
 
 - implementation verified: pytest（pipeline 単体 + 統合 + P0 ネガティブ + Job service）+ 既存スイート非回帰

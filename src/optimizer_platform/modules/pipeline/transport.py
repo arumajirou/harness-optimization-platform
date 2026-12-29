@@ -73,13 +73,23 @@ class ChatCompletionsTransport:
             body.update(options)
         return body
 
-    def complete(self, messages: list[ChatMessage], options: dict | None = None) -> str:
+    def complete(
+        self,
+        messages: list[ChatMessage],
+        options: dict | None = None,
+        job_id: str | None = None,
+    ) -> str:
         validate_payload(self.model, messages)
         body = self._request_body(messages, options)
+        headers = {"Content-Type": "application/json"}
+        if job_id:
+            # client-side request/job correlation for telemetry (Basalt and
+            # other OpenAI-compatible servers ignore unknown headers)
+            headers["X-Job-Id"] = job_id
         request = urllib.request.Request(
             self.base_url,
             data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         try:
