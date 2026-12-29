@@ -28,6 +28,7 @@ scripts/thinking/compare.sh report --out var/runs/thinking/RUN
 | `natural` | 今のままと、英語、日本語、中国語、韓国語、スペイン語、ドイツ語で考えるもの |
 | `grammar` | 数式と疑似コードを文法で強制したもの |
 | `early` | 書き方は変えず、思考を早く終えるもの(指示、512/1024トークンで打ち切り、仮の答えの一致、SABER) |
+| `early-confirm` | `early` で残った方式と、2048トークンで打ち切る方式。新しい問題での確認用 |
 | `steer` | 確かめ直しを弱めるベクトルを付けた、Basalt の別名モデル(下の「活性値の制御」) |
 | `lang-think` | 10言語で考えるだけ(`r14a` など) |
 | `lang-skill` | `lang-run` と Python 実行に、言語ごとの手順書(`skills/*.md`)を渡したもの(`r14s` など) |
@@ -104,7 +105,7 @@ python -m optimizer_platform.integrations.thinking.latent run --model Qwen/Qwen3
 ```
 
 3. 効果があれば、Swift-Qwen4 の BF16 の重み(約111GB)で向きを作り直し(`--records` に `r00` の記録、
-   `--offload` に空きのあるフォルダ)、Basalt の設定に別名を足す。
+   `--offload` に空きのあるフォルダ。`accelerate` が要る)、Basalt の設定に別名を足す。
 
 ```json
 { "alias": "qwen4-steered", "base": "今の別名",
