@@ -40,6 +40,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="optimizer-platform")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite database path")
     sub = parser.add_subparsers(dest="command", required=True)
+    from optimizer_platform.interfaces.cli.benchmarks import add_parser as add_benchmark_parser
+
+    add_benchmark_parser(sub)
 
     run = sub.add_parser("fake-run", help="run the in-memory fake experiment")
     run.add_argument("--budget", type=int, default=10_000_000)
@@ -363,6 +366,12 @@ def _watch(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "benchmark":
+        from optimizer_platform.interfaces.cli.benchmarks import handle
+
+        code, payload = handle(args)
+        _print(payload)
+        return code
     if args.command == "fake-run":
         baseline = HarnessVersion(model_ref="fake-baseline", prompt_ref="p1")
         candidate = HarnessVersion(model_ref="fake-candidate", prompt_ref="p2")
