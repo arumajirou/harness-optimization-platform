@@ -68,6 +68,29 @@ CATALOG = REPO_ROOT / "catalog" / "oss_adapters.yaml"
 LOCK = REPO_ROOT / "uv.lock"
 DEV_VERIFY_EVIDENCE = RUN_DIR / "f17-dev-verify.json"
 
+# 参照切れの明示インベントリ — tests/unit/interfaces/test_acceptance_status_v2.py
+# の EXPECTED_MISSING_REFS と同期必須（件数でなく集合を固定する）。
+# 5 件は .gitignore の var/ 配下（全 checkout で欠落）、1 件は P12 に 7123f51 が
+# 記録したマシンローカル絶対パス（記録マシンでのみ実在、CI では欠落）。
+EXPECTED_MISSING_REFS: frozenset = frozenset(
+    {
+        ("P01", "var/runs/full-completion-20261227/p01-clean-install.log"),
+        ("P12", "var/runs/full-completion-20261227/soak-20261228.log"),
+        ("P12", "/mnt/e/huggingface/tmp/opencode/fc-soak.log"),
+        ("P13", "var/runs/full-completion-20261227/runbook-trial.log"),
+        ("P14", "var/runs/full-completion-20261227/RUN_LOG.md"),
+        ("P15", "var/runs/full-completion-20261227/RUN_LOG.md"),
+    }
+)
+
+
+def _ref_exists(ref_path: str) -> bool:
+    candidate = Path(ref_path)
+    if not candidate.is_absolute():
+        candidate = REPO_ROOT / candidate
+    return candidate.exists()
+
+
 BASE_COMMIT = "7ebde5e6e6af397fbea2a4916d605bf176b921a1"  # F16完了 HEAD（SHA追跡表）
 LOCK_EXPECTED_DIGEST = (
     "626518e49680d8326c11b54f5942f916037f9223109ebfb11c66b1e5ba98463e"
@@ -797,14 +820,24 @@ def test_release_manifest_aggregates_v2_catalog_lock_and_unmet() -> None:
             assert ref.get("git_tracked") is False  # var/ は Git 管理外（正直フラグ）
     assert manifest["catalog_stage_updates"] == catalog_updates
 
-    # 未達一覧: ゲート7件＋参照切れ5件＋非継承＋実SDK/live側
+    # 未達一覧: ゲート7件＋参照切れ（明示インベントリ・件数ハードコードなし）
+    # ＋非継承＋実SDK/live側
     unmet_ids = {item["id"] for item in manifest["unmet"]}
     assert {f"gate-{g['id']}" for g in GATES} <= unmet_ids
-    assert (
-        len([item for item in manifest["unmet"] if item["kind"] == "broken_ref"])
-        == len(missing)
-        == 5
+    # 参照切れは tests/unit/interfaces/test_acceptance_status_v2.py の
+    # EXPECTED_MISSING_REFS と同一の 6 件インベントリ（同期必須）。CI では 6 件、
+    # マシンローカルの絶対パスが実在する記録マシンでは 5 件診断される。
+    assert {(item["entry_id"], item["path"]) for item in missing} <= (
+        EXPECTED_MISSING_REFS
     )
+    assert {ref for ref in EXPECTED_MISSING_REFS if not _ref_exists(ref[1])} <= {
+        (item["entry_id"], item["path"]) for item in missing
+    }
+    broken_refs = [item for item in manifest["unmet"] if item["kind"] == "broken_ref"]
+    assert len(broken_refs) == len(missing)
+    assert {item["id"] for item in broken_refs} == {
+        f"broken-ref:{item['path']}" for item in missing
+    }
     assert {item["id"] for item in unmet if item["kind"] == "not_inherited"} == {
         "P01",
         "P12",

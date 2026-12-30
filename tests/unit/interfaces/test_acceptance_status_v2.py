@@ -11,10 +11,15 @@ Pinned invariants (FOLLOWUP_MDD.md §3, FOLLOWUP_TDD.md F03, FINAL_ACCEPTANCE.md
   dropped from the denominator;
 - C06 is satisfied only by the products with offline evidence (Opik=O02, Optuna=O08)
   → 2/8, overall unmet;
-- a PASS is inherited into v2 only after its evidence existence check; the five
-  ``var/runs/full-completion-20261227/*`` references are unverifiable in this worktree,
-  are diagnosed as missing, and are NOT inherited (no same-name auto-adoption, no
-  fabricated restoration target);
+- a PASS is inherited into v2 only after its evidence existence check; the broken
+  evidence references are diagnosed as missing and are NOT inherited (no same-name
+  auto-adoption, no fabricated restoration target). The pinned inventory is six
+  references: the five ``var/runs/full-completion-20261227/*`` logs (var/ is
+  gitignored — unverifiable in every checkout) plus P12's machine-local absolute
+  reference ``/mnt/e/huggingface/tmp/opencode/fc-soak.log`` recorded by 7123f51.
+  The absolute reference resolves only on the recording machine, so CI diagnoses
+  all six while that machine diagnoses five. The tests pin the explicit set and
+  re-derive it from the ledger independently — never a hardcoded count;
 - status is the four-value set only; skip/BLOCKED/NOT_RUN never enter a numerator;
 - strict inspection returns non-zero while any required condition is unmet; an
   explicit ``--ledger`` failure is never hidden behind the default path.
@@ -41,6 +46,48 @@ from optimizer_platform.interfaces.cli.main import main
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REPO_LEDGER = REPO_ROOT / "catalog" / "acceptance_ledger.yaml"
 CLI_MODULE = "optimizer_platform.interfaces.cli.main"
+
+
+# --- 参照切れの明示インベントリ（件数ハードコード禁止） ----------------------
+# 9124cba で全件確認済み: 壊れた証拠参照は次の 6 件だけであり、7 件目の混入は
+# 必ずレビューに掛かる（期待集合との完全一致検査）。
+# - var/runs/full-completion-20261227/* は .gitignore の var/ 配下で Git 管理外
+#   → 全 checkout で欠落（CI・記録マシンとも）。同名ファイルの自動採用なし。
+# - /mnt/e/huggingface/tmp/opencode/fc-soak.log は P12 に 7123f51 が記録した
+#   マシンローカルの絶対パス。記録マシンでのみ実在し、CI では常に欠落。
+#   よって CI は 6 件、記録マシンは 5 件を診断する — 件数でなく集合を固定する。
+EXPECTED_MISSING_REFS: frozenset = frozenset(
+    {
+        ("P01", "var/runs/full-completion-20261227/p01-clean-install.log"),
+        ("P12", "var/runs/full-completion-20261227/soak-20261228.log"),
+        ("P12", "/mnt/e/huggingface/tmp/opencode/fc-soak.log"),
+        ("P13", "var/runs/full-completion-20261227/runbook-trial.log"),
+        ("P14", "var/runs/full-completion-20261227/RUN_LOG.md"),
+        ("P15", "var/runs/full-completion-20261227/RUN_LOG.md"),
+    }
+)
+# var/ 参照は Git 管理外なので全環境で必ず欠落。絶対パス 1 件のみ機械依存。
+ALWAYS_MISSING_REFS = frozenset(
+    ref for ref in EXPECTED_MISSING_REFS if not Path(ref[1]).is_absolute()
+)
+
+
+def _ref_exists(ref_path: str) -> bool:
+    candidate = Path(ref_path)
+    if not candidate.is_absolute():
+        candidate = REPO_ROOT / candidate
+    return candidate.exists()
+
+
+def _ledger_broken_scan() -> set:
+    """台帳 YAML を実装（acceptance_status_v2）とは独立に再走査し、
+    存在しない証拠参照を (entry_id, path) の集合として返す。"""
+    broken: set = set()
+    for item in yaml.safe_load(REPO_LEDGER.read_text(encoding="utf-8")):
+        for ref in item.get("evidence") or []:
+            if isinstance(ref, str) and ref.strip() and not _ref_exists(ref):
+                broken.add((item.get("id"), ref))
+    return broken
 
 
 def _v2(ledger: Path = REPO_LEDGER) -> dict:
@@ -111,15 +158,22 @@ def test_o_and_p_progress_use_four_value_statuses() -> None:
         assert entry["status"] in {"PASS", "FAIL", "BLOCKED", "NOT_RUN"}
 
 
-# --- 参照切れ5件の検出と非継承 ------------------------------------------------
+# --- 参照切れの検出と非継承（明示集合検証・件数ハードコードなし） -------------
 
 
 def test_broken_references_are_diagnosed_and_not_inherited() -> None:
     payload = _v2()
     missing = payload["diagnostics"]["missing_evidence"]
-    assert len(missing) == 5
-    assert all("full-completion-20261227" in item["path"] for item in missing)
-    # 復元表は正直: この worktree で検証不能（捏造した復元先・同名自動採用なし）。
+    actual = {(item["entry_id"], item["path"]) for item in missing}
+    # 台帳の独立スキャンと完全一致: 過少報告（黙って消す）も過多報告（捏造）もなし。
+    assert actual == _ledger_broken_scan()
+    # 明示インベントリ: 既知の 6 件以外は存在しない（7 件目の混入はレビュー必須）。
+    assert actual <= EXPECTED_MISSING_REFS
+    # var/ の 5 件は Git 管理外なので全環境で診断される。
+    assert ALWAYS_MISSING_REFS <= actual
+    # 機械依存の可否: 絶対パス参照は実在する記録マシンでのみ集合から外れる。
+    assert actual == {ref for ref in EXPECTED_MISSING_REFS if not _ref_exists(ref[1])}
+    # 復元表は正直: 検証不能を正直記録（捏造した復元先・同名自動採用なし）。
     for item in missing:
         assert item["diagnosis"] == "missing"
         assert (
@@ -145,7 +199,11 @@ def test_no_same_name_auto_adoption_for_missing_logs(tmp_path: Path) -> None:
     decoy.write_text("decoy", encoding="utf-8")
     payload = acceptance_status_v2(REPO_LEDGER, repo_root=REPO_ROOT)
     missing = payload["diagnostics"]["missing_evidence"]
-    assert len(missing) == 5  # decoy は採用されず欠落のまま
+    actual = {(item["entry_id"], item["path"]) for item in missing}
+    # decoy は採用されず、診断集合は期待インベントリの現在値と一致（不変）。
+    assert actual == {ref for ref in EXPECTED_MISSING_REFS if not _ref_exists(ref[1])}
+    assert ("P14", "var/runs/full-completion-20261227/RUN_LOG.md") in actual
+    assert ("P15", "var/runs/full-completion-20261227/RUN_LOG.md") in actual
     p_by_id = {entry["id"]: entry for entry in payload["p"]["entries"]}
     assert p_by_id["P14"]["status"] != "PASS"
 
