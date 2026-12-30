@@ -1,0 +1,19 @@
+{
+  "experiment": "thinkingless-holdout",
+  "source_manifest_sha256": "e76bdaf75ee0c8e936d3e2f6d9fa06fdaf7a016a8698cf1e7c23578445feb1a3",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "progress.json",
+      "source_sha256": "780ba556b8bfc8983c8e29b031002c59026ed5ef8545cd5ea7253895bbd59f14",
+      "metrics": {
+        "trials_done": 536,
+        "models_finished": 5,
+        "percent": 18.61111111111111,
+        "remaining": 2344,
+        "elapsed_seconds": 881.8912758969818
+      }
+    }
+  ],
+  "source_exit_code": 130
+}

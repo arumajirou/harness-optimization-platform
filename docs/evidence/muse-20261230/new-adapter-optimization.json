@@ -1,0 +1,255 @@
+{
+  "experiment": "new-adapter-optimization",
+  "source_manifest_sha256": "401d7a312292ad26d8ff5891e9f970f1ad159413ae64ffde308a07d629705021",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "FINAL_REPORT.json",
+      "source_sha256": "03af687168094372631054a7ac785b45acce6adf072ec72a640584a3e5d0a6a7",
+      "metrics": {
+        "expected_trials": 1600,
+        "recorded_trials": 1600,
+        "missing_trials": 0,
+        "eligible_count": 20,
+        "all_results": [
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 211.48615,
+            "observed_max_vram_mib": 13494,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 219.89185,
+            "observed_max_vram_mib": 13516,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 224.38060000000002,
+            "observed_max_vram_mib": 13506,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 212.91854999999998,
+            "observed_max_vram_mib": 13566,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 221.71695,
+            "observed_max_vram_mib": 13500,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 221.8322,
+            "observed_max_vram_mib": 13516,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 221.82315,
+            "observed_max_vram_mib": 13530,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 228.47944999999999,
+            "observed_max_vram_mib": 13526,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 224.51170000000002,
+            "observed_max_vram_mib": 13520,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 154.93824999999998,
+            "observed_max_vram_mib": 14314,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 223.92565,
+            "observed_max_vram_mib": 13530,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 167.8582,
+            "observed_max_vram_mib": 14320,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 187.0996,
+            "observed_max_vram_mib": 13960,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 193.47230000000002,
+            "observed_max_vram_mib": 13920,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 185.59915,
+            "observed_max_vram_mib": 13952,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 190.42235,
+            "observed_max_vram_mib": 13920,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 192.0094,
+            "observed_max_vram_mib": 13920,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 188.85205000000002,
+            "observed_max_vram_mib": 14336,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 183.83890000000002,
+            "observed_max_vram_mib": 14328,
+            "truncated": 0,
+            "categories": {}
+          },
+          {
+            "attempted": 80,
+            "expected": 80,
+            "api_ok": 80,
+            "correct": 80,
+            "accuracy_pct": 100.0,
+            "median_e2e_tps": 185.2181,
+            "observed_max_vram_mib": 14296,
+            "truncated": 0,
+            "categories": {}
+          }
+        ],
+        "best": {
+          "attempted": 80,
+          "expected": 80,
+          "api_ok": 80,
+          "correct": 80,
+          "accuracy_pct": 100.0,
+          "median_e2e_tps": 211.48615,
+          "observed_max_vram_mib": 13494,
+          "truncated": 0,
+          "categories": {}
+        },
+        "holdout_verified": false,
+        "long_context_verified": false,
+        "internal_lora_verified": false,
+        "final_adoption_authorized": false
+      }
+    }
+  ],
+  "source_exit_code": 0
+}

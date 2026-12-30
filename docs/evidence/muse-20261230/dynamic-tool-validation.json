@@ -1,0 +1,64 @@
+{
+  "experiment": "dynamic-tool-validation",
+  "source_manifest_sha256": "b990cdfe60a1dd7a1de39bf739f0bea84aeb4865e74cb670215c623f60438115",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "SUMMARY.json",
+      "source_sha256": "4aaa7ddb389fbb07bdb37380d0dace61165b15bb0d28ee45fdb8ee32556abd05",
+      "metrics": {
+        "expected_trials": 16,
+        "recorded_trials": 16,
+        "passed": 16,
+        "failed": 0,
+        "api_requests": 20,
+        "categories": {
+          "selection": {
+            "expected": 4,
+            "attempted": 4,
+            "passed": 4,
+            "seconds": 3.184
+          },
+          "multiple": {
+            "expected": 4,
+            "attempted": 4,
+            "passed": 4,
+            "seconds": 3.412
+          },
+          "followup": {
+            "expected": 4,
+            "attempted": 4,
+            "passed": 4,
+            "seconds": 4.058
+          },
+          "no_tool": {
+            "expected": 4,
+            "attempted": 4,
+            "passed": 4,
+            "seconds": 1.881
+          }
+        },
+        "forced_control_candidate": true,
+        "dynamic_controller_implemented": false,
+        "dynamic_controller_verified": false,
+        "automatic_tool_selection_verified": false,
+        "actual_tools_executed": 0,
+        "actual_opencode_agent_verified": false,
+        "tool_call_enabled": false,
+        "production_adoption_authorized": false
+      }
+    },
+    {
+      "report": "progress.json",
+      "source_sha256": "d9b50a90f70295e1a33b5f847c8214b27285361c056be5eb43fe096382f916eb",
+      "metrics": {
+        "done": 16,
+        "total": 16,
+        "passed": 16,
+        "remaining": 0,
+        "percent": 100.0
+      }
+    }
+  ],
+  "source_exit_code": 0
+}

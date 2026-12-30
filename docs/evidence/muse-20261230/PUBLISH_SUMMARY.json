@@ -1,0 +1,13 @@
+{
+  "expected_experiments": 17,
+  "sanitized_experiments": 17,
+  "excluded_experiments": 0,
+  "unresolved_scanner_findings": 2,
+  "original_audit_scanner_passed": false,
+  "dynamic_controller_implemented": false,
+  "actual_opencode_agent_verified": false,
+  "production_adoption_authorized": false,
+  "runtime_source_included": false,
+  "model_weights_included": false,
+  "raw_responses_included": false
+}

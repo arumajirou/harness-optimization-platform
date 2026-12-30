@@ -1,0 +1,104 @@
+[
+  {
+    "experiment": "adapter-scale",
+    "status": "SANITIZED",
+    "sha256": "dc5e23c6ac1d0abc3ae4829294362aab91b39a8a57543341d0d861eef0063b80",
+    "reports": 2
+  },
+  {
+    "experiment": "new-adapter-optimization",
+    "status": "SANITIZED",
+    "sha256": "6ffc5c576bcab83687c2d6cf32f8d553c4265e2376c08a6ec12332618f21d1cf",
+    "reports": 1
+  },
+  {
+    "experiment": "thinkingless-combination",
+    "status": "SANITIZED",
+    "sha256": "6ca2009585392fc0896d6b3c8ccdfb6316e13e1fda93fc3cf63493037bfa86ec",
+    "reports": 3
+  },
+  {
+    "experiment": "thinkingless-holdout",
+    "status": "SANITIZED",
+    "sha256": "89de1d25444612655534e247ed77ef08006b852a5038fac63d1c97b361bfae8d",
+    "reports": 1
+  },
+  {
+    "experiment": "adapter-install",
+    "status": "SANITIZED",
+    "sha256": "51280b6eb63fa820e14b699a4c5dc1b6a169768846d1227a529107a63ab50cd8",
+    "reports": 2
+  },
+  {
+    "experiment": "adapter-runtime",
+    "status": "SANITIZED",
+    "sha256": "1d5d1684884c11d2544f0b702734fedecd30c0d9b37de44a911be2bb5f416b24",
+    "reports": 2
+  },
+  {
+    "experiment": "caveman-format",
+    "status": "SANITIZED",
+    "sha256": "699abfec224bbaa003ce3505d2daed2fe01cf42996ee71bb94b1b33a76249c90",
+    "reports": 1
+  },
+  {
+    "experiment": "caveman-source-audit",
+    "status": "SANITIZED",
+    "sha256": "faf00aca9b484216c609702404d4356be4bff1b206ee465890108b7680336ccc",
+    "reports": 1
+  },
+  {
+    "experiment": "caveman-conversion",
+    "status": "SANITIZED",
+    "sha256": "bb59ab119fe00f3f9e2dbc549179ce526842ee6f656b3ac97bb867438964a39c",
+    "reports": 1
+  },
+  {
+    "experiment": "caveman-runtime",
+    "status": "SANITIZED",
+    "sha256": "a1aa5b131315e8a62c5cf19065d61f3a1cba5438aba17f32597f36fb1bf545d0",
+    "reports": 3
+  },
+  {
+    "experiment": "caveman-deployment",
+    "status": "SANITIZED",
+    "sha256": "3df5ca784838f8dfe90cfc6ce302bc59f37e680fd7d832e08f7ad07d39e4951c",
+    "reports": 1
+  },
+  {
+    "experiment": "tool-validation",
+    "status": "SANITIZED",
+    "sha256": "c0343530dece484ced9a56fd3d365e5d4f3ab9b970314e26f3dc0b6111e1a9e6",
+    "reports": 2
+  },
+  {
+    "experiment": "tool-diagnosis",
+    "status": "SANITIZED",
+    "sha256": "cba705dcc865c8da667b87adcebc7f384308b13497f0c7d69b4612b3f5d24952",
+    "reports": 1
+  },
+  {
+    "experiment": "tool-recovery",
+    "status": "SANITIZED",
+    "sha256": "f41965ef791f407eb56bfd93d03ca0484427fabf733391957675fc3560ddb6f2",
+    "reports": 2
+  },
+  {
+    "experiment": "dynamic-tool-validation",
+    "status": "SANITIZED",
+    "sha256": "e8c96c5af44d754ff363e7836187d2a49463e9c59143115695b6e9b5321f09d0",
+    "reports": 2
+  },
+  {
+    "experiment": "structural-review",
+    "status": "SANITIZED",
+    "sha256": "45f3edf2fd81992f004001cf11f244eadba59627926a88ba50a8b63804190c40",
+    "reports": 1
+  },
+  {
+    "experiment": "actions-audit",
+    "status": "SANITIZED",
+    "sha256": "c887bedb434589ec3d58395279eeaee8ae34d9a09f05e8a2c57054f8dd5d5c3b",
+    "reports": 1
+  }
+]

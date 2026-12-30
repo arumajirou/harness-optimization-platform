@@ -1,0 +1,14 @@
+{
+  "experiment": "caveman-source-audit",
+  "source_manifest_sha256": "247e53be55fd7372f217078e60b33dcd91ec83d3a0beb7a5451ee7f5e28a7f5c",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "FINAL_REPORT.json",
+      "source_sha256": "48d29387d6de071a970dea0c28b1714c693bb8d2a0dcf855b61f58d22a693192",
+      "metrics": {
+        "tensor_count": 832
+      }
+    }
+  ]
+}

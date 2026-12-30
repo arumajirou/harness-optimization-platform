@@ -1,0 +1,23 @@
+{
+  "experiment": "adapter-install",
+  "source_manifest_sha256": "2710e8d6062d991f448ea1d238dbe933173482f903e609ad6225553600213909",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "SUMMARY.json",
+      "source_sha256": "ae0e571e9928675aa7be4e1fe6cc661c1761c085f0ef2f9e8354892f8317a352",
+      "metrics": {}
+    },
+    {
+      "report": "progress.json",
+      "source_sha256": "211f21c7125291590e7bf5a13f8ddc937e1b4209abf6e09dc766a5b9bfb3ee37",
+      "metrics": {
+        "done": 17,
+        "total": 17,
+        "percent": 100.0,
+        "elapsed_seconds": 85.37519007798983
+      }
+    }
+  ],
+  "source_exit_code": 0
+}

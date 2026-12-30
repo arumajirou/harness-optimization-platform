@@ -1,0 +1,12 @@
+{
+  "experiment": "tool-diagnosis",
+  "source_manifest_sha256": "e1649e3741b55fc394a98e1173d4bf5fbf6ffb0a74e9972e0c5de18444981205",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "DIAGNOSIS.json",
+      "source_sha256": "77d237c58cbdc411f80fe3993f218fb147fb601155faf0389635981d8d3db7a9",
+      "metrics": {}
+    }
+  ]
+}

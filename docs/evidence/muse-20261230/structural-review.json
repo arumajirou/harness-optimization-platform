@@ -1,0 +1,30 @@
+{
+  "experiment": "structural-review",
+  "source_manifest_sha256": "1892e27e95624ba806891968163466504c9e86b3a9ae1c2906a9a8da9922257d",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "STRUCTURAL_REVIEW.json",
+      "source_sha256": "64f1219c8e67fd27f5d4694dbb3eb9d034eb25515f24b161c56a0cb933003b44",
+      "metrics": {
+        "reviewed": 2,
+        "results": [
+          {
+            "false_positive_confirmed": false,
+            "credential_validity_tested": false
+          },
+          {
+            "false_positive_confirmed": false,
+            "credential_validity_tested": false
+          }
+        ],
+        "scanner_passed": false,
+        "secret_values_exported": 0,
+        "external_credential_tests": 0,
+        "source_changes": 0,
+        "remote_changes": 0,
+        "gpu_requests": 0
+      }
+    }
+  ]
+}

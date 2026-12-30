@@ -1,0 +1,24 @@
+{
+  "experiment": "caveman-deployment",
+  "source_manifest_sha256": "7370015285fbc46107cfc621683f647b2d0b8f2029e150b733c6e59739104e84",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "FINAL_REPORT.json",
+      "source_sha256": "8e57dc7c284d86c1b4677ab22adac0fcd2a7d6824d46d468d650dffb2e7898a1",
+      "metrics": {
+        "registration_verified": true,
+        "api_smoke_verified": true,
+        "existing_models_removed": 0,
+        "default_model_changed": false,
+        "gitleaks_passed": true,
+        "gpu_released": true,
+        "tool_call_verified": false,
+        "actual_512k_verified": false,
+        "long_benchmark_executed": false,
+        "production_quality_verified": false
+      }
+    }
+  ],
+  "source_exit_code": 0
+}

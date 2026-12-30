@@ -1,0 +1,27 @@
+{
+  "experiment": "adapter-runtime",
+  "source_manifest_sha256": "0648dacb6edfcc97ee8678d9adbd1298ca82742e07a40251bdb79de0189d1372",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "FINAL_REPORT.json",
+      "source_sha256": "2bc2221460f6e0b42854295e68d9e8dcb5abb3960ce163b0a81586490a1fed8e",
+      "metrics": {
+        "unique_configs": 34
+      }
+    },
+    {
+      "report": "progress.json",
+      "source_sha256": "5d9ab1b7a2c1fc3642123b31cc045c2a61f3d69e43983d5eb181bdce647c7f18",
+      "metrics": {
+        "done": 0,
+        "total": 34,
+        "percent": 0.0,
+        "trials_done": 0,
+        "models_finished": 0,
+        "elapsed_seconds": 16.427530315995682
+      }
+    }
+  ],
+  "source_exit_code": 22
+}

@@ -1,0 +1,17 @@
+{
+  "experiment": "caveman-conversion",
+  "source_manifest_sha256": "20093b3374fb0558f7ce334aade8a177956f0042c3161986e3bcbf574c5fbccd",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "CONVERSION_REPORT.json",
+      "source_sha256": "7eba429e755640e0630287ab909250c9272c0bb969fa7d34fe0767b1a2579d64",
+      "metrics": {
+        "tensor_count": 832,
+        "rank": 16,
+        "candidate_alpha": 16,
+        "production_adoption_authorized": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "experiment": "caveman-runtime",
+  "source_manifest_sha256": "a69592eb7cfa9b583fe88795473868434b29042c13aa9afeb628c05ed58e3e4b",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "FINAL_REPORT.json",
+      "source_sha256": "e2490e7aca07107b782fcb37c80bdc97a9d2bd4d14692da098421e5ee0528846",
+      "metrics": {
+        "expected_trials": 16,
+        "recorded_trials": 16,
+        "actual_512k_verified": false,
+        "production_adoption_authorized": false,
+        "gpu_released": true
+      }
+    },
+    {
+      "report": "SUMMARY.json",
+      "source_sha256": "3f4d552bbd58df2d90c940dd7f77eddb0378502ff037f7e155b10bf053f2ef65",
+      "metrics": [
+        {
+          "truncated": 0
+        },
+        {
+          "truncated": 0
+        },
+        {
+          "truncated": 0
+        },
+        {
+          "truncated": 0
+        }
+      ]
+    },
+    {
+      "report": "progress.json",
+      "source_sha256": "ecc29f197762cad9ae9f74e0ec527658ebb2549f70c4634d275e78090e47514c",
+      "metrics": {
+        "trials_done": 16,
+        "percent": 100.0
+      }
+    }
+  ],
+  "source_exit_code": 3
+}

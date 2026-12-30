@@ -1,0 +1,30 @@
+{
+  "experiment": "tool-recovery",
+  "source_manifest_sha256": "e832f30cabe35ad9fac23dbe92e53d9a14891bfed5b22cbeaf09402e33dbbf36",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "SUMMARY.json",
+      "source_sha256": "2701333e9a8bcec6ba505d0a9c3e7e19309450c96701a0fa8d6b2758106df910",
+      "metrics": {
+        "expected_trials": 8,
+        "recorded_trials": 8,
+        "passed": 6,
+        "tool_call_enabled": false,
+        "actual_tools_executed": 0,
+        "production_adoption_authorized": false
+      }
+    },
+    {
+      "report": "progress.json",
+      "source_sha256": "8da890f61960e6396fb41e6e6d7dec88750593caf008cad220a90b49087dbeda",
+      "metrics": {
+        "done": 8,
+        "total": 8,
+        "passed": 6,
+        "remaining": 0
+      }
+    }
+  ],
+  "source_exit_code": 0
+}

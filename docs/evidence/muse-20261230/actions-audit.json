@@ -1,0 +1,22 @@
+{
+  "experiment": "actions-audit",
+  "source_manifest_sha256": "0a5eaed98af99b18de39d6aea299d350056a08987e58b012b40628f15585972c",
+  "source_hash_verified": true,
+  "reports": [
+    {
+      "report": "ACTIONS_AUDIT.json",
+      "source_sha256": "5699c70e0dd90484022098218d868495ca5ce6d087bb91e88fcef69598f82477",
+      "metrics": {
+        "actions_enabled": true,
+        "registered_workflows": 1,
+        "workflow_files": 1,
+        "active_workflows": 1,
+        "push_trigger_files": 0,
+        "create_trigger_files": 0,
+        "push_executed": false,
+        "actions_settings_changed": false,
+        "workflow_runs_started": 0
+      }
+    }
+  ]
+}
