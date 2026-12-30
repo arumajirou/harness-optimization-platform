@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Detached benchmark campaign worker (recovery-hardened).
 
-Runs the 72-configuration matrix without any LLM calls: service control,
+Runs the 76-configuration matrix (Swift/Muse/Nano) without any LLM calls: service control,
 speculative-decoding evidence, screening tasks, restoration and reporting.
 Supervised by an independently launched systemd user service (watchdog),
 never by a bare child process of the worker itself.
@@ -12,7 +12,8 @@ Recovery invariants:
   * a restoration is owed only after a stop was announced, and then always run
   * the watchdog is an independent systemd unit; without it nothing is stopped
   * stop failure or shared GPU/lease ownership failure aborts the WHOLE campaign
-  * UNKNOWN probe results are never FREE; leases are observed, never locked
+  * UNKNOWN probe results are never FREE; launcher leases are observed, and the
+    campaign holds its own exclusive lease acquired before the grace period
   * launched processes are tracked by (pid, start time) until they are dead
   * one monotonic deadline (<=36000s, 1800s reserve) bounds the work;
     restoration has its own budget and cannot be starved by an overrun
@@ -50,6 +51,7 @@ from optimizer_platform.integrations.benchmarks import campaign_service as cs  #
 from optimizer_platform.integrations.benchmarks import campaign_watchdog as wd  # noqa: E402
 from optimizer_platform.integrations.benchmarks import service_recovery as sr  # noqa: E402
 from optimizer_platform.integrations.benchmarks.host_probe import HostProbe  # noqa: E402
+from optimizer_platform.integrations.benchmarks.gpu_lease_fs import GpuLease  # noqa: E402
 
 RUN_CODE = HOME / ".local/state/multi-model-adapter-optimization/run/code"
 sys.path.insert(0, str(RUN_CODE))
@@ -61,6 +63,10 @@ LEASE_PATHS = [
     HOME / ".local/state/loto-harness/leases/gpu_0.lock",
     HOME / ".local/state/dedicated-engine-validation/gpu.lock",
 ]
+# Campaign-level exclusive lease: acquired atomically before the grace period,
+# held for the campaign, revalidated before any stop, released at the end.
+LEASE_TTL_SECONDS = 3600.0
+LEASE: GpuLease | None = None
 OPENCODE_JSON = HOME / ".config/opencode/opencode.json"
 BASALT_SRC = HOME / ".local/opt/basalt/src"
 BASALT_REL = HOME / ".local/opt/basalt/releases/v0.12.0"
@@ -822,7 +828,7 @@ def aggregate(t0_wall: float) -> None:
     records = ev.AttemptStore(D).read_all()
     seen = {r["config_id"] for r in records}
     yaml_text = ROUTER_YAML.read_text()
-    for e in c.enumerate_matrix({"swift": yaml_text, "muse": yaml_text}):
+    for e in c.enumerate_matrix({"swift": yaml_text, "muse": yaml_text, "nano": yaml_text}):
         if e.config_id not in seen:
             records.append({"config_id": e.config_id, "family": e.family, "variant": e.variant,
                             "context": e.context, "status": c.NOT_EXECUTED,
@@ -941,6 +947,8 @@ def screening_loop(order: list, infos: dict, done: dict[str, dict], deadline: c.
             continue
         if STOP.is_set() or deadline.work_cutoff(now()):
             raise CampaignAbort("deadline or stop signal")
+        if LEASE is not None:
+            LEASE.renew()  # bounded TTL: refresh while actively working
         state_update(current_model=e.config_id, current_context=e.context)
         log(f"RUN {e.config_id} ctx={e.context} ({len(done) + 1}/{len(order)})")
         rec = done[e.config_id] = attempt_config(e, infos[e.config_id], deadline)
@@ -981,7 +989,7 @@ def run_phases(args, entries: list, deadline: c.Deadline, t0_wall: float) -> Non
     """All campaign work. Returning means completed; every other end raises."""
     infos = {e.config_id: resolve_entry(e) for e in entries}
     wj(D / "entry-info.json", infos)
-    order = c.fair_order(sorted(entries, key=lambda e: ({"normal": 0, "selected": 1,
+    order = c.fair_order(sorted(entries, key=lambda e: ({"base": 0, "normal": 0, "selected": 1,
                                                          "all": 2}[e.variant], e.context)))
     done: dict[str, dict] = {}
     if args.resume is not None:
@@ -994,6 +1002,19 @@ def run_phases(args, entries: list, deadline: c.Deadline, t0_wall: float) -> Non
     if not args.skip_stop and (problem := unverifiable(found)):
         raise CampaignAbort(f"original service cannot be verified: {problem}")
     arm_watchdog(deadline)
+    global LEASE
+    LEASE = None
+    lease = GpuLease(
+        STATE_ROOT / "leases" / "campaign-gpu.lock",
+        STATE_ROOT / "leases" / "campaign-gpu.json",
+        ttl=LEASE_TTL_SECONDS, campaign=D.name,
+    )
+    lease_result = lease.acquire()
+    if not lease_result.acquired:
+        raise CampaignAbort(
+            f"GPU lease acquisition failed: {lease_result.decision.reason}")
+    LEASE = lease
+    log(f"GPU lease: {lease_result.decision.action} {lease_result.decision.reason}")
     state_update(phase="GRACE", watchdog_armed=True)
     log(f"grace period {args.grace:.0f}s before touching the GPU")
     end = now() + clamp(args.grace, deadline)
@@ -1002,8 +1023,16 @@ def run_phases(args, entries: list, deadline: c.Deadline, t0_wall: float) -> Non
     if STOP.is_set():
         raise CampaignAbort("stop signal during grace period")
 
-    stop: Callable[[], None] = (lambda: None) if args.skip_stop else (
-        lambda: planned_stop(found.service, hashes, deadline))  # type: ignore[arg-type]
+    def lease_checked_stop() -> None:
+        holder = lease.holder
+        if holder is None:
+            raise CampaignAbort("GPU lease lost before stop: no recorded holder")
+        ok, reason = lease.revalidate_before_stop(holder)
+        if not ok:
+            raise CampaignAbort(f"GPU lease lost before stop: {reason}")
+        planned_stop(found.service, hashes, deadline)  # type: ignore[arg-type]
+
+    stop: Callable[[], None] = (lambda: None) if args.skip_stop else lease_checked_stop
     stop()
     if args.acceptance_first:
         acceptance([args.swift_acceptance, args.muse_acceptance],
@@ -1012,7 +1041,7 @@ def run_phases(args, entries: list, deadline: c.Deadline, t0_wall: float) -> Non
     screening_loop(order, infos, done, deadline, t0_wall)
 
 
-def finish(reason: str | None, t0_wall: float) -> int:
+def finish(reason: str | None, t0_wall: float, maintenance: bool = False) -> int:
     """Restore if owed, then publish the single terminal state."""
     if wd.recovery_state(D).get("restore_needed"):
         state_update(phase="RESTORING", abort_reason=reason)
@@ -1021,9 +1050,12 @@ def finish(reason: str | None, t0_wall: float) -> int:
     except Exception as exc:
         log("restore error: " + traceback.format_exc()[-800:])
         result = {"restored": False, "reason": f"restoration crashed: {exc!r}"[:300]}
+    if LEASE is not None:
+        LEASE.release()  # after restoration: never free the GPU mid-restore
     state = wd.recovery_state(D)
     needed, restored = bool(state.get("restore_needed")), bool(state.get("restored"))
-    phase = ev.terminal_phase(completed=reason is None, restore_needed=needed, restored=restored)
+    phase = "MAINTENANCE" if maintenance else ev.terminal_phase(
+        completed=reason is None, restore_needed=needed, restored=restored)
     summary = {k: result.get(k) for k in ("restored", "reason", "triggers", "elapsed_seconds")} if result else None
     state_update(terminal=True, phase=phase, abort_reason=reason, finished=iso(),
                  restore=summary or ({"restored": restored} if needed else None))
@@ -1047,6 +1079,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="run one Swift + one Muse config and verify gates before the full campaign")
     ap.add_argument("--swift-acceptance", default="swift-selected-jafix-192k")
     ap.add_argument("--muse-acceptance", default="muse-selected-hermes-128k")
+    ap.add_argument("--maintenance", action="store_true",
+                    help="explicit maintenance: no benchmark work; restore only if owed")
     args = ap.parse_args(argv)
     budget = min(float(args.budget), BUDGET_MAX)  # hard cap
     STATE_ROOT.mkdir(parents=True, exist_ok=True)
@@ -1066,7 +1100,7 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, lambda *_: STOP.set())
 
     yaml_text = ROUTER_YAML.read_text()
-    entries = c.enumerate_matrix({"swift": yaml_text, "muse": yaml_text})
+    entries = c.enumerate_matrix({"swift": yaml_text, "muse": yaml_text, "nano": yaml_text})
     manifest = {"created": iso(), "budget_seconds": budget, "reserve_seconds": RESERVE,
                 "entries": [e.__dict__ for e in entries]}
     wj(D / "manifest.json", manifest)
@@ -1076,6 +1110,9 @@ def main(argv: list[str] | None = None) -> int:
         state_update(phase="DRY_RUN", terminal=True)
         aggregate(t0_wall)
         code = 0
+    elif args.maintenance:
+        state_update(phase="MAINTENANCE")
+        code = finish(None, t0_wall, maintenance=True)
     else:
         reason: str | None = None
         try:

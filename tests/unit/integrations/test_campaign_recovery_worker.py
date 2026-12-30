@@ -105,12 +105,12 @@ def test_complete_campaign_restores_the_exact_original(campaign):
     run = campaign()
     assert run.rc == 0
     assert run.progress["phase"] == "COMPLETED"
-    assert run.progress["completed"] == run.progress["total"] == 72
+    assert run.progress["completed"] == run.progress["total"] == 76
     assert (
         run.host.unloads == ["orig-512k"] and run.host.serving["model"] == "orig-512k"
     )
     assert run.progress["restore"]["restored"] is True
-    assert len(run.attempts) == 72
+    assert len(run.attempts) == 76
 
 
 def test_completed_work_with_failed_restoration_is_not_success(campaign):
@@ -196,7 +196,7 @@ def test_resume_reuses_matching_attempts_without_running_them(campaign, monkeypa
     monkeypatch.setattr(worker, "campaign_stamp", lambda: "second")
     second = campaign("--resume", str(source))
     assert second.progress["phase"] == "COMPLETED"
-    assert not set(done) & set(ran) and len(ran) == 4 + 69
+    assert not set(done) & set(ran) and len(ran) == 4 + 73
     reused = [a for a in second.attempts if a.get("reused_from")]
     assert sorted(a["config_id"] for a in reused) == sorted(done)
     assert all(a["reused_from"]["campaign"] == str(source) for a in reused)
@@ -302,3 +302,99 @@ def test_a_live_process_that_never_reports_healthy_is_a_launch_failure(
     monkeypatch.setattr(worker, "http_json", refuse)
     monkeypatch.setattr(worker.time, "sleep", lambda s: None)
     assert worker.wait_service(1, Alive(), 0.05) is False
+
+
+# ------------------------------------------------------------ campaign GPU lease (R05 enforcement)
+
+
+def test_worker_acquires_gpu_lease_and_releases_it(campaign):
+    """Atomic acquisition before the grace period; clean release at the end."""
+    run = campaign()
+    assert run.rc == 0
+    lease_dir = worker.STATE_ROOT / "leases"
+    # Released cleanly: metadata gone, and the flock path is free again.
+    assert not (lease_dir / "campaign-gpu.json").exists()
+    import fcntl
+    import os
+    fd = os.open(str(lease_dir / "campaign-gpu.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.close(fd)
+
+
+def test_foreign_lease_holder_aborts_before_touching_the_service(campaign):
+    """Concurrent client control: a genuinely different process holds the lease."""
+    import subprocess
+    lease_lock = worker.STATE_ROOT / "leases" / "campaign-gpu.lock"
+    lease_lock.parent.mkdir(parents=True, exist_ok=True)
+    code = (
+        "import fcntl,sys,time;"
+        "f=open(sys.argv[1],'a+');"
+        "fcntl.flock(f,fcntl.LOCK_EX);"
+        "print('held',flush=True);"
+        "time.sleep(30)"
+    )
+    holder = subprocess.Popen([sys.executable, "-c", code, str(lease_lock)],
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        run = campaign()
+    finally:
+        holder.terminate()
+        holder.wait(timeout=5)
+    assert run.rc == 1
+    assert "GPU lease" in run.progress["abort_reason"]
+    assert run.host.unloads == [] and run.host.signals == []
+    assert run.attempts == []
+
+
+def test_stale_lease_is_taken_over_at_startup(campaign):
+    """Crash-safe recovery: dead holder's metadata does not block the campaign."""
+    lease_dir = worker.STATE_ROOT / "leases"
+    lease_dir.mkdir(parents=True, exist_ok=True)
+    (lease_dir / "campaign-gpu.json").write_text(json.dumps({
+        "pid": 4_000_000, "ppid": 1, "starttime": 7, "cgroup": None, "exe": None,
+        "campaign": "campaign-dead", "acquired_at": 1.0, "expires_at": 2.0,
+    }))
+    run = campaign()
+    assert run.rc == 0
+    assert "GPU lease: TAKEOVER" in (run.dir / "worker.log").read_text()
+
+
+def test_lost_lease_aborts_before_the_planned_stop(campaign, monkeypatch):
+    """Ownership is revalidated before any destructive action."""
+    from optimizer_platform.integrations.benchmarks.gpu_lease_fs import AcquireResult
+    from optimizer_platform.modules.benchmarks.gpu_lease import AcquireDecision
+
+    class FakeLease:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        @property
+        def holder(self):
+            return None
+
+        def acquire(self, **kwargs):
+            return AcquireResult(True, AcquireDecision(True, "ACQUIRE", "fake"))
+
+        def revalidate_before_stop(self, expected):
+            return False, "ownership lost in test"
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(worker, "GpuLease", FakeLease)
+    run = campaign()
+    assert run.rc == 1
+    assert "GPU lease" in run.progress["abort_reason"]
+    assert run.host.unloads == [] and run.host.signals == []
+
+
+def test_maintenance_mode_runs_no_benchmark_work(campaign):
+    run = campaign("--maintenance")
+    assert run.rc == 0
+    assert run.progress["phase"] == "MAINTENANCE"
+    assert run.progress["terminal"] is True
+    assert run.attempts == []
+    assert run.host.unloads == [] and run.host.signals == []

@@ -65,6 +65,27 @@ FAMILIES = {
     },
 }
 
+# Base-only families: the model exists in the router catalog, but no adapter
+# ecosystem is registered for it. Their entries are base contexts only, and
+# adapter requests for them are UNSUPPORTED, never merely UNTESTED.
+NANO_FAMILIES = {
+    "nano": {
+        "base_prefix": "nemo",
+    },
+}
+
+ADAPTER_UNSUPPORTED = "UNSUPPORTED"
+ADAPTER_UNTESTED = "UNTESTED"
+
+
+def adapter_status(family: str) -> str:
+    """Unsupported (no adapter ecosystem) vs untested (adapters exist, unverified)."""
+    if family in NANO_FAMILIES:
+        return ADAPTER_UNSUPPORTED
+    if family not in FAMILIES:
+        raise ValueError(f"unknown family: {family!r}")
+    return ADAPTER_UNTESTED
+
 
 @dataclass(frozen=True)
 class MatrixEntry:
@@ -109,15 +130,20 @@ def _entry(
 
 
 def enumerate_matrix(services: dict[str, str]) -> list[MatrixEntry]:
-    """Enumerate the 72 expected configurations from real router YAML text.
+    """Enumerate the expected configurations from real router YAML text.
 
+    Families are enumerated when their router text is provided: Swift and
+    Muse contribute the classic 72 (normal/all/selected per context); the
+    Nano family contributes its base contexts only (no adapter ecosystem).
     A mission-expected configuration whose registration is absent is returned
     with ``registered=False`` and an empty command: it is BLOCKED, never
     invented. Malformed YAML still raises.
     """
     out: list[MatrixEntry] = []
+    expected_total = 0
     for family, spec in FAMILIES.items():
-        models = _services(services[family])
+        if family not in services:
+            continue
         wanted: list[tuple[str, str, str]] = []
         for ctx in CONTEXTS:
             wanted.append((f"{spec['normal_prefix']}-{_SUFFIX[ctx]}", "normal", ""))
@@ -131,24 +157,40 @@ def enumerate_matrix(services: dict[str, str]) -> list[MatrixEntry]:
                         profile,
                     )
                 )
-        for name, variant, profile in wanted:
-            if name in models:
-                out.append(_entry(name, models[name], family, variant, profile))
-            else:
-                out.append(
-                    MatrixEntry(
-                        name,
-                        family,
-                        variant,
-                        profile,
-                        SUFFIX_CTX[name.rsplit("-", 1)[1]],
-                        "",
-                        None,
-                        registered=False,
-                    )
+        expected_total += len(wanted)
+        out.extend(_entries(_services(services[family]), wanted, family))
+    for nano_family, nano_spec in NANO_FAMILIES.items():
+        if nano_family not in services:
+            continue
+        wanted = [(f"{nano_spec['base_prefix']}-{_SUFFIX[ctx]}", "base", "")
+                  for ctx in CONTEXTS]
+        expected_total += len(wanted)
+        out.extend(_entries(_services(services[nano_family]), wanted, nano_family))
+    if len(out) != expected_total:
+        raise ValueError(
+            f"expected {expected_total} configurations, got {len(out)}")
+    return out
+
+
+def _entries(models: dict, wanted: list[tuple[str, str, str]],
+             family: str) -> list[MatrixEntry]:
+    out: list[MatrixEntry] = []
+    for name, variant, profile in wanted:
+        if name in models:
+            out.append(_entry(name, models[name], family, variant, profile))
+        else:
+            out.append(
+                MatrixEntry(
+                    name,
+                    family,
+                    variant,
+                    profile,
+                    SUFFIX_CTX[name.rsplit("-", 1)[1]],
+                    "",
+                    None,
+                    registered=False,
                 )
-    if len(out) != 72:
-        raise ValueError(f"expected 72 configurations, got {len(out)}")
+            )
     return out
 
 
@@ -217,7 +259,7 @@ def progress_lines(state: dict) -> list[str]:
         f"現在モデル: {fmt('current_model')}",
         f"現在ベンチマーク: {fmt('current_benchmark')}",
         f"現在コンテキスト: {fmt('current_context')}",
-        f"完了設定: {fmt('completed')}/72",
+        f"完了設定: {fmt('completed')}/{fmt('total')}",
         f"サンプル数: {fmt('samples')}",
         f"前回進捗差分: {fmt('delta_pct', '%')}",
         f"停滞/停止: {fmt('stalled', '')}",

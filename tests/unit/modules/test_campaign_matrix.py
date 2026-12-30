@@ -179,3 +179,59 @@ class TestClassification:
         assert c.JA_LABELS[c.FAILED] == "失敗"
         assert c.JA_LABELS[c.PASSED] == "検証済み"
         assert c.JA_LABELS[c.PARTIAL] == "部分検証済み"
+
+
+# ------------------------------------------------------------ Mistral 5 Nano registry extension
+
+def nano_yaml(exclude: str | None = None) -> str:
+    ctxs = {131072: "128k", 196608: "192k", 262144: "256k", 524288: "512k"}
+    lines = ["models:"]
+    for ctx, suffix in ctxs.items():
+        if suffix == exclude:
+            continue
+        lines += [
+            f"  nemo-{suffix}:",
+            f"    cmd: /model-launchers/nemo-{suffix}.sh",
+            f"    proxy: http://127.0.0.1:{18096 + list(ctxs).index(ctx)}",
+            "    metadata:",
+            "      runtime: Basalt",
+            f"      context_length: {ctx}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def test_enumerate_counts_with_nano_family():
+    entries = c.enumerate_matrix({"swift": SWIFT, "muse": MUSE, "nano": nano_yaml()})
+    assert len(entries) == 76
+    nano = [e for e in entries if e.family == "nano"]
+    assert len(nano) == 4
+    assert {e.variant for e in nano} == {"base"}
+    assert {e.context for e in nano} == {131072, 196608, 262144, 524288}
+    assert all(e.registered and e.cmd for e in nano)
+
+
+def test_nano_entry_without_registration_is_blocked_not_invented():
+    entries = c.enumerate_matrix({"swift": SWIFT, "muse": MUSE,
+                                  "nano": nano_yaml(exclude="256k")})
+    nano = [e for e in entries if e.family == "nano"]
+    missing = [e for e in nano if e.context == 262144]
+    assert len(missing) == 1 and not missing[0].registered and missing[0].cmd == ""
+
+
+def test_nano_only_enumerated_when_provided():
+    entries = c.enumerate_matrix({"swift": SWIFT, "muse": MUSE})
+    assert len(entries) == 72
+    assert not any(e.family == "nano" for e in entries)
+
+
+def test_adapter_status_distinguishes_unsupported_from_untested():
+    assert c.adapter_status("nano") == "UNSUPPORTED"
+    assert c.adapter_status("swift") == "UNTESTED"
+    assert c.adapter_status("muse") == "UNTESTED"
+
+
+def test_progress_lines_use_dynamic_total():
+    lines = c.progress_lines({"completed": 3, "total": 76})
+    assert any("3/76" in line for line in lines)
+    lines2 = c.progress_lines({"completed": 3})
+    assert any("完了設定" in line and "不明" in line for line in lines2)
