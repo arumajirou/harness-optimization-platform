@@ -20,7 +20,9 @@ from optimizer_platform.contracts.execution import CostBreakdown
 class OptunaOptimizer:
     """Translate Optuna trial values into the platform's immutable proposal."""
 
-    def __init__(self, study: Any, search_space: Mapping[str, Mapping[str, Any]]) -> None:
+    def __init__(
+        self, study: Any, search_space: Mapping[str, Mapping[str, Any]]
+    ) -> None:
         if not isinstance(search_space, Mapping) or not search_space:
             raise ValueError("search_space must be a non-empty mapping")
         self._study = study
@@ -61,10 +63,14 @@ class OptunaOptimizer:
     def capabilities(self) -> AdapterCapabilities:
         return AdapterCapabilities()
 
-    def ask(self, parent: CandidateVersion, context: dict[str, Any]) -> CandidateProposal:
+    def ask(
+        self, parent: CandidateVersion, context: dict[str, Any]
+    ) -> CandidateProposal:
         protected = PROTECTED_FIELDS & set(context)
         if protected:
-            raise ValueError(f"optimizer context contains protected fields: {sorted(protected)}")
+            raise ValueError(
+                f"optimizer context contains protected fields: {sorted(protected)}"
+            )
         trial = self._study.ask()
         config_diff: dict[str, Any] = {}
         for field, spec in self._search_space.items():

@@ -17,8 +17,16 @@ from optimizer_platform.integrations.sandboxes.local_harness import LocalHarness
 
 
 def _config(tmp_path) -> dict:
-    command = [sys.executable, "-c", "from pathlib import Path; Path('score.txt').write_text('1')"]
-    verifier = [sys.executable, "-c", "import json; print(json.dumps({'score': 1, 'success': True}))"]
+    command = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; Path('score.txt').write_text('1')",
+    ]
+    verifier = [
+        sys.executable,
+        "-c",
+        "import json; print(json.dumps({'score': 1, 'success': True}))",
+    ]
     task = {
         "task_id": "t1",
         "revision": "r1",
@@ -78,7 +86,9 @@ def test_runtime_config_rejects_external_live_model_opt_in(tmp_path) -> None:
         load_runtime_config(path)
 
 
-def test_runtime_config_builds_application_and_persists_execution_spec(tmp_path) -> None:
+def test_runtime_config_builds_application_and_persists_execution_spec(
+    tmp_path,
+) -> None:
     config = _config(tmp_path)
     path = _write(tmp_path, config)
     store = SqliteStore(tmp_path / "runtime.sqlite")

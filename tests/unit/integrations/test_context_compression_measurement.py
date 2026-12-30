@@ -20,8 +20,13 @@ def test_measurement_passes_only_with_smaller_output_and_all_markers():
     assert result.status == "PASS"
     assert result.baseline_bytes == len(baseline)
     assert result.candidate_bytes == len(candidate)
-    assert result.reduction_percent == pytest.approx(100 * (1 - len(candidate) / len(baseline)))
-    assert [marker["label"] for marker in result.to_payload()["must_keep"]] == ["task_id", "traceback"]
+    assert result.reduction_percent == pytest.approx(
+        100 * (1 - len(candidate) / len(baseline))
+    )
+    assert [marker["label"] for marker in result.to_payload()["must_keep"]] == [
+        "task_id",
+        "traceback",
+    ]
     assert all(marker["present"] for marker in result.to_payload()["must_keep"])
     assert result.duration_seconds == 0.25
     assert "x" * 20 not in str(result.to_payload())

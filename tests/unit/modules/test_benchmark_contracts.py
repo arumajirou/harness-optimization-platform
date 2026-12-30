@@ -8,29 +8,51 @@ from optimizer_platform.integrations.benchmarks.catalog import BENCHMARKS
 
 
 def config(**overrides):
-    return BenchmarkConfig.from_mapping({
-        "suite": "longbench", "run_id": "test-1", "revision": "a" * 40,
-        "model": "swift-local", "task_ids": ["sample-1"],
-        "output_dir": "/tmp/benchmark-test", **overrides,
-    })
+    return BenchmarkConfig.from_mapping(
+        {
+            "suite": "longbench",
+            "run_id": "test-1",
+            "revision": "a" * 40,
+            "model": "swift-local",
+            "task_ids": ["sample-1"],
+            "output_dir": "/tmp/benchmark-test",
+            **overrides,
+        }
+    )
 
 
 def test_catalog_covers_every_requested_suite():
     assert set(BENCHMARKS) == {
-        "terminal-bench", "evalplus-humaneval", "evalplus-mbpp",
-        "swe-bench-pro", "swe-bench-verified", "swe-bench-lite", "bfcl",
-        "longbench", "longmemeval", "livecodebench", "lm-eval",
+        "terminal-bench",
+        "evalplus-humaneval",
+        "evalplus-mbpp",
+        "swe-bench-pro",
+        "swe-bench-verified",
+        "swe-bench-lite",
+        "bfcl",
+        "longbench",
+        "longmemeval",
+        "livecodebench",
+        "lm-eval",
         "harness-surfaces",
     }
 
 
-@pytest.mark.parametrize("overrides", [
-    {"revision": "latest"}, {"task_ids": []}, {"task_ids": ["*"]},
-    {"task_ids": ["x", "x"]}, {"run_id": "../escape"},
-    {"timeout_seconds": 0}, {"timeout_seconds": math.nan},
-    {"max_output_tokens": True}, {"endpoint": "https://external.invalid/v1"},
-    {"api_key": "not-allowed"},
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"revision": "latest"},
+        {"task_ids": []},
+        {"task_ids": ["*"]},
+        {"task_ids": ["x", "x"]},
+        {"run_id": "../escape"},
+        {"timeout_seconds": 0},
+        {"timeout_seconds": math.nan},
+        {"max_output_tokens": True},
+        {"endpoint": "https://external.invalid/v1"},
+        {"api_key": "not-allowed"},
+    ],
+)
 def test_invalid_or_unbounded_plan_is_rejected(overrides):
     with pytest.raises(ValueError):
         config(**overrides)
@@ -51,8 +73,10 @@ def test_failed_native_process_never_passes_even_with_score():
 
 
 def test_duplicate_unexpected_and_nonfinite_scores_are_rejected():
-    for scores in ([TaskScore("wrong", 1.0)],
-                   [TaskScore("sample-1", 1.0), TaskScore("sample-1", 0.0)]):
+    for scores in (
+        [TaskScore("wrong", 1.0)],
+        [TaskScore("sample-1", 1.0), TaskScore("sample-1", 0.0)],
+    ):
         with pytest.raises(ValueError):
             summarize(config(), scores)
     with pytest.raises(ValueError):

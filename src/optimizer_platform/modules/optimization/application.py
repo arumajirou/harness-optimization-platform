@@ -52,9 +52,15 @@ class ComposedOptimizer:
         names = [optimizer.name() for optimizer in self._optimizers]
         if budget_allocations is not None:
             if len(set(names)) != len(names) or set(budget_allocations) != set(names):
-                raise ValueError("budget allocation must name each optimizer exactly once")
+                raise ValueError(
+                    "budget allocation must name each optimizer exactly once"
+                )
             for amount in budget_allocations.values():
-                if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+                if (
+                    isinstance(amount, bool)
+                    or not isinstance(amount, int)
+                    or amount <= 0
+                ):
                     raise ValueError("budget allocation must be a positive integer")
         self._budget_allocations = dict(budget_allocations or {})
         self._require_disjoint_fields = require_disjoint_fields
@@ -83,13 +89,21 @@ class ComposedOptimizer:
         return tuple(dict.fromkeys(fields))
 
     def name(self) -> str:
-        return "composed(" + ",".join(optimizer.name() for optimizer in self._optimizers) + ")"
+        return (
+            "composed("
+            + ",".join(optimizer.name() for optimizer in self._optimizers)
+            + ")"
+        )
 
     def capabilities(self) -> AdapterCapabilities:
-        supported = frozenset().union(*(optimizer.capabilities().supported for optimizer in self._optimizers))
+        supported = frozenset().union(
+            *(optimizer.capabilities().supported for optimizer in self._optimizers)
+        )
         return AdapterCapabilities(supported)
 
-    def ask(self, parent: CandidateVersion, context: dict[str, Any]) -> CandidateProposal:
+    def ask(
+        self, parent: CandidateVersion, context: dict[str, Any]
+    ) -> CandidateProposal:
         current = parent
         changed: list[str] = []
         required: set[str] = set()
@@ -98,7 +112,9 @@ class ComposedOptimizer:
         for optimizer in self._optimizers:
             optimizer_context = dict(context)
             if self._budget_allocations:
-                optimizer_context["budget_allocation_micro_usd"] = self._budget_allocations[optimizer.name()]
+                optimizer_context["budget_allocation_micro_usd"] = (
+                    self._budget_allocations[optimizer.name()]
+                )
             proposal = optimizer.ask(current, optimizer_context)
             if self._require_disjoint_fields:
                 overlap = seen_fields & set(proposal.changed_fields)

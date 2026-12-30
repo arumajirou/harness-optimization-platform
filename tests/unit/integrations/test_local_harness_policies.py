@@ -7,7 +7,9 @@ from optimizer_platform.contracts.execution import ExecutionRequest
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 
 
-def _request(command: tuple[str, ...], config: dict, task_extra: dict | None = None) -> ExecutionRequest:
+def _request(
+    command: tuple[str, ...], config: dict, task_extra: dict | None = None
+) -> ExecutionRequest:
     task = {
         "task_id": "t1",
         "revision": "r1",
@@ -29,14 +31,27 @@ def _request(command: tuple[str, ...], config: dict, task_extra: dict | None = N
 
 
 def test_tool_priority_selects_an_allowed_candidate_command(tmp_path) -> None:
-    first: tuple[str, ...] = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('first')")
-    second: tuple[str, ...] = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('second')")
+    first: tuple[str, ...] = (
+        sys.executable,
+        "-c",
+        "from pathlib import Path; Path('selected.txt').write_text('first')",
+    )
+    second: tuple[str, ...] = (
+        sys.executable,
+        "-c",
+        "from pathlib import Path; Path('selected.txt').write_text('second')",
+    )
     runner = LocalSandboxRunner(tmp_path, allowed_commands={first, second})
 
     result = runner.run(
         _request(
             first,
-            {"tool_policy": {"allowed_tools": ["tool-a", "tool-b"], "priority": ["tool-b", "tool-a"]}},
+            {
+                "tool_policy": {
+                    "allowed_tools": ["tool-a", "tool-b"],
+                    "priority": ["tool-b", "tool-a"],
+                }
+            },
             {"tool_candidates": {"tool-a": first, "tool-b": second}},
         )
     )
@@ -47,14 +62,27 @@ def test_tool_priority_selects_an_allowed_candidate_command(tmp_path) -> None:
 
 
 def test_tool_priority_skips_tools_outside_allowlist(tmp_path) -> None:
-    first: tuple[str, ...] = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('first')")
-    second: tuple[str, ...] = (sys.executable, "-c", "from pathlib import Path; Path('selected.txt').write_text('second')")
+    first: tuple[str, ...] = (
+        sys.executable,
+        "-c",
+        "from pathlib import Path; Path('selected.txt').write_text('first')",
+    )
+    second: tuple[str, ...] = (
+        sys.executable,
+        "-c",
+        "from pathlib import Path; Path('selected.txt').write_text('second')",
+    )
     runner = LocalSandboxRunner(tmp_path, allowed_commands={first, second})
 
     result = runner.run(
         _request(
             first,
-            {"tool_policy": {"allowed_tools": ["tool-a"], "priority": ["tool-b", "tool-a"]}},
+            {
+                "tool_policy": {
+                    "allowed_tools": ["tool-a"],
+                    "priority": ["tool-b", "tool-a"],
+                }
+            },
             {"tool_candidates": {"tool-a": first, "tool-b": second}},
         )
     )
@@ -63,7 +91,9 @@ def test_tool_priority_skips_tools_outside_allowlist(tmp_path) -> None:
     assert (Path(result.output["workspace"]) / "selected.txt").read_text() == "first"
 
 
-def test_context_policy_composes_history_related_files_and_reports_compression(tmp_path) -> None:
+def test_context_policy_composes_history_related_files_and_reports_compression(
+    tmp_path,
+) -> None:
     command: tuple[str, ...] = (
         sys.executable,
         "-c",
@@ -75,12 +105,18 @@ def test_context_policy_composes_history_related_files_and_reports_compression(t
         _request(
             command,
             {"context_policy": {"include_history": True, "compress": True}},
-            {"input": "hello   world", "history": "previous   context", "related_files": ["related   file"]},
+            {
+                "input": "hello   world",
+                "history": "previous   context",
+                "related_files": ["related   file"],
+            },
         )
     )
 
     workspace = Path(result.output["workspace"])
-    assert (workspace / "input.txt").read_text() == "hello world previous context related file"
+    assert (
+        workspace / "input.txt"
+    ).read_text() == "hello world previous context related file"
     assert result.output["context_compressed"] is True
     assert result.output["context_chars_before"] > result.output["context_chars_after"]
 
@@ -96,7 +132,12 @@ def test_diff_policy_can_revert_violations_and_protected_input(tmp_path) -> None
     result = runner.run(
         _request(
             command,
-            {"diff_policy": {"allowed_paths": ["output.txt"], "revert_on_failure": True}},
+            {
+                "diff_policy": {
+                    "allowed_paths": ["output.txt"],
+                    "revert_on_failure": True,
+                }
+            },
         )
     )
 

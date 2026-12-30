@@ -109,7 +109,9 @@ def best_told_candidate(
     return best
 
 
-def compose_candidate(parent: CandidateVersion, proposal: CandidateProposal) -> CandidateVersion:
+def compose_candidate(
+    parent: CandidateVersion, proposal: CandidateProposal
+) -> CandidateVersion:
     """Apply a proposal to a parent and hash the complete resulting config.
 
     This function only creates a registry candidate.  It never changes the

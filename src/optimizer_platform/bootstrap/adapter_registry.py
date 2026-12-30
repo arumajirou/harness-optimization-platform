@@ -37,7 +37,9 @@ class AdapterRegistry:
         self._factories: dict[str, Callable[[], Any]] = {}
         self._instances: dict[str, Any] = {}
 
-    def register(self, registration: AdapterRegistration, factory: Callable[[], Any]) -> None:
+    def register(
+        self, registration: AdapterRegistration, factory: Callable[[], Any]
+    ) -> None:
         if registration.name in self._registrations:
             raise ValueError(f"adapter {registration.name} is already registered")
         self._registrations[registration.name] = registration

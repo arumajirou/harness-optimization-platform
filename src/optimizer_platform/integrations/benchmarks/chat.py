@@ -30,7 +30,9 @@ class BenchmarkChat:
             raise ValueError("model output reached its token limit")
         return content
 
-    def request(self, payload: dict[str, Any], *, judge: bool = False) -> dict[str, Any]:
+    def request(
+        self, payload: dict[str, Any], *, judge: bool = False
+    ) -> dict[str, Any]:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("benchmark deadline exceeded")
@@ -39,19 +41,41 @@ class BenchmarkChat:
         model = c.judge_model if judge else c.model
         if not model:
             raise ValueError("an explicit judge_model is required")
-        payload = {**payload, "model": model, "max_tokens": min(c.max_output_tokens, 16) if judge else c.max_output_tokens, "temperature": 0.0 if judge else c.temperature, "stream": False}
+        payload = {
+            **payload,
+            "model": model,
+            "max_tokens": min(c.max_output_tokens, 16)
+            if judge
+            else c.max_output_tokens,
+            "temperature": 0.0 if judge else c.temperature,
+            "stream": False,
+        }
         if c.reasoning_effort and not judge:
             payload["reasoning_effort"] = c.reasoning_effort
-        request = urllib.request.Request(endpoint.rstrip("/") + "/chat/completions", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        request = urllib.request.Request(
+            endpoint.rstrip("/") + "/chat/completions",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         started = time.monotonic()
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(request, timeout=min(c.request_timeout_seconds, remaining)) as response:
+        with opener.open(
+            request, timeout=min(c.request_timeout_seconds, remaining)
+        ) as response:
             body = response.read(32 * 1024 * 1024 + 1)
             if len(body) > 32 * 1024 * 1024:
                 raise ValueError("model response exceeds the benchmark response cap")
             result = json.loads(body)
         c.run_dir.mkdir(parents=True, exist_ok=True)
-        record = {"model": model, "role": "judge" if judge else "target", "request_id": result.get("id"), "usage": result.get("usage"), "elapsed_seconds": time.monotonic() - started, "cost_micro_usd": result.get("cost_micro_usd")}
+        record = {
+            "model": model,
+            "role": "judge" if judge else "target",
+            "request_id": result.get("id"),
+            "usage": result.get("usage"),
+            "elapsed_seconds": time.monotonic() - started,
+            "cost_micro_usd": result.get("cost_micro_usd"),
+        }
         with (c.run_dir / "model-calls.jsonl").open("a") as log:
             log.write(json.dumps(record) + "\n")
         return result

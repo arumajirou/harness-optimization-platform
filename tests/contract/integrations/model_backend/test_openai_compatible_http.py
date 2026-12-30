@@ -23,7 +23,11 @@ def test_openai_compatible_loopback_http_contract(monkeypatch) -> None:
             payload = json.dumps(
                 {
                     "choices": [{"message": {"content": "mock-response"}}],
-                    "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3},
+                    "usage": {
+                        "prompt_tokens": 2,
+                        "completion_tokens": 1,
+                        "total_tokens": 3,
+                    },
                     "cost_micro_usd": 125,
                 }
             ).encode()

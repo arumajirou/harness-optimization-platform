@@ -50,7 +50,9 @@ def test_concurrent_initialization_converges_on_one_binding(tmp_path) -> None:
     def worker() -> None:
         try:
             barrier.wait(timeout=30)
-            results.append(store.bind_study("e", "optuna", _STORAGE, "harness-e", "d" * 64))
+            results.append(
+                store.bind_study("e", "optuna", _STORAGE, "harness-e", "d" * 64)
+            )
         except BaseException as exc:  # pragma: no cover - surfaced by the assert  # noqa: BLE001
             errors.append(exc)
 

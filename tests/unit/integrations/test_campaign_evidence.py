@@ -14,6 +14,7 @@ from optimizer_platform.integrations.benchmarks import campaign_evidence as ev
 
 # ------------------------------------------------ 10. progress
 
+
 def test_progress_is_never_observed_torn(tmp_path):
     path, stop, bad = tmp_path / "PROGRESS.json", threading.Event(), []
     ev.write_progress(path, phase="RUN", blob="x")
@@ -40,11 +41,14 @@ def test_terminal_progress_cannot_go_back_to_running(tmp_path):
     ev.write_progress(path, phase="ABORTED_RESTORE_FAILED", terminal=True)
     with pytest.raises(ev.TerminalStateError):
         ev.write_progress(path, phase="SCREENING")
-    ev.write_progress(path, phase="ABORTED_RESTORED", terminal=True, restored_by="watchdog")
+    ev.write_progress(
+        path, phase="ABORTED_RESTORED", terminal=True, restored_by="watchdog"
+    )
     assert json.loads(path.read_text())["restored_by"] == "watchdog"
 
 
 # ------------------------------------------------ 11. attempts
+
 
 def test_attempts_are_numbered_and_never_overwritten(tmp_path):
     store = ev.AttemptStore(tmp_path)
@@ -73,11 +77,19 @@ def test_config_id_cannot_escape_the_attempt_directory(tmp_path):
 
 # ------------------------------------------------ 12. finalization
 
+
 def test_finalize_refuses_while_another_process_can_write(tmp_path):
     (tmp_path / "a.json").write_text("{}")
-    child = subprocess.Popen([sys.executable, "-c",
-                              "import sys;f=open(sys.argv[1],'a');print('x',flush=True);sys.stdin.read()",
-                              str(tmp_path / "worker.log")], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys;f=open(sys.argv[1],'a');print('x',flush=True);sys.stdin.read()",
+            str(tmp_path / "worker.log"),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
     try:
         child.stdout.read(1)
         assert [w[0] for w in ev.open_writers(tmp_path)] == [child.pid]
@@ -92,17 +104,34 @@ def test_finalize_refuses_while_another_process_can_write(tmp_path):
 
 
 def test_finalize_covers_state_and_logs_and_detects_later_changes(tmp_path):
-    for name in ("RUN_STATE.json", "PROGRESS.json", "worker.log", "benchmark_summary.json"):
+    for name in (
+        "RUN_STATE.json",
+        "PROGRESS.json",
+        "worker.log",
+        "benchmark_summary.json",
+    ):
         (tmp_path / name).write_text(name)
     (tmp_path / "logs").mkdir()
     (tmp_path / "logs" / "x.log").write_text("x")
     ev.finalize_evidence(tmp_path, timeout_seconds=0)
-    lines = dict(reversed(s.split("  ")) for s in (tmp_path / "SHA256SUMS").read_text().splitlines())
-    assert set(lines) == {"RUN_STATE.json", "PROGRESS.json", "worker.log", "benchmark_summary.json", "logs/x.log"}
+    lines = dict(
+        reversed(s.split("  "))
+        for s in (tmp_path / "SHA256SUMS").read_text().splitlines()
+    )
+    assert set(lines) == {
+        "RUN_STATE.json",
+        "PROGRESS.json",
+        "worker.log",
+        "benchmark_summary.json",
+        "logs/x.log",
+    }
     assert lines["worker.log"] == hashlib.sha256(b"worker.log").hexdigest()
     (tmp_path / "worker.log").write_text("late write")
     (tmp_path / "new.txt").write_text("late file")
-    assert ev.verify_evidence_dir(tmp_path) == ["new.txt: not recorded", "worker.log: hash mismatch"]
+    assert ev.verify_evidence_dir(tmp_path) == [
+        "new.txt: not recorded",
+        "worker.log: hash mismatch",
+    ]
 
 
 def test_finalize_happens_once(tmp_path):

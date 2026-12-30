@@ -19,12 +19,16 @@ from optimizer_platform.modules.registry.domain import PromotionConflict
 def test_composed_candidate_is_the_evaluated_and_promoted_hash(tmp_path):
     store = SqliteStore(tmp_path / "composed.sqlite")
     _create(store, "e", optimizer_enabled=True)
-    optimizer = ComposedOptimizer([
-        FakeOptimizerA(options=[{"prompt_ref": "p-final"}], feedback=[1]),
-        FakeOptimizerB(options=[{"reasoning_policy": {"budget": 4}}], feedback=[1]),
-    ])
+    optimizer = ComposedOptimizer(
+        [
+            FakeOptimizerA(options=[{"prompt_ref": "p-final"}], feedback=[1]),
+            FakeOptimizerB(options=[{"reasoning_policy": {"budget": 4}}], feedback=[1]),
+        ]
+    )
     runner = _runner()
-    result = build_experiment_runner(store, "e", runner=runner, optimizer=optimizer).run("e")
+    result = build_experiment_runner(
+        store, "e", runner=runner, optimizer=optimizer
+    ).run("e")
     assert result.gate_status == "PASS"
     final = store.get_candidate_version(result.candidate_hash)
     assert final.to_payload()["prompt_ref"] == "p-final"
@@ -38,13 +42,17 @@ def test_uncertain_composed_run_uses_final_candidate_hash(tmp_path):
     store = SqliteStore(tmp_path / "uncertain-composed.sqlite")
     _create(store, "e", optimizer_enabled=True)
     optimizer = FakeOptimizerA(options=[{"prompt_ref": "p-final"}], feedback=[1])
-    runner = FakeRunner(default_result=ExecutionResult(
-        terminal_status="FAILED",
-        execution_state="UNCERTAIN",
-        billing_state="UNKNOWN",
-        cost_breakdown=CostBreakdown(target_agent=None),
-    ))
-    result = build_experiment_runner(store, "e", runner=runner, optimizer=optimizer).run("e")
+    runner = FakeRunner(
+        default_result=ExecutionResult(
+            terminal_status="FAILED",
+            execution_state="UNCERTAIN",
+            billing_state="UNKNOWN",
+            cost_breakdown=CostBreakdown(target_agent=None),
+        )
+    )
+    result = build_experiment_runner(
+        store, "e", runner=runner, optimizer=optimizer
+    ).run("e")
     assert result.gate_status == "INCONCLUSIVE"
     assert result.candidate_hash != store.get_experiment("e")["candidate_hash"]
     store.close()
@@ -88,7 +96,10 @@ def test_sqlite_concurrent_promotion_has_one_winner(tmp_path):
         except PromotionConflict as exc:
             errors.append(exc)
 
-    threads = [threading.Thread(target=promote, args=(store, version)) for store, version in ((first, one), (second, two))]
+    threads = [
+        threading.Thread(target=promote, args=(store, version))
+        for store, version in ((first, one), (second, two))
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:

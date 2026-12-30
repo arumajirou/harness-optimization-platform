@@ -26,8 +26,12 @@ def test_verifier_cannot_omit_mandatory_check_via_candidate_config(tmp_path) -> 
         }
         for index in (1, 2)
     }
-    baseline = _execution("b" * 64, "baseline-key", [tmp_path / "b1", tmp_path / "b2"], [0.1, 0.2])
-    candidate = _execution("c" * 64, "candidate-key", [tmp_path / "c1", tmp_path / "c2"], [0.9, 0.8])
+    baseline = _execution(
+        "b" * 64, "baseline-key", [tmp_path / "b1", tmp_path / "b2"], [0.1, 0.2]
+    )
+    candidate = _execution(
+        "c" * 64, "candidate-key", [tmp_path / "c1", tmp_path / "c2"], [0.9, 0.8]
+    )
     baseline = replace(baseline, config={"verification_order": ["score"]})
     candidate = replace(candidate, config={"verification_order": ["lint"]})
     verifier = IndependentVerifier(
@@ -66,8 +70,12 @@ def test_verifier_applies_requested_order_to_both_sides(tmp_path) -> None:
         }
         for index in (1, 2)
     }
-    baseline = _execution("b" * 64, "baseline-key", [tmp_path / "b1", tmp_path / "b2"], [0.1, 0.2])
-    candidate = _execution("c" * 64, "candidate-key", [tmp_path / "c1", tmp_path / "c2"], [0.9, 0.8])
+    baseline = _execution(
+        "b" * 64, "baseline-key", [tmp_path / "b1", tmp_path / "b2"], [0.1, 0.2]
+    )
+    candidate = _execution(
+        "c" * 64, "candidate-key", [tmp_path / "c1", tmp_path / "c2"], [0.9, 0.8]
+    )
     baseline = replace(baseline, config={"verification_order": ["lint", "score"]})
     candidate = replace(candidate, config={"verification_order": ["lint", "score"]})
     verifier = IndependentVerifier(
@@ -84,5 +92,13 @@ def test_verifier_applies_requested_order_to_both_sides(tmp_path) -> None:
     )
 
     assert report.gate_status == "PASS"
-    for workspace in (tmp_path / "b1", tmp_path / "b2", tmp_path / "c1", tmp_path / "c2"):
-        assert (workspace / "verification.log").read_text().splitlines() == ["lint", "score"]
+    for workspace in (
+        tmp_path / "b1",
+        tmp_path / "b2",
+        tmp_path / "c1",
+        tmp_path / "c2",
+    ):
+        assert (workspace / "verification.log").read_text().splitlines() == [
+            "lint",
+            "score",
+        ]

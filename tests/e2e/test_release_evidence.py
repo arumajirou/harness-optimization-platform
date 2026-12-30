@@ -60,7 +60,9 @@ from optimizer_platform.modules.registry.domain import PromotionConflict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RUN_DIR = REPO_ROOT / "var" / "runs" / "acceptance-followup-20261228"
-PLAN_PATH = RUN_DIR / "f17-load-plan.json"
+PLAN_PATH = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "release" / "f17-load-plan.json"
+)
 LEDGER = REPO_ROOT / "catalog" / "acceptance_ledger.yaml"
 CATALOG = REPO_ROOT / "catalog" / "oss_adapters.yaml"
 LOCK = REPO_ROOT / "uv.lock"
@@ -68,7 +70,7 @@ DEV_VERIFY_EVIDENCE = RUN_DIR / "f17-dev-verify.json"
 
 BASE_COMMIT = "7ebde5e6e6af397fbea2a4916d605bf176b921a1"  # F16完了 HEAD（SHA追跡表）
 LOCK_EXPECTED_DIGEST = (
-    "2fa71029736fb0e4b6c4f7f7a8699de9dee0a25f86e2db04f0884892361c77fb"
+    "626518e49680d8326c11b54f5942f916037f9223109ebfb11c66b1e5ba98463e"
 )
 TERMINAL_STATUSES = {"SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED"}
 

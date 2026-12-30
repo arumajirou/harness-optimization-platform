@@ -31,7 +31,9 @@ def _request(command: tuple[str, ...], config: dict) -> ExecutionRequest:
     )
 
 
-def test_model_provenance_persists_hashes_without_raw_prompt_or_credentials(tmp_path) -> None:
+def test_model_provenance_persists_hashes_without_raw_prompt_or_credentials(
+    tmp_path,
+) -> None:
     from optimizer_platform.integrations.harnesses.provenance import (
         ProvenanceRecordingRunner,
     )
@@ -46,7 +48,9 @@ def test_model_provenance_persists_hashes_without_raw_prompt_or_credentials(tmp_
         adapter="fake-model",
     )
 
-    result = runner.run(_request((), {"model_ref": "fake-model", "api_key": "config-secret"}))
+    result = runner.run(
+        _request((), {"model_ref": "fake-model", "api_key": "config-secret"})
+    )
 
     assert result.terminal_status == "SUCCEEDED"
     events = store.list_events("experiment-1")

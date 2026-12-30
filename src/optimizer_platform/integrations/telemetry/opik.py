@@ -14,7 +14,14 @@ from optimizer_platform.integrations.telemetry.destination_policy import (
     TelemetryDestinationPolicy,
 )
 
-_SECRET_KEY_PARTS = ("secret", "api_key", "apikey", "token", "password", "authorization")
+_SECRET_KEY_PARTS = (
+    "secret",
+    "api_key",
+    "apikey",
+    "token",
+    "password",
+    "authorization",
+)
 
 
 class TelemetryError(RuntimeError):
@@ -63,7 +70,9 @@ class OpikEventSink:
             try:
                 import opik
             except ImportError as exc:  # pragma: no cover - optional dependency
-                raise RuntimeError("Opik is not installed; install the pinned 'opik' extra") from exc
+                raise RuntimeError(
+                    "Opik is not installed; install the pinned 'opik' extra"
+                ) from exc
             client = opik.Opik(
                 project_name=project_name,
                 host=host or os.environ.get("OPIK_HOST"),
@@ -79,7 +88,9 @@ class OpikEventSink:
             return
         decision = self._destination_policy.check(self._host)
         if not decision.allowed:
-            raise TelemetryError(f"telemetry destination refused before send: {decision.reason}")
+            raise TelemetryError(
+                f"telemetry destination refused before send: {decision.reason}"
+            )
 
     def append(self, event: Event) -> bool:
         """Send one event; return False only for an already-sent event ID."""
@@ -110,7 +121,9 @@ class OpikEventSink:
         except TelemetryError:
             raise
         except Exception as exc:
-            raise TelemetryError(f"Opik telemetry failed: {type(exc).__name__}") from exc
+            raise TelemetryError(
+                f"Opik telemetry failed: {type(exc).__name__}"
+            ) from exc
         self._seen.add(event.event_id)
         return True
 

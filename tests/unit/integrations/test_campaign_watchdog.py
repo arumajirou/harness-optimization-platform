@@ -12,11 +12,20 @@ from recovery_fakes import LEASES, FakeHost
 from optimizer_platform.integrations.benchmarks import campaign_evidence as ev
 from optimizer_platform.integrations.benchmarks import campaign_watchdog as wd
 from optimizer_platform.integrations.benchmarks.host_probe import ProcessIdentity
-from optimizer_platform.integrations.benchmarks.service_recovery import RestorePolicy, discover
+from optimizer_platform.integrations.benchmarks.service_recovery import (
+    RestorePolicy,
+    discover,
+)
 
 WORKER = ProcessIdentity(900, 1, 4000, "/user.slice/worker.service", "/usr/bin/python3")
-POLICY = RestorePolicy(budget_seconds=120, load_timeout_seconds=60, poll_seconds=5,
-                       confirmations=2, settle_seconds=1, max_triggers=2)
+POLICY = RestorePolicy(
+    budget_seconds=120,
+    load_timeout_seconds=60,
+    poll_seconds=5,
+    confirmations=2,
+    settle_seconds=1,
+    max_triggers=2,
+)
 
 
 def _campaign(tmp_path, host, *, hard_deadline=10_000.0):
@@ -25,15 +34,30 @@ def _campaign(tmp_path, host, *, hard_deadline=10_000.0):
     original = discover(host).service
     d = tmp_path / "campaign"
     d.mkdir()
-    wd.write_config(d, wd.WatchdogConfig(worker=WORKER, hard_deadline=hard_deadline, router_url="http://unused",
-                                         router_unit="router.service", lease_paths=LEASES,
-                                         progress_mirror=str(tmp_path / "PROGRESS.json")))
+    wd.write_config(
+        d,
+        wd.WatchdogConfig(
+            worker=WORKER,
+            hard_deadline=hard_deadline,
+            router_url="http://unused",
+            router_unit="router.service",
+            lease_paths=LEASES,
+            progress_mirror=str(tmp_path / "PROGRESS.json"),
+        ),
+    )
     return d, original
 
 
 def _supervise(d, host, **kw):
-    return wd.supervise(d, host, poll_seconds=5, kill_grace_seconds=20, restore_policy=POLICY,
-                        restore_attempts=2, **kw)
+    return wd.supervise(
+        d,
+        host,
+        poll_seconds=5,
+        kill_grace_seconds=20,
+        restore_policy=POLICY,
+        restore_attempts=2,
+        **kw,
+    )
 
 
 def _worker_dies(host):
@@ -53,7 +77,10 @@ def test_worker_death_after_stop_restores_original_and_finalizes_evidence(tmp_pa
     progress = json.loads((d / "PROGRESS.json").read_text())
     assert progress["phase"] == ev.ABORTED_RESTORED and progress["terminal"]
     assert progress["restored_by"] == "watchdog"
-    assert json.loads((tmp_path / "PROGRESS.json").read_text())["phase"] == ev.ABORTED_RESTORED
+    assert (
+        json.loads((tmp_path / "PROGRESS.json").read_text())["phase"]
+        == ev.ABORTED_RESTORED
+    )
     assert host.serving["model"] == "orig-512k"
     assert ev.verify_evidence_dir(d) == []
 
@@ -86,7 +113,10 @@ def test_nothing_stopped_means_nothing_restored(tmp_path):
     _worker_dies(host)
     assert _supervise(d, host) == 0
     assert host.chats == [] and host.serving["model"] == "other-512k"
-    assert json.loads((d / "PROGRESS.json").read_text())["phase"] == ev.ABORTED_SERVICE_UNTOUCHED
+    assert (
+        json.loads((d / "PROGRESS.json").read_text())["phase"]
+        == ev.ABORTED_SERVICE_UNTOUCHED
+    )
 
 
 def test_worker_terminal_state_is_kept_when_it_already_restored(tmp_path):
@@ -106,7 +136,9 @@ def test_watchdog_retries_restoration_the_worker_failed(tmp_path):
     d, original = _campaign(tmp_path, host)
     wd.require_restoration(d, original, {})
     host.evict()
-    ev.write_progress(d / "PROGRESS.json", phase=ev.COMPLETED_RESTORE_FAILED, terminal=True)
+    ev.write_progress(
+        d / "PROGRESS.json", phase=ev.COMPLETED_RESTORE_FAILED, terminal=True
+    )
     _worker_dies(host)
     assert _supervise(d, host) == 0
     assert json.loads((d / "PROGRESS.json").read_text())["phase"] == ev.COMPLETED
@@ -174,7 +206,9 @@ def test_stuck_worker_is_killed_after_grace(tmp_path):
 def test_mirror_of_a_newer_campaign_is_not_overwritten(tmp_path):
     host = FakeHost()
     d, _ = _campaign(tmp_path, host)
-    ev.atomic_write_json(tmp_path / "PROGRESS.json", {"campaign": "/newer", "phase": "SCREENING"})
+    ev.atomic_write_json(
+        tmp_path / "PROGRESS.json", {"campaign": "/newer", "phase": "SCREENING"}
+    )
     _worker_dies(host)
     _supervise(d, host)
     assert json.loads((tmp_path / "PROGRESS.json").read_text())["campaign"] == "/newer"
@@ -182,12 +216,19 @@ def test_mirror_of_a_newer_campaign_is_not_overwritten(tmp_path):
 
 # ------------------------------------------------------------ frozen code and arming
 
+
 def test_frozen_watchdog_runs_without_the_repository(tmp_path):
     d = tmp_path / "campaign"
     d.mkdir()
     script = wd.freeze_code(d)
-    out = subprocess.run([sys.executable, "-I", "-B", str(script), "--self-check"], cwd="/",
-                         capture_output=True, text=True, timeout=30, env={})
+    out = subprocess.run(
+        [sys.executable, "-I", "-B", str(script), "--self-check"],
+        cwd="/",
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={},
+    )
     assert out.returncode == 0, out.stderr
     assert str(d) in out.stdout  # modules resolved from the frozen copy
     assert not list(d.rglob("__pycache__"))
@@ -203,25 +244,57 @@ class _Systemd:
     """Fake systemd-run/systemctl; optionally starts a watchdog that reports ready."""
 
     def __init__(self, d, host, *, ident, main_pid=None, rc=0):
-        self.d, self.host, self.ident, self.main_pid, self.rc = d, host, ident, main_pid, rc
+        self.d, self.host, self.ident, self.main_pid, self.rc = (
+            d,
+            host,
+            ident,
+            main_pid,
+            rc,
+        )
 
     def __call__(self, cmd, **kw):
         if cmd[0] == "systemd-run":
             if self.ident and self.rc == 0:
                 self.host.procs[self.ident.pid] = self.ident
-                ev.atomic_write_json(self.d / "watchdog-ready.json", {"identity": self.ident.to_dict()})
-            return subprocess.CompletedProcess(cmd, self.rc, "", "boom" if self.rc else "")
-        return subprocess.CompletedProcess(cmd, 0, f"{self.main_pid or (self.ident.pid if self.ident else 0)}\n", "")
+                ev.atomic_write_json(
+                    self.d / "watchdog-ready.json", {"identity": self.ident.to_dict()}
+                )
+            return subprocess.CompletedProcess(
+                cmd, self.rc, "", "boom" if self.rc else ""
+            )
+        return subprocess.CompletedProcess(
+            cmd, 0, f"{self.main_pid or (self.ident.pid if self.ident else 0)}\n", ""
+        )
 
 
-@pytest.mark.parametrize("ident, main_pid, rc, code", [
-    (ProcessIdentity(950, 1, 5000, "/user.slice/wd.service", "/usr/bin/python3"), None, 0, None),
-    (ProcessIdentity(950, 1, 5000, WORKER.cgroup, "/usr/bin/python3"), None, 0, "cgroup"),
-    (ProcessIdentity(950, 1, 5000, "/user.slice/wd.service", "/usr/bin/python3"), 951, 0, "MainPID"),
-    (None, None, 0, "ready"),
-    (None, None, 1, "boom"),
-])
-def test_arming_requires_a_running_independent_watchdog(tmp_path, ident, main_pid, rc, code):
+@pytest.mark.parametrize(
+    "ident, main_pid, rc, code",
+    [
+        (
+            ProcessIdentity(950, 1, 5000, "/user.slice/wd.service", "/usr/bin/python3"),
+            None,
+            0,
+            None,
+        ),
+        (
+            ProcessIdentity(950, 1, 5000, WORKER.cgroup, "/usr/bin/python3"),
+            None,
+            0,
+            "cgroup",
+        ),
+        (
+            ProcessIdentity(950, 1, 5000, "/user.slice/wd.service", "/usr/bin/python3"),
+            951,
+            0,
+            "MainPID",
+        ),
+        (None, None, 0, "ready"),
+        (None, None, 1, "boom"),
+    ],
+)
+def test_arming_requires_a_running_independent_watchdog(
+    tmp_path, ident, main_pid, rc, code
+):
     host = FakeHost()
     d, _ = _campaign(tmp_path, host)
     run = _Systemd(d, host, ident=ident, main_pid=main_pid, rc=rc)
@@ -237,11 +310,17 @@ def test_arming_requires_a_running_independent_watchdog(tmp_path, ident, main_pi
 
 def test_watchdog_code_is_standard_library_only():
     import ast
+
     base = Path(wd.__file__).parent
     for name in wd.FROZEN_MODULES:
         for node in ast.walk(ast.parse((base / name).read_text())):
-            names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
-                [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            names = (
+                [a.name for a in node.names]
+                if isinstance(node, ast.Import)
+                else ([node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            )
             for n in names:
                 top = n.split(".")[0]
-                assert top in sys.stdlib_module_names or n.startswith("optimizer_platform.integrations.benchmarks")
+                assert top in sys.stdlib_module_names or n.startswith(
+                    "optimizer_platform.integrations.benchmarks"
+                )

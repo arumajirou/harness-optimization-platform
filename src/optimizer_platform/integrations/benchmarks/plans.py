@@ -27,17 +27,33 @@ def build_plan(config: BenchmarkConfig) -> BenchmarkPlan:
         raise ValueError(f"unknown benchmark: {config.suite}")
     engine = BENCHMARKS[config.suite].engine
     if engine != "pytest" and config.samples is None and not config.allow_model_calls:
-        raise ValueError("generation requires allow_model_calls=true; supply samples for evaluation-only")
+        raise ValueError(
+            "generation requires allow_model_calls=true; supply samples for evaluation-only"
+        )
     native_python = config.native_python or sys.executable
     project_src = str(Path(__file__).resolve().parents[3])
-    env = {"PYTHONPATH": project_src, "OPENAI_BASE_URL": config.endpoint, "OPENAI_API_KEY": "EMPTY", "TOKENIZERS_PARALLELISM": "false"}
+    env = {
+        "PYTHONPATH": project_src,
+        "OPENAI_BASE_URL": config.endpoint,
+        "OPENAI_API_KEY": "EMPTY",
+        "TOKENIZERS_PARALLELISM": "false",
+    }
     config_path = str(config.run_dir / "config.json")
-    argv = (native_python, "-m", "optimizer_platform.integrations.benchmarks.native", "--config", config_path)
+    argv = (
+        native_python,
+        "-m",
+        "optimizer_platform.integrations.benchmarks.native",
+        "--config",
+        config_path,
+    )
     # The bridge uses official evaluators and their original result formats.
     # Dataset answers are never sent to a generation endpoint.
     if engine in {"longbench", "longmemeval", "livecodebench"} and not config.dataset:
         raise ValueError(f"{config.suite} requires a prepared local dataset")
-    if engine in {"longbench", "longmemeval", "livecodebench"} and not config.source_dir:
+    if (
+        engine in {"longbench", "longmemeval", "livecodebench"}
+        and not config.source_dir
+    ):
         raise ValueError(f"{config.suite} requires a pinned upstream source_dir")
     if engine == "longmemeval" and not config.samples and not config.judge_model:
         raise ValueError("LongMemEval requires an explicit judge_model")
@@ -45,4 +61,6 @@ def build_plan(config: BenchmarkConfig) -> BenchmarkPlan:
         raise ValueError("SWE-bench requires a prepared revision-pinned local dataset")
     if engine == "lm_eval" and not config.metric:
         raise ValueError("lm-eval requires an explicit metric")
-    return BenchmarkPlan([CommandStep(engine, argv, env)], str(config.run_dir / "native-results.json"))
+    return BenchmarkPlan(
+        [CommandStep(engine, argv, env)], str(config.run_dir / "native-results.json")
+    )

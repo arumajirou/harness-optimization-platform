@@ -39,13 +39,29 @@ FAMILIES = {
         "normal_prefix": "swift-qwen4-35b-a3b-nvfp4-basalt",
         "all_prefix": "swift-all-adapters",
         "selected_prefix": "swift-selected",
-        "profiles": ("jafix", "langleak", "efficient", "harness", "balanced", "langlock"),
+        "profiles": (
+            "jafix",
+            "langleak",
+            "efficient",
+            "harness",
+            "balanced",
+            "langlock",
+        ),
     },
     "muse": {
         "normal_prefix": "muse-glimmer-1.5-30b-stq3.00bpw-basalt",
         "all_prefix": "muse-all-adapters",
         "selected_prefix": "muse-selected",
-        "profiles": ("hermes", "pi-v4", "crowbe", "crowbe-v2", "coder", "japanese", "balanced", "terminal"),
+        "profiles": (
+            "hermes",
+            "pi-v4",
+            "crowbe",
+            "crowbe-v2",
+            "coder",
+            "japanese",
+            "balanced",
+            "terminal",
+        ),
     },
 }
 
@@ -72,7 +88,9 @@ def _services(text: str) -> dict:
     return doc["models"]
 
 
-def _entry(name: str, spec: dict, family: str, variant: str, profile: str) -> MatrixEntry:
+def _entry(
+    name: str, spec: dict, family: str, variant: str, profile: str
+) -> MatrixEntry:
     cmd = str((spec or {}).get("cmd", ""))
     ctx = SUFFIX_CTX.get(name.rsplit("-", 1)[1])
     if ctx is None:
@@ -84,7 +102,9 @@ def _entry(name: str, spec: dict, family: str, variant: str, profile: str) -> Ma
         port = int(tail) if tail.isdigit() else None
     if not cmd:
         # Registered name without a launch command: not executable, recorded as-is.
-        return MatrixEntry(name, family, variant, profile, ctx, "", port, registered=False)
+        return MatrixEntry(
+            name, family, variant, profile, ctx, "", port, registered=False
+        )
     return MatrixEntry(name, family, variant, profile, ctx, cmd, port)
 
 
@@ -104,13 +124,29 @@ def enumerate_matrix(services: dict[str, str]) -> list[MatrixEntry]:
             wanted.append((f"{spec['all_prefix']}-{_SUFFIX[ctx]}", "all", ""))
         for profile in spec["profiles"]:
             for ctx in CONTEXTS:
-                wanted.append((f"{spec['selected_prefix']}-{profile}-{_SUFFIX[ctx]}", "selected", profile))
+                wanted.append(
+                    (
+                        f"{spec['selected_prefix']}-{profile}-{_SUFFIX[ctx]}",
+                        "selected",
+                        profile,
+                    )
+                )
         for name, variant, profile in wanted:
             if name in models:
                 out.append(_entry(name, models[name], family, variant, profile))
             else:
-                out.append(MatrixEntry(name, family, variant, profile,
-                                       SUFFIX_CTX[name.rsplit("-", 1)[1]], "", None, registered=False))
+                out.append(
+                    MatrixEntry(
+                        name,
+                        family,
+                        variant,
+                        profile,
+                        SUFFIX_CTX[name.rsplit("-", 1)[1]],
+                        "",
+                        None,
+                        registered=False,
+                    )
+                )
     if len(out) != 72:
         raise ValueError(f"expected 72 configurations, got {len(out)}")
     return out
@@ -119,7 +155,9 @@ def enumerate_matrix(services: dict[str, str]) -> list[MatrixEntry]:
 class Deadline:
     """One global budget. Retries never extend it."""
 
-    def __init__(self, started_at: float, budget_seconds: float, reserve_seconds: float = 0.0):
+    def __init__(
+        self, started_at: float, budget_seconds: float, reserve_seconds: float = 0.0
+    ):
         self.started_at = started_at
         self.budget_seconds = float(budget_seconds)
         self.reserve_seconds = float(reserve_seconds)
@@ -159,6 +197,7 @@ def parse_model_arg(cmd: str) -> str | None:
 def substitute_port(cmd: str, port: int, old_port: int | None = None) -> str:
     """Replace ${PORT} (and optionally the entry's fixed port token) with the worker's port."""
     import re
+
     out = cmd.replace("${PORT}", str(port))
     if old_port is not None:
         out = re.sub(rf"(?<![\d.]){old_port}(?![\d.])", str(port), out)
@@ -167,9 +206,11 @@ def substitute_port(cmd: str, port: int, old_port: int | None = None) -> str:
 
 def progress_lines(state: dict) -> list[str]:
     """Japanese progress block from RUN_STATE-like fields; missing values stay unknown."""
+
     def fmt(key, suffix=""):
         value = state.get(key)
         return "不明" if value is None else f"{value}{suffix}"
+
     return [
         f"経過時間: {fmt('elapsed_min', '分')}",
         f"残り時間: {fmt('remaining_min', '分')}",
@@ -207,11 +248,17 @@ def classify_load(
         missing = set(expected_adapters) - set(loaded_adapters)
         extra = set(loaded_adapters) - set(expected_adapters)
         if missing or extra:
-            reasons.append(f"adapter set differs (missing={sorted(missing)}, extra={sorted(extra)})")
+            reasons.append(
+                f"adapter set differs (missing={sorted(missing)}, extra={sorted(extra)})"
+            )
     if not spec_enabled:
-        reasons.append("speculative decoding not enabled (spec=0 fallback is forbidden)")
+        reasons.append(
+            "speculative decoding not enabled (spec=0 fallback is forbidden)"
+        )
     if context_loaded != context_requested:
-        reasons.append(f"context reduced: requested {context_requested}, loaded {context_loaded}")
+        reasons.append(
+            f"context reduced: requested {context_requested}, loaded {context_loaded}"
+        )
     return tuple(reasons)
 
 
@@ -222,15 +269,31 @@ def classify_dataset(available: bool) -> tuple[str, ...]:
 # ------------------------------------------------------------------ recovery (R03/R04/R07/R10/R11)
 
 _TRANSIENT_MARKERS = (
-    "gpu not free", "gpu busy", "probe inference failed", "deadline",
-    "service did not become healthy", "client time limit", "stop signal",
-    "lease busy", "lease held", "work cutoff",
+    "gpu not free",
+    "gpu busy",
+    "probe inference failed",
+    "deadline",
+    "service did not become healthy",
+    "client time limit",
+    "stop signal",
+    "lease busy",
+    "lease held",
+    "work cutoff",
 )
 _PERMANENT_MARKERS = (
-    "registration not found", "missing files", "rank_total", "exceeds engine limit",
-    "speculative decoding cannot be enabled", "adapter aliases not served",
-    "context reduced", "sibling", "dataset not available", "no initial model",
-    "config drift", "ownership", "refuse",
+    "registration not found",
+    "missing files",
+    "rank_total",
+    "exceeds engine limit",
+    "speculative decoding cannot be enabled",
+    "adapter aliases not served",
+    "context reduced",
+    "sibling",
+    "dataset not available",
+    "no initial model",
+    "config drift",
+    "ownership",
+    "refuse",
 )
 
 
@@ -241,7 +304,9 @@ def classify_blocked_reason(reasons) -> str:
     """
     text = " ".join(str(r).lower() for r in (reasons or ()))
     if text.startswith("campaign abort"):
-        return "transient"  # contention for the host says nothing about this configuration
+        return (
+            "transient"  # contention for the host says nothing about this configuration
+        )
     if any(m in text for m in _PERMANENT_MARKERS):
         return "permanent"
     if any(m in text for m in _TRANSIENT_MARKERS):
@@ -255,23 +320,35 @@ def resume_action(rec: dict) -> str:
     if status in (PASSED, PARTIAL):
         return "keep"
     if status == BLOCKED:
-        return "retry" if classify_blocked_reason(rec.get("reasons") or ()) == "transient" else "keep"
+        return (
+            "retry"
+            if classify_blocked_reason(rec.get("reasons") or ()) == "transient"
+            else "keep"
+        )
     return "retry"  # FAILED / TIMED_OUT / NOT_EXECUTED / ATTEMPTED / PLANNED
 
 
-def _reuse_problem(record: dict, fingerprint: dict, task_names: list[str]) -> str | None:
+def _reuse_problem(
+    record: dict, fingerprint: dict, task_names: list[str]
+) -> str | None:
     """Why this attempt cannot stand for a new measurement, or None."""
     if resume_action(record) == "retry":
         return f"status {record.get('status')} is retried"
     recorded = record.get("fingerprint")
     if not recorded:
         return "no fingerprint"
-    changed = sorted(k for k in fingerprint.keys() | recorded.keys() if fingerprint.get(k) != recorded.get(k))
+    changed = sorted(
+        k
+        for k in fingerprint.keys() | recorded.keys()
+        if fingerprint.get(k) != recorded.get(k)
+    )
     if changed:
         return f"fingerprint differs: {', '.join(changed)}"
     if record.get("status") == BLOCKED:
         return None
-    tasks = {t.get("task"): t for t in (record.get("screening") or {}).get("tasks") or []}
+    tasks = {
+        t.get("task"): t for t in (record.get("screening") or {}).get("tasks") or []
+    }
     missing = [n for n in task_names if tasks.get(n, {}).get("passed") is None]
     if missing:
         return f"incomplete tasks: {missing}"
@@ -279,7 +356,9 @@ def _reuse_problem(record: dict, fingerprint: dict, task_names: list[str]) -> st
     return f"task errors: {errors}" if errors else None
 
 
-def select_reusable(records: list[dict], fingerprint_of, task_names: list[str]) -> tuple[dict, dict]:
+def select_reusable(
+    records: list[dict], fingerprint_of, task_names: list[str]
+) -> tuple[dict, dict]:
     """Split earlier attempts into {config_id: reusable record} and {config_id: rejection reason}.
 
     The newest valid attempt wins; a later failure does not invalidate it.
@@ -290,7 +369,9 @@ def select_reusable(records: list[dict], fingerprint_of, task_names: list[str]) 
     reusable, rejected = {}, {}
     for cid, attempts in by_config.items():
         fingerprint = fingerprint_of(cid)
-        problems = [(_reuse_problem(r, fingerprint, task_names), r) for r in reversed(attempts)]
+        problems = [
+            (_reuse_problem(r, fingerprint, task_names), r) for r in reversed(attempts)
+        ]
         valid = next((r for problem, r in problems if problem is None), None)
         if valid is not None:
             reusable[cid] = valid
@@ -316,12 +397,16 @@ def stop_phase_outcome(stopped: bool) -> str:
     return "CONTINUE" if stopped else "ABORT"
 
 
-def gpu_ownership_action(*, owned_by_campaign: bool = False, unknown: bool = False) -> str:
+def gpu_ownership_action(
+    *, owned_by_campaign: bool = False, unknown: bool = False
+) -> str:
     """R03/R05: shared GPU ownership failure stops the entire campaign. UNKNOWN is never FREE."""
     return "PROCEED" if (owned_by_campaign and not unknown) else "ABORT"
 
 
-def gpu_wait_action(*, retries_used: int, remaining_s: float, deadline_remaining_s: float) -> str:
+def gpu_wait_action(
+    *, retries_used: int, remaining_s: float, deadline_remaining_s: float
+) -> str:
     """R04: bounded GPU waits. Max two retries; never wait longer than the deadline affords."""
     if retries_used >= 2:
         return "ABORT"
@@ -366,11 +451,19 @@ def watchdog_identity_matches(captured: dict | None, current: dict | None) -> bo
     return True
 
 
-_MUTABLE_TELEMETRY = frozenset({
-    "RUN_STATE.json", "progress.txt", "status.txt", "stage.txt",
-    "worker.log", "run-latest.txt", "benchmark_summary.json", "ranking.csv",
-    "restore_standalone.log",
-})
+_MUTABLE_TELEMETRY = frozenset(
+    {
+        "RUN_STATE.json",
+        "progress.txt",
+        "status.txt",
+        "stage.txt",
+        "worker.log",
+        "run-latest.txt",
+        "benchmark_summary.json",
+        "ranking.csv",
+        "restore_standalone.log",
+    }
+)
 
 
 def is_immutable_evidence(name: str) -> bool:
@@ -401,7 +494,9 @@ def clamp_timeout(requested: float, remaining_s: float, floor: float = 1.0) -> f
     return max(floor, min(requested, remaining_s))
 
 
-def acceptance_gate_decision(*, stop_ok: bool, records: list[dict], restore_ok: bool) -> str:
+def acceptance_gate_decision(
+    *, stop_ok: bool, records: list[dict], restore_ok: bool
+) -> str:
     """Phase-4 gates: one Swift + one Muse config attempted, positive draft evidence,
     verified restoration. Any failure means the full campaign does not proceed."""
     if not stop_ok:

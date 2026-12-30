@@ -41,6 +41,7 @@ class TerminalStateError(EvidenceError):
 
 # ------------------------------------------------------------------ atomic files
 
+
 def _fsync_dir(path: Path) -> None:
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -84,23 +85,35 @@ def terminal_phase(*, completed: bool, restore_needed: bool, restored: bool) -> 
     return ABORTED_RESTORED if restore_needed else ABORTED_SERVICE_UNTOUCHED
 
 
-def write_progress(path: str | Path, *, phase: str, terminal: bool = False, **fields: Any) -> dict:
+def write_progress(
+    path: str | Path, *, phase: str, terminal: bool = False, **fields: Any
+) -> dict:
     """Publish PROGRESS.json. A terminal state may be corrected, never reopened."""
     previous = read_json(path, {}) or {}
     if previous.get("terminal") and not terminal:
-        raise TerminalStateError(f"{previous.get('phase')} is terminal; refusing {phase}")
-    doc = {"schema": 1, "phase": phase, "terminal": terminal,
-           "revision": int(previous.get("revision", 0)) + 1,
-           "updated": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **fields}
+        raise TerminalStateError(
+            f"{previous.get('phase')} is terminal; refusing {phase}"
+        )
+    doc = {
+        "schema": 1,
+        "phase": phase,
+        "terminal": terminal,
+        "revision": int(previous.get("revision", 0)) + 1,
+        "updated": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        **fields,
+    }
     atomic_write_json(path, doc)
     return doc
 
 
 # ------------------------------------------------------------------ attempts
 
+
 def record_digest(record: dict) -> str:
     body = {k: v for k, v in record.items() if k != "record_sha256"}
-    return hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(body, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
 
 
 class AttemptStore:
@@ -121,7 +134,9 @@ class AttemptStore:
             saved = {**record, "attempt": number}
             saved["record_sha256"] = record_digest(saved)
             target = folder / f"{number:04d}.json"
-            tmp = _write_tmp(target, json.dumps(saved, ensure_ascii=False, indent=1) + "\n")
+            tmp = _write_tmp(
+                target, json.dumps(saved, ensure_ascii=False, indent=1) + "\n"
+            )
             os.chmod(tmp, 0o444)
             try:
                 os.link(tmp, target)  # fails if the attempt exists; never overwrites
@@ -136,13 +151,16 @@ class AttemptStore:
         out = []
         for path in sorted(self.root.glob("*/[0-9]*.json")):
             record = read_json(path)
-            if not isinstance(record, dict) or record.get("record_sha256") != record_digest(record):
+            if not isinstance(record, dict) or record.get(
+                "record_sha256"
+            ) != record_digest(record):
                 raise EvidenceError(f"attempt record altered or unreadable: {path}")
             out.append(record)
         return out
 
 
 # ------------------------------------------------------------------ finalization
+
 
 def open_writers(directory: str | Path) -> list[tuple[int, str]]:
     """(pid, path) for every process with a file under ``directory`` open for writing."""
@@ -168,11 +186,16 @@ def open_writers(directory: str | Path) -> list[tuple[int, str]]:
 
 
 def _evidence_files(directory: Path) -> list[Path]:
-    return sorted(p for p in directory.rglob("*")
-                  if p.is_file() and not p.is_symlink() and p != directory / SUMS)
+    return sorted(
+        p
+        for p in directory.rglob("*")
+        if p.is_file() and not p.is_symlink() and p != directory / SUMS
+    )
 
 
-def finalize_evidence(directory: str | Path, *, timeout_seconds: float = 60.0, sleep=time.sleep) -> Path:
+def finalize_evidence(
+    directory: str | Path, *, timeout_seconds: float = 60.0, sleep=time.sleep
+) -> Path:
     """Hash every file once, only after no process can still write into the directory."""
     directory = Path(directory)
     if (directory / SUMS).exists():
@@ -182,7 +205,10 @@ def finalize_evidence(directory: str | Path, *, timeout_seconds: float = 60.0, s
         if time.monotonic() >= end:
             raise WritersActive(f"still open for writing: {writers}")
         sleep(1.0)
-    lines = [f"{sha256_file(p)}  {p.relative_to(directory)}" for p in _evidence_files(directory)]
+    lines = [
+        f"{sha256_file(p)}  {p.relative_to(directory)}"
+        for p in _evidence_files(directory)
+    ]
     atomic_write_text(directory / SUMS, "\n".join(lines) + "\n")
     os.chmod(directory / SUMS, 0o444)
     return directory / SUMS
@@ -198,6 +224,9 @@ def verify_evidence_dir(directory: str | Path) -> list[str]:
     present = {str(p.relative_to(directory)): p for p in _evidence_files(directory)}
     bad = [f"{n}: missing" for n in recorded.keys() - present.keys()]
     bad += [f"{n}: not recorded" for n in present.keys() - recorded.keys()]
-    bad += [f"{n}: hash mismatch" for n in recorded.keys() & present.keys()
-            if sha256_file(present[n]) != recorded[n]]
+    bad += [
+        f"{n}: hash mismatch"
+        for n in recorded.keys() & present.keys()
+        if sha256_file(present[n]) != recorded[n]
+    ]
     return sorted(bad)

@@ -10,10 +10,12 @@ NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 SRC = Path(__file__).resolve().parents[3] / "src"
-PLUGIN = SRC / "optimizer_platform/integrations/harnesses/opencode_context_guard/plugin.js"
-LOG = "".join(f"2026-12-26T00:00:{i % 60:02d} INFO  poll queue\n" for i in range(200)) + (
-    "2026-12-26T00:07:00 ERROR task=TASK-481 connection refused\n"
+PLUGIN = (
+    SRC / "optimizer_platform/integrations/harnesses/opencode_context_guard/plugin.js"
 )
+LOG = "".join(
+    f"2026-12-26T00:00:{i % 60:02d} INFO  poll queue\n" for i in range(200)
+) + ("2026-12-26T00:07:00 ERROR task=TASK-481 connection refused\n")
 EXIT_CODE = {"type": "text", "text": "Exit code: 1"}
 RUN_HOOK = """
 const { default: plugin } = await import(process.argv[1])
@@ -42,16 +44,38 @@ def call(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
 
-    def _call(content, *, tool="shell", command="run", status="completed", truncated=False, path=None):
+    def _call(
+        content,
+        *,
+        tool="shell",
+        command="run",
+        status="completed",
+        truncated=False,
+        path=None,
+    ):
         event = {
-            "tool": tool, "status": status, "input": {"command": command},
-            "result": {"output": {"exitCode": 1, "truncated": truncated}, "content": content, "metadata": {"exit": 1}},
+            "tool": tool,
+            "status": status,
+            "input": {"command": command},
+            "result": {
+                "output": {"exitCode": 1, "truncated": truncated},
+                "content": content,
+                "metadata": {"exit": 1},
+            },
         }
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        env |= {"PATH": path or f"{tmp_path / 'bin'}:{env['PATH']}", "CONTEXT_GUARD_STORE": str(tmp_path / "store")}
+        env |= {
+            "PATH": path or f"{tmp_path / 'bin'}:{env['PATH']}",
+            "CONTEXT_GUARD_STORE": str(tmp_path / "store"),
+        }
         completed = subprocess.run(  # noqa: PLW1510
             [NODE, "--input-type=module", "-e", RUN_HOOK, str(link)],
-            input=json.dumps(event), capture_output=True, text=True, env=env, cwd=work, timeout=60,
+            input=json.dumps(event),
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=work,
+            timeout=60,
         )
         assert completed.returncode == 0, completed.stderr
         after = json.loads(completed.stdout)
@@ -87,7 +111,9 @@ def test_output_already_cut_by_opencode_is_unchanged(call):
     assert call(LOG, truncated=True) == LOG
 
 
-@pytest.mark.parametrize("body", ["echo partial; exit 1", "cat >/dev/null; exit 0", None])
+@pytest.mark.parametrize(
+    "body", ["echo partial; exit 1", "cat >/dev/null; exit 0", None]
+)
 def test_python_failure_keeps_the_original(call, tmp_path, body):
     broken = tmp_path / "broken"
     broken.mkdir()

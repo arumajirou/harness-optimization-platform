@@ -40,7 +40,10 @@ def _event() -> Event:
         event_id="event-1",
         experiment_id="exp-1",
         kind="trial_finished",
-        payload={"api_key": "do-not-send", "nested": {"password": "also-secret", "ok": 1}},
+        payload={
+            "api_key": "do-not-send",
+            "nested": {"password": "also-secret", "ok": 1},
+        },
     )
 
 

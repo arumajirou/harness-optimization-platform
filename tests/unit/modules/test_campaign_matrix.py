@@ -1,6 +1,5 @@
 """Matrix enumeration, identity and classification: pure domain, no GPU."""
 
-
 import pytest
 
 from optimizer_platform.modules.benchmarks import campaign as c
@@ -29,8 +28,22 @@ def router_yaml(family: str, profiles: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-SWIFT = router_yaml("swift", ["jafix", "langleak", "efficient", "harness", "balanced", "langlock"])
-MUSE = router_yaml("muse", ["hermes", "pi-v4", "crowbe", "crowbe-v2", "coder", "japanese", "balanced", "terminal"])
+SWIFT = router_yaml(
+    "swift", ["jafix", "langleak", "efficient", "harness", "balanced", "langlock"]
+)
+MUSE = router_yaml(
+    "muse",
+    [
+        "hermes",
+        "pi-v4",
+        "crowbe",
+        "crowbe-v2",
+        "coder",
+        "japanese",
+        "balanced",
+        "terminal",
+    ],
+)
 
 
 def test_enumerate_counts_seventy_two():
@@ -57,7 +70,9 @@ def test_entry_identity_and_paths():
 
 
 def test_family_with_fewer_profiles_reports_unregistered():
-    entries = c.enumerate_matrix({"swift": SWIFT, "muse": router_yaml("muse", ["hermes"])})
+    entries = c.enumerate_matrix(
+        {"swift": SWIFT, "muse": router_yaml("muse", ["hermes"])}
+    )
     assert len(entries) == 72
     unregistered = [e for e in entries if not e.registered]
     assert len(unregistered) == 28  # muse: 7 missing profiles x 4 contexts
@@ -65,7 +80,9 @@ def test_family_with_fewer_profiles_reports_unregistered():
 
 
 def test_unregistered_service_is_blocked_not_invented():
-    yaml_text = SWIFT.replace("  swift-all-adapters-512k:", "  swift-all-adapters-999k:")
+    yaml_text = SWIFT.replace(
+        "  swift-all-adapters-512k:", "  swift-all-adapters-999k:"
+    )
     entries = c.enumerate_matrix({"swift": yaml_text, "muse": MUSE})
     missing = next(e for e in entries if e.config_id == "swift-all-adapters-512k")
     assert missing.registered is False and missing.cmd == ""
@@ -82,9 +99,9 @@ class TestDeadline:
         d = c.Deadline(started_at=1000.0, budget_seconds=3600.0, reserve_seconds=600.0)
         assert d.remaining(1060.0) == pytest.approx(3540.0)
         assert not d.expired(3000.0)
-        assert d.expired(4700.0)          # past budget
+        assert d.expired(4700.0)  # past budget
         assert d.work_cutoff(2000.0) is False
-        assert d.work_cutoff(4600.0) is True   # inside reserve: no new work
+        assert d.work_cutoff(4600.0) is True  # inside reserve: no new work
 
     def test_retry_does_not_extend(self):
         d = c.Deadline(started_at=0.0, budget_seconds=100.0)
@@ -97,33 +114,58 @@ class TestDeadline:
 class TestClassification:
     def test_rank_limit_is_blocked_not_relabelled(self):
         reasons = c.classify_load(
-            expected_adapters=("a", "b"), loaded_adapters=("a",),
-            rank_total=304, rank_limit=256, spec_offered=8, spec_enabled=True,
-            context_requested=131072, context_loaded=131072,
+            expected_adapters=("a", "b"),
+            loaded_adapters=("a",),
+            rank_total=304,
+            rank_limit=256,
+            spec_offered=8,
+            spec_enabled=True,
+            context_requested=131072,
+            context_loaded=131072,
         )
         assert reasons and any("rank" in r for r in reasons)
         assert c.classify_run(status="passed", load_reasons=reasons) == c.BLOCKED
 
     def test_spec_zero_is_blocked_not_silent_fallback(self):
         reasons = c.classify_load(
-            expected_adapters=(), loaded_adapters=(),
-            rank_total=0, rank_limit=None, spec_offered=8, spec_enabled=False,
-            context_requested=131072, context_loaded=131072,
+            expected_adapters=(),
+            loaded_adapters=(),
+            rank_total=0,
+            rank_limit=None,
+            spec_offered=8,
+            spec_enabled=False,
+            context_requested=131072,
+            context_loaded=131072,
         )
         assert reasons and all("spec" in r for r in reasons)
 
     def test_context_reduction_is_blocked(self):
         reasons = c.classify_load(
-            expected_adapters=(), loaded_adapters=(), rank_total=0, rank_limit=None,
-            spec_offered=8, spec_enabled=True, context_requested=524288, context_loaded=262144,
+            expected_adapters=(),
+            loaded_adapters=(),
+            rank_total=0,
+            rank_limit=None,
+            spec_offered=8,
+            spec_enabled=True,
+            context_requested=524288,
+            context_loaded=262144,
         )
         assert any("context" in r for r in reasons)
 
     def test_clean_load_passes(self):
-        assert c.classify_load(
-            expected_adapters=("a",), loaded_adapters=("a",), rank_total=8, rank_limit=256,
-            spec_offered=8, spec_enabled=True, context_requested=131072, context_loaded=131072,
-        ) == ()
+        assert (
+            c.classify_load(
+                expected_adapters=("a",),
+                loaded_adapters=("a",),
+                rank_total=8,
+                rank_limit=256,
+                spec_offered=8,
+                spec_enabled=True,
+                context_requested=131072,
+                context_loaded=131072,
+            )
+            == ()
+        )
 
     def test_missing_dataset_is_blocked(self):
         reasons = c.classify_dataset(available=False)

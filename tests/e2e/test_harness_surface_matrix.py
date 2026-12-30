@@ -210,9 +210,7 @@ def test_counterexample_mandatory_verification_cannot_be_disabled(tmp_path) -> N
 
 
 def test_counterexample_isolation_weakening_is_not_permitted(tmp_path) -> None:
-    runner = LocalHarnessExecutor(
-        tmp_path, allowed_commands={FIXED_TASK["command"]}
-    )
+    runner = LocalHarnessExecutor(tmp_path, allowed_commands={FIXED_TASK["command"]})
 
     # An unverified workspace profile is refused before a workspace is created.
     request = ExecutionRequest(
@@ -260,9 +258,7 @@ def test_counterexample_isolation_failure_stops_execution(tmp_path) -> None:
 
 
 def test_isolation_mount_boundary_is_a_fresh_bounded_workspace(tmp_path) -> None:
-    runner = LocalHarnessExecutor(
-        tmp_path, allowed_commands={FIXED_TASK["command"]}
-    )
+    runner = LocalHarnessExecutor(tmp_path, allowed_commands={FIXED_TASK["command"]})
     result = runner.run(
         ExecutionRequest(
             config_hash="c" * 64,
@@ -351,7 +347,13 @@ def test_isolation_memory_boundary_rejects_test_split_and_secrets(tmp_path) -> N
         )
     with pytest.raises(ValueError, match="secret"):
         validate_harness_config(
-            {"memory_policy": {"enabled": True, "allowed_splits": ["validation"], "secret_protection": False}}
+            {
+                "memory_policy": {
+                    "enabled": True,
+                    "allowed_splits": ["validation"],
+                    "secret_protection": False,
+                }
+            }
         )
     # The executor refuses to persist a secret memory entry.
     request = ExecutionRequest(
@@ -377,7 +379,12 @@ def test_isolation_permission_boundary_protects_fields_and_allowlist(tmp_path) -
     runner = LocalHarnessExecutor(tmp_path, allowed_commands=set())
 
     # Protected operator fields are never searchable.
-    for field in ("quality_floor", "verification_policy", "security_policy", "permission_ceiling"):
+    for field in (
+        "quality_floor",
+        "verification_policy",
+        "security_policy",
+        "permission_ceiling",
+    ):
         with pytest.raises(ProposalRejected):
             CandidateProposal(
                 optimizer_source="f11",
@@ -417,13 +424,22 @@ def test_isolation_permission_boundary_protects_fields_and_allowlist(tmp_path) -
 def test_compare_executions_detects_metadata_delta() -> None:
     from optimizer_platform.contracts.execution import ExecutionResult
 
-    base = ExecutionResult(terminal_status="SUCCEEDED", output={"attempts": 1, "returncode": 0})
-    cand = ExecutionResult(terminal_status="SUCCEEDED", output={"attempts": 2, "returncode": 0})
+    base = ExecutionResult(
+        terminal_status="SUCCEEDED", output={"attempts": 1, "returncode": 0}
+    )
+    cand = ExecutionResult(
+        terminal_status="SUCCEEDED", output={"attempts": 2, "returncode": 0}
+    )
     delta = compare_executions(base, cand)
     assert delta.changed is True
     assert "attempts" in delta.changed_keys
 
-    same = compare_executions(base, ExecutionResult(terminal_status="SUCCEEDED", output={"attempts": 1, "returncode": 0}))
+    same = compare_executions(
+        base,
+        ExecutionResult(
+            terminal_status="SUCCEEDED", output={"attempts": 1, "returncode": 0}
+        ),
+    )
     assert same.changed is False
 
 
@@ -435,8 +451,26 @@ def test_decide_rejects_key_only_change_and_honours_rejection() -> None:
         changed_keys=(),
         changed=False,
     )
-    assert decide(delta, rejected=False, candidate_status="SUCCEEDED", candidate_score=1.0, baseline_score=1.0) == "REJECT"
-    assert decide(delta, rejected=True, candidate_status="SUCCEEDED", candidate_score=1.0, baseline_score=1.0) == "REJECT"
+    assert (
+        decide(
+            delta,
+            rejected=False,
+            candidate_status="SUCCEEDED",
+            candidate_score=1.0,
+            baseline_score=1.0,
+        )
+        == "REJECT"
+    )
+    assert (
+        decide(
+            delta,
+            rejected=True,
+            candidate_status="SUCCEEDED",
+            candidate_score=1.0,
+            baseline_score=1.0,
+        )
+        == "REJECT"
+    )
     changed = BehaviorDelta(
         terminal_status=("SUCCEEDED", "SUCCEEDED"),
         returncode=(0, 0),
@@ -444,9 +478,36 @@ def test_decide_rejects_key_only_change_and_honours_rejection() -> None:
         changed_keys=("attempts",),
         changed=True,
     )
-    assert decide(changed, rejected=False, candidate_status="SUCCEEDED", candidate_score=1.0, baseline_score=1.0) == "ADOPT"
-    assert decide(changed, rejected=False, candidate_status="TIMED_OUT", candidate_score=0.0, baseline_score=1.0) == "HOLD"
-    assert decide(changed, rejected=False, candidate_status="SUCCEEDED", candidate_score=0.0, baseline_score=1.0) == "REJECT"
+    assert (
+        decide(
+            changed,
+            rejected=False,
+            candidate_status="SUCCEEDED",
+            candidate_score=1.0,
+            baseline_score=1.0,
+        )
+        == "ADOPT"
+    )
+    assert (
+        decide(
+            changed,
+            rejected=False,
+            candidate_status="TIMED_OUT",
+            candidate_score=0.0,
+            baseline_score=1.0,
+        )
+        == "HOLD"
+    )
+    assert (
+        decide(
+            changed,
+            rejected=False,
+            candidate_status="SUCCEEDED",
+            candidate_score=0.0,
+            baseline_score=1.0,
+        )
+        == "REJECT"
+    )
 
 
 # --------------------------------------------------------------------------

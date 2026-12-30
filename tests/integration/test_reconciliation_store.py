@@ -56,7 +56,9 @@ def test_update_trial_binding_detects_revision_conflict(tmp_path) -> None:
         binding = store.record_trial_binding(
             experiment_id="e", upstream_number=0, state="ASK_PENDING"
         )
-        store.update_trial_binding(binding.binding_id, expected_revision=1, state="PROPOSED")
+        store.update_trial_binding(
+            binding.binding_id, expected_revision=1, state="PROPOSED"
+        )
         # A stale writer loses the conflict and must not overwrite.
         stale = store.update_trial_binding(
             binding.binding_id, expected_revision=1, state="TOLD"
@@ -72,7 +74,9 @@ def test_update_trial_binding_detects_revision_conflict(tmp_path) -> None:
 def test_upstream_number_is_unique_after_assignment(tmp_path) -> None:
     store = SqliteStore(tmp_path / "platform.sqlite")
     try:
-        store.record_trial_binding(experiment_id="e", upstream_number=7, state="ASK_PENDING")
+        store.record_trial_binding(
+            experiment_id="e", upstream_number=7, state="ASK_PENDING"
+        )
         # Unassigned numbers may repeat (NULL is not unique-constrained)...
         store.record_trial_binding(experiment_id="e", state="ASK_PENDING")
         store.record_trial_binding(experiment_id="e", state="ASK_PENDING")
@@ -92,11 +96,17 @@ def test_upstream_number_is_unique_after_assignment(tmp_path) -> None:
 def test_request_id_is_unique_once_assigned(tmp_path) -> None:
     store = SqliteStore(tmp_path / "platform.sqlite")
     try:
-        one = store.record_trial_binding(experiment_id="e", upstream_number=0, state="ASK_PENDING")
-        two = store.record_trial_binding(experiment_id="e", upstream_number=1, state="ASK_PENDING")
+        one = store.record_trial_binding(
+            experiment_id="e", upstream_number=0, state="ASK_PENDING"
+        )
+        two = store.record_trial_binding(
+            experiment_id="e", upstream_number=1, state="ASK_PENDING"
+        )
         store.update_trial_binding(one.binding_id, expected_revision=1, request_id="k1")
         with pytest.raises(sqlite3.IntegrityError):
-            store.update_trial_binding(two.binding_id, expected_revision=1, request_id="k1")
+            store.update_trial_binding(
+                two.binding_id, expected_revision=1, request_id="k1"
+            )
     finally:
         store.close()
 
@@ -170,7 +180,9 @@ def test_one_terminal_notification_per_upstream_trial(tmp_path) -> None:
 def test_feedback_intent_state_update_uses_expected_revision(tmp_path) -> None:
     store = SqliteStore(tmp_path / "platform.sqlite")
     try:
-        binding = store.record_trial_binding(experiment_id="e", upstream_number=0, state="TELL_PENDING")
+        binding = store.record_trial_binding(
+            experiment_id="e", upstream_number=0, state="TELL_PENDING"
+        )
         intent = store.record_feedback_intent(
             binding_id=binding.binding_id,
             upstream_number=0,
@@ -180,9 +192,16 @@ def test_feedback_intent_state_update_uses_expected_revision(tmp_path) -> None:
             payload_digest="d",
             state="TELL_PENDING",
         )
-        told = store.set_feedback_intent_state(intent.intent_id, "TOLD", expected_revision=1)
+        told = store.set_feedback_intent_state(
+            intent.intent_id, "TOLD", expected_revision=1
+        )
         assert told is not None and told.revision == 2 and told.state == "TOLD"
-        assert store.set_feedback_intent_state(intent.intent_id, "RECONCILE", expected_revision=1) is None
+        assert (
+            store.set_feedback_intent_state(
+                intent.intent_id, "RECONCILE", expected_revision=1
+            )
+            is None
+        )
         persisted = store.get_feedback_intent(binding.binding_id)
         assert persisted is not None
         assert persisted.state == "TOLD"
@@ -222,9 +241,13 @@ def test_invalid_states_are_rejected(tmp_path) -> None:
     try:
         with pytest.raises(ValueError):
             store.record_trial_binding(experiment_id="e", state="NOPE")
-        binding = store.record_trial_binding(experiment_id="e", upstream_number=0, state="ASK_PENDING")
+        binding = store.record_trial_binding(
+            experiment_id="e", upstream_number=0, state="ASK_PENDING"
+        )
         with pytest.raises(ValueError):
-            store.update_trial_binding(binding.binding_id, expected_revision=1, state="NOPE")
+            store.update_trial_binding(
+                binding.binding_id, expected_revision=1, state="NOPE"
+            )
         with pytest.raises(ValueError):
             store.record_feedback_intent(
                 binding_id=binding.binding_id,

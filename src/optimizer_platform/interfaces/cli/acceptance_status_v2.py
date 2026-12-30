@@ -41,8 +41,21 @@ V2_SCHEMA_VERSION = "v2"
 V2_PRODUCTS = ("O01", "O02", "O03", "O04", "O05", "O06", "O07", "O08")
 V2_C_CONDITIONS = ("C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "C09", "C10")
 V2_P_CONDITIONS = (
-    "P01", "P02", "P03", "P04", "P05", "P06", "P07",
-    "P08", "P09", "P10", "P11", "P12", "P13", "P14", "P15",
+    "P01",
+    "P02",
+    "P03",
+    "P04",
+    "P05",
+    "P06",
+    "P07",
+    "P08",
+    "P09",
+    "P10",
+    "P11",
+    "P12",
+    "P13",
+    "P14",
+    "P15",
 )
 V2_H_ELEMENTS = tuple(f"H{i:02d}" for i in range(1, 17))  # H01–H16
 
@@ -64,7 +77,9 @@ PRODUCT_ADAPTER = {
 _PER_PRODUCT_CONDITIONS = {"C06"}
 
 _FOUR_VALUES = ("PASS", "FAIL", "BLOCKED", "NOT_RUN")
-_UNVERIFIABLE = "この worktree で検証不能（var/ は Git 管理外・復元先未確定・同名自動採用禁止）"
+_UNVERIFIABLE = (
+    "この worktree で検証不能（var/ は Git 管理外・復元先未確定・同名自動採用禁止）"
+)
 
 
 def _module_repo_root() -> Path:
@@ -73,7 +88,11 @@ def _module_repo_root() -> Path:
 
 
 def _resolve_ledger(ledger_path: Path | None, repo_root: Path) -> Path:
-    return repo_root / "catalog" / "acceptance_ledger.yaml" if ledger_path is None else ledger_path
+    return (
+        repo_root / "catalog" / "acceptance_ledger.yaml"
+        if ledger_path is None
+        else ledger_path
+    )
 
 
 def _read_raw(path: Path) -> list[dict[str, Any]]:
@@ -83,7 +102,9 @@ def _read_raw(path: Path) -> list[dict[str, Any]]:
     return [item for item in raw if isinstance(item, dict)]
 
 
-def _integrity_scan(raw: list[dict[str, Any]]) -> tuple[list[str], list[dict[str, Any]]]:
+def _integrity_scan(
+    raw: list[dict[str, Any]],
+) -> tuple[list[str], list[dict[str, Any]]]:
     duplicate_ids: list[str] = []
     version_mismatch: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -106,7 +127,9 @@ def _evidence_exists(path_str: str, repo_root: Path) -> bool:
     return candidate.exists()
 
 
-def _missing_evidence(entries: list[dict[str, Any]], repo_root: Path) -> list[dict[str, Any]]:
+def _missing_evidence(
+    entries: list[dict[str, Any]], repo_root: Path
+) -> list[dict[str, Any]]:
     missing: list[dict[str, Any]] = []
     for entry in entries:
         entry_id = entry.get("id")
@@ -132,9 +155,15 @@ def _inherit_pass(v1_entry: dict[str, Any], repo_root: Path) -> tuple[str, bool,
     """Return (v2_status, inherited, reason) for a v1 entry after the evidence check."""
     v1_status = v1_entry.get("status")
     if v1_status != "PASS":
-        return v1_status if v1_status in _FOUR_VALUES else "NOT_RUN", False, "v1 非PASS（継承対象外）"
+        return (
+            v1_status if v1_status in _FOUR_VALUES else "NOT_RUN",
+            False,
+            "v1 非PASS（継承対象外）",
+        )
     evidence = v1_entry.get("evidence") or []
-    missing = [p for p in evidence if isinstance(p, str) and not _evidence_exists(p, repo_root)]
+    missing = [
+        p for p in evidence if isinstance(p, str) and not _evidence_exists(p, repo_root)
+    ]
     if missing:
         return "NOT_RUN", False, f"証拠参照切れで継承しない: {', '.join(missing)}"
     return "PASS", True, "v1 PASS を証拠実在検査後に継承"
@@ -219,7 +248,8 @@ def acceptance_status_v2(
     c_by_condition = {
         condition: {
             "passed": sum(
-                1 for entry in c_entries
+                1
+                for entry in c_entries
                 if entry["condition"] == condition and entry["status"] == "PASS"
             ),
             "total": len(V2_PRODUCTS),
@@ -234,8 +264,14 @@ def acceptance_status_v2(
         v1_entry = by_id.get(condition)
         if v1_entry is None:
             p_entries.append(
-                {"id": condition, "status": "NOT_RUN", "reason": "v1 記録なし",
-                 "v1_status": None, "inherited": False, "evidence": []}
+                {
+                    "id": condition,
+                    "status": "NOT_RUN",
+                    "reason": "v1 記録なし",
+                    "v1_status": None,
+                    "inherited": False,
+                    "evidence": [],
+                }
             )
             continue
         status, inherited, reason = _inherit_pass(v1_entry, root)
@@ -257,9 +293,16 @@ def acceptance_status_v2(
         v1_entry = by_id.get(element)
         if v1_entry is None:
             h_entries.append(
-                {"id": element, "status": "NOT_RUN", "evidence": [],
-                 "proposal": None, "behavior": None, "independent_evaluation": None,
-                 "adoption": None, "inherited": False}
+                {
+                    "id": element,
+                    "status": "NOT_RUN",
+                    "evidence": [],
+                    "proposal": None,
+                    "behavior": None,
+                    "independent_evaluation": None,
+                    "adoption": None,
+                    "inherited": False,
+                }
             )
             continue
         status, inherited, _reason = _inherit_pass(v1_entry, root)
@@ -279,7 +322,9 @@ def acceptance_status_v2(
     h_passed = sum(1 for entry in h_entries if entry["status"] == "PASS")
 
     # v1 historical release progress (O/C/P) computed directly for the delta record.
-    release_scoped = [entry for entry in raw if entry.get("category") in {"O", "C", "P"}]
+    release_scoped = [
+        entry for entry in raw if entry.get("category") in {"O", "C", "P"}
+    ]
     v1_release = {
         "passed": sum(1 for entry in release_scoped if entry.get("status") == "PASS"),
         "total": len(release_scoped),

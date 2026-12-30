@@ -91,7 +91,9 @@ def _verifier(tmp_path: Path) -> IndependentVerifier:
     )
 
 
-def _pair(tmp_path: Path, candidate_config: dict) -> tuple[ExecutionResult, ExecutionResult]:
+def _pair(
+    tmp_path: Path, candidate_config: dict
+) -> tuple[ExecutionResult, ExecutionResult]:
     baseline = _execution(
         "b" * 64,
         "baseline-key",
@@ -124,9 +126,7 @@ def test_verifier_cannot_omit_mandatory_check_via_candidate_config(tmp_path) -> 
 
 
 def test_verifier_applies_requested_order_to_both_sides(tmp_path) -> None:
-    baseline, candidate = _pair(
-        tmp_path, {"verification_order": ["lint", "score"]}
-    )
+    baseline, candidate = _pair(tmp_path, {"verification_order": ["lint", "score"]})
 
     report = _verifier(tmp_path).evaluate(
         baseline,
@@ -135,5 +135,13 @@ def test_verifier_applies_requested_order_to_both_sides(tmp_path) -> None:
     )
 
     assert report.gate_status == "PASS", report.reasons
-    for workspace in (tmp_path / "b1", tmp_path / "b2", tmp_path / "c1", tmp_path / "c2"):
-        assert (workspace / "verification.log").read_text().splitlines() == ["lint", "score"]
+    for workspace in (
+        tmp_path / "b1",
+        tmp_path / "b2",
+        tmp_path / "c1",
+        tmp_path / "c2",
+    ):
+        assert (workspace / "verification.log").read_text().splitlines() == [
+            "lint",
+            "score",
+        ]

@@ -9,7 +9,7 @@
 uv.lock は F04 で変更しません（sha256、実行前後で一致を実測・記録）:
 
 ```text
-uv.lock sha256: 2fa71029736fb0e4b6c4f7f7a8699de9dee0a25f86e2db04f0884892361c77fb
+uv.lock sha256: 626518e49680d8326c11b54f5942f916037f9223109ebfb11c66b1e5ba98463e
 ```
 
 CI の dev-verify job はこの記録値と実体を照合し、ドリフトなら失敗します。dev_verify の lock 検査は実行前後の digest 一致も独立に検証します。

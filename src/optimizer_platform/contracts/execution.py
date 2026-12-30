@@ -22,12 +22,8 @@ NOT_APPLICABLE = "NOT_APPLICABLE"
 CostValue = int | None | str
 
 
-_SECRET_ASSIGNMENT = re.compile(
-    r"(?i)(api[_-]?key|token|password|secret)(\s*=\s*)\S+"
-)
-_SECRET_FLAG = re.compile(
-    r"(?i)(--(?:api[_-]?key|token|password|secret))(\s+)\S+"
-)
+_SECRET_ASSIGNMENT = re.compile(r"(?i)(api[_-]?key|token|password|secret)(\s*=\s*)\S+")
+_SECRET_FLAG = re.compile(r"(?i)(--(?:api[_-]?key|token|password|secret))(\s+)\S+")
 _SENSITIVE_KEY = re.compile(r"(?i)(api[_-]?key|token|password|secret|credential)")
 
 
@@ -90,7 +86,9 @@ class CostBreakdown:
 
     @property
     def unknown_categories(self) -> tuple[str, ...]:
-        return tuple(category for category in COST_CATEGORIES if getattr(self, category) is None)
+        return tuple(
+            category for category in COST_CATEGORIES if getattr(self, category) is None
+        )
 
     def is_complete(self) -> bool:
         """Whether every required category has an explicit coverage value."""
@@ -114,7 +112,11 @@ class CostBreakdown:
 
         if total_micro_usd is None:
             return cls()
-        if isinstance(total_micro_usd, bool) or not isinstance(total_micro_usd, int) or total_micro_usd < 0:
+        if (
+            isinstance(total_micro_usd, bool)
+            or not isinstance(total_micro_usd, int)
+            or total_micro_usd < 0
+        ):
             raise ValueError("total cost must be a non-negative integer or None")
         return cls(target_agent=total_micro_usd)
 

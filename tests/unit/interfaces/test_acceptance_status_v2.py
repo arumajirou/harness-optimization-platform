@@ -88,7 +88,10 @@ def test_v1_stays_readable_and_v2_is_separate() -> None:
     payload = _v2()
     assert payload["schema_version"] == "v2"
     # v1 の release 8/33 は履歴値として記録され、v2 集計に混ぜない。
-    assert payload["v1_historical"] == {"entries": 83, "release": {"passed": 8, "total": 33}}
+    assert payload["v1_historical"] == {
+        "entries": 83,
+        "release": {"passed": 8, "total": 33},
+    }
     delta = payload["diagnostics"]["count_delta"]
     assert delta["v1_entries"] == 83
     assert delta["v1_release"] == {"passed": 8, "total": 33}
@@ -119,11 +122,16 @@ def test_broken_references_are_diagnosed_and_not_inherited() -> None:
     # 復元表は正直: この worktree で検証不能（捏造した復元先・同名自動採用なし）。
     for item in missing:
         assert item["diagnosis"] == "missing"
-        assert "検証不能" in item["restoration"] or "unverifiable" in item["restoration"].lower()
+        assert (
+            "検証不能" in item["restoration"]
+            or "unverifiable" in item["restoration"].lower()
+        )
 
     p_by_id = {entry["id"]: entry for entry in payload["p"]["entries"]}
     for pid in ("P01", "P12", "P13", "P14", "P15"):
-        assert p_by_id[pid]["status"] != "PASS", f"{pid} must not inherit a PASS with missing evidence"
+        assert p_by_id[pid]["status"] != "PASS", (
+            f"{pid} must not inherit a PASS with missing evidence"
+        )
         assert p_by_id[pid]["inherited"] is False
     # 証拠がリポジトリ内に揃う PASS のみ継承する。
     assert p_by_id["P06"]["status"] == "PASS" and p_by_id["P06"]["inherited"] is True
@@ -147,10 +155,22 @@ def test_no_same_name_auto_adoption_for_missing_logs(tmp_path: Path) -> None:
 
 def test_duplicate_ids_and_version_mismatch_are_diagnosed(tmp_path: Path) -> None:
     entries = [
-        {"id": "X01", "category": "O", "status": "NOT_RUN", "evidence": [],
-         "recorded_at": "2026-12-28", "note": ""},
-        {"id": "X01", "category": "C", "status": "NOT_RUN", "evidence": [],
-         "recorded_at": "2026-12-28", "note": ""},
+        {
+            "id": "X01",
+            "category": "O",
+            "status": "NOT_RUN",
+            "evidence": [],
+            "recorded_at": "2026-12-28",
+            "note": "",
+        },
+        {
+            "id": "X01",
+            "category": "C",
+            "status": "NOT_RUN",
+            "evidence": [],
+            "recorded_at": "2026-12-28",
+            "note": "",
+        },
     ]
     path = tmp_path / "dup.yaml"
     path.write_text(yaml.safe_dump(entries, allow_unicode=True), encoding="utf-8")
@@ -158,13 +178,22 @@ def test_duplicate_ids_and_version_mismatch_are_diagnosed(tmp_path: Path) -> Non
     assert "X01" in diag["duplicate_ids"]
 
     versioned = [
-        {"id": "X01", "category": "O", "status": "NOT_RUN", "evidence": [],
-         "recorded_at": "2026-12-28", "note": "", "schema_version": "v1"},
+        {
+            "id": "X01",
+            "category": "O",
+            "status": "NOT_RUN",
+            "evidence": [],
+            "recorded_at": "2026-12-28",
+            "note": "",
+            "schema_version": "v1",
+        },
     ]
     vpath = tmp_path / "ver.yaml"
     vpath.write_text(yaml.safe_dump(versioned, allow_unicode=True), encoding="utf-8")
     vdiag = acceptance_status_v2(vpath, repo_root=REPO_ROOT)["diagnostics"]
-    assert vdiag["version_mismatch"], "a ledger declaring schema_version v1 is flagged against v2"
+    assert vdiag["version_mismatch"], (
+        "a ledger declaring schema_version v1 is flagged against v2"
+    )
 
 
 def test_alteration_is_reported_honestly_as_unverifiable() -> None:
@@ -195,7 +224,9 @@ def test_explicit_ledger_failure_is_not_hidden(tmp_path: Path) -> None:
 # --- 別cwd・インストール済みCLIの再現 ----------------------------------------
 
 
-def test_cli_resolves_bundled_ledger_from_other_cwd(tmp_path: Path, monkeypatch) -> None:
+def test_cli_resolves_bundled_ledger_from_other_cwd(
+    tmp_path: Path, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     code = main(["acceptance", "status-v2"])
     assert code == 0  # 表示は別cwdでも成功（バンドル台帳を解決）
@@ -231,6 +262,7 @@ def test_installed_cli_strict_subprocess_returns_nonzero(tmp_path: Path) -> None
     assert result.returncode == 1
     payload = json.loads(result.stdout)
     assert payload["release_eligible"] is False
+
 
 def test_c06_inheritance_requires_evidence_existence(tmp_path: Path) -> None:
     """Controller review fix: the C06 path must not inherit a PASS whose

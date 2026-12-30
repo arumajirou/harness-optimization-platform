@@ -29,7 +29,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e '.[dev]'
-          python -m pip install hypothesis==6.179.0
+          python -m pip install ruff==0.17.8 mypy==2.5.0 hypothesis==6.179.0
       - name: Run tests
         run: PYTHONPATH=src python -m pytest tests -o addopts='' -q
 
@@ -48,13 +48,21 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e '.[dev,optuna,opik]'
+          python -m pip install opik==2.5.16 opik-optimizer==3.2.0 optuna==5.1.0 strands-agents==1.71.0 'strands-agents-evals[optimization]==1.14.0' strands-harness==0.4.0
       - name: Run offline OSS contracts and Optuna E2E (skip gate - no unexpected skips)
         run: |
           python scripts/dev_verify.py --project-root . \
             --evidence var/runs/ci/oss-contract.json --python python --only pytest \
             --pytest-targets tests/contract/integrations tests/e2e/test_optuna_executable_cli.py \
             --require-no-skip
-          cat var/runs/ci/oss-contract.json
+      - name: Read verification evidence (oss-contract)
+        if: always()
+        run: |
+          if test -f var/runs/ci/oss-contract.json; then
+            cat var/runs/ci/oss-contract.json
+          else
+            echo "Verification evidence unavailable"
+          fi
 
   dev-verify:
     name: dev-verify (lint/typecheck/artifacts/lock)
@@ -84,4 +92,11 @@ jobs:
           python scripts/dev_verify.py --project-root . \
             --evidence var/runs/ci/dev-verify.json --python python \
             --ruff ruff --mypy mypy --lock uv.lock
-          cat var/runs/ci/dev-verify.json
+      - name: Read verification evidence (dev-verify)
+        if: always()
+        run: |
+          if test -f var/runs/ci/dev-verify.json; then
+            cat var/runs/ci/dev-verify.json
+          else
+            echo "Verification evidence unavailable"
+          fi

@@ -35,8 +35,12 @@ def _parent():
 
 
 @pytest.mark.parametrize("module_name,class_name,source", ADAPTERS)
-def test_remaining_optimizers_use_the_common_candidate_contract(module_name, class_name, source):
-    module = importlib.import_module(f"optimizer_platform.integrations.optimizers.{module_name}")
+def test_remaining_optimizers_use_the_common_candidate_contract(
+    module_name, class_name, source
+):
+    module = importlib.import_module(
+        f"optimizer_platform.integrations.optimizers.{module_name}"
+    )
     ports = importlib.import_module("optimizer_platform.contracts.ports")
     client = _Client()
     optimizer = getattr(module, class_name)(client)
@@ -60,7 +64,9 @@ def test_remaining_optimizers_use_the_common_candidate_contract(module_name, cla
 
 
 def test_remaining_optimizer_rejects_protected_context_before_calling_client():
-    module = importlib.import_module("optimizer_platform.integrations.optimizers.strands_evals")
+    module = importlib.import_module(
+        "optimizer_platform.integrations.optimizers.strands_evals"
+    )
     client = _Client()
     optimizer = module.StrandsEvalsOptimizer(client)
 

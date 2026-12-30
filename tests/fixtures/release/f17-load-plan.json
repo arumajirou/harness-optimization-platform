@@ -1,0 +1,46 @@
+{
+  "schema_version": "f17-load-plan-v1",
+  "recorded_at": "2026-12-28",
+  "recorded_before_execution": true,
+  "issue": "F17 (Issue #13/#31 series, final aggregation)",
+  "scope": "fake-boundary load rehearsal only; P12 real load (24h/100 real tasks) is NOT_RUN pending approval gates G1/G3/G6 — a fake rehearsal is never reported as real load",
+  "source_of_conventions": "scripts/soak_fake.py pre-fixed criteria convention (budget ceiling kept at 10_000_000 micro-USD, not weakened); criteria references do NOT depend on var/runs/full-completion-20261227/RUN_LOG.md (broken refs diagnosed in F03)",
+  "load": {
+    "task_count": 40,
+    "iterations": 1,
+    "budget_limit_micro_usd": 10000000,
+    "backend": "fake (CLI experiment lifecycle + SqliteStore + FakeRunner; no network, no live calls)"
+  },
+  "quality_gate": {
+    "floor": 0.8,
+    "baseline_quality": 0.9,
+    "candidate_quality": 1.0,
+    "min_samples": 5,
+    "regression_control": "second experiment with candidate_quality 0.5 < floor must FAIL the gate and never promote"
+  },
+  "stop_criteria": [
+    "budget_exceeded: settled_total or open_total > budget_limit_micro_usd halts the run",
+    "non_terminal_trials: any trial outside SUCCEEDED/FAILED/TIMED_OUT/CANCELLED halts the run",
+    "generation_conflict_unresolved: a promotion race loser that does not reload/re-check halts the run",
+    "rto_missed: recovery_seconds > recovery.target_rto_seconds halts the run",
+    "plan_mismatch: executed task_count/settled differ from this pre-recorded plan"
+  ],
+  "roles": {
+    "operator": "controller",
+    "implementer": "f17 single serial implementer",
+    "reviewer": "controller (independent verification after report)"
+  },
+  "recovery": {
+    "target_rto_seconds": 30.0,
+    "procedure": "regression detected -> store.rollback(expected_generation) -> reload deployment -> verify active_hash restored to baseline",
+    "note": "fake-boundary measurement (R07/P09 offline side); real-model recovery time is NOT_RUN pending gates"
+  },
+  "acceptance": {
+    "promotion_cas": "only gate-passing candidates promote via expected_generation CAS (R06)",
+    "regression_not_promoted": "gate-FAIL candidate never promotes (R07 detection side)",
+    "rollback_recovery_within_rto": "rollback restores baseline and recovery_seconds <= target_rto_seconds",
+    "race_loser_reloads": "concurrent promotion loser gets PromotionConflict, reloads deployment, does not promote",
+    "counts_recorded_separately": "completed task count and evaluation pair count are recorded as distinct fields (F17 common ruling)",
+    "skip_never_counts_as_pass": "skips are recorded, never counted as PASS"
+  }
+}

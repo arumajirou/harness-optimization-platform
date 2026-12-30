@@ -62,7 +62,11 @@ class CliOptimizerAdapter:
             or timeout_seconds <= 0
         ):
             raise ValueError("timeout_seconds must be positive")
-        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        if (
+            isinstance(max_attempts, bool)
+            or not isinstance(max_attempts, int)
+            or max_attempts < 1
+        ):
             raise ValueError("max_attempts must be positive")
         self._adapter_id = adapter_id
         self._command = tuple(command)
@@ -95,7 +99,9 @@ class CliOptimizerAdapter:
         except (TypeError, ValueError) as exc:
             raise CliAdapterError("invalid upstream cost_breakdown") from exc
 
-    def _map_proposal(self, payload: Any, parent: CandidateVersion) -> CandidateProposal:
+    def _map_proposal(
+        self, payload: Any, parent: CandidateVersion
+    ) -> CandidateProposal:
         if not isinstance(payload, Mapping):
             raise CliAdapterError("upstream proposal must be a JSON object")
         required = {"parent_hash", "changed_fields", "config_diff"}
@@ -117,7 +123,9 @@ class CliOptimizerAdapter:
                 parent_hash=parent.hash,
                 changed_fields=tuple(changed_fields),
                 config_diff=config_diff,
-                required_capabilities=frozenset(payload.get("required_capabilities", [])),
+                required_capabilities=frozenset(
+                    payload.get("required_capabilities", [])
+                ),
                 cost_breakdown=self._cost(payload.get("cost_breakdown")),
             )
         except (TypeError, ValueError) as exc:
@@ -125,19 +133,31 @@ class CliOptimizerAdapter:
         try:
             proposal.require_capabilities(self.capabilities())
         except UnsupportedCapability as exc:
-            raise UnsupportedCapability(f"upstream requires unsupported capability: {exc}") from exc
+            raise UnsupportedCapability(
+                f"upstream requires unsupported capability: {exc}"
+            ) from exc
         return proposal
 
-    def ask(self, parent: CandidateVersion, context: dict[str, Any]) -> CandidateProposal:
+    def ask(
+        self, parent: CandidateVersion, context: dict[str, Any]
+    ) -> CandidateProposal:
         if not isinstance(context, dict):
             raise TypeError("context must be a dict")
         exposed = PROTECTED_FIELDS & set(context)
         if exposed or context.get("split") == "test":
-            raise ValueError(f"optimizer context contains protected evidence: {sorted(exposed)}")
+            raise ValueError(
+                f"optimizer context contains protected evidence: {sorted(exposed)}"
+            )
         self._workspace_root.mkdir(parents=True, exist_ok=True)
-        workspace = Path(tempfile.mkdtemp(prefix=f"{self._adapter_id}-", dir=self._workspace_root))
+        workspace = Path(
+            tempfile.mkdtemp(prefix=f"{self._adapter_id}-", dir=self._workspace_root)
+        )
         request = json.dumps(
-            {"parent_hash": parent.hash, "config": parent.to_payload(), "context": context},
+            {
+                "parent_hash": parent.hash,
+                "config": parent.to_payload(),
+                "context": context,
+            },
             separators=(",", ":"),
         ).encode()
         for attempt in range(self._max_attempts):
@@ -157,11 +177,15 @@ class CliOptimizerAdapter:
                     shell=False,
                 )
             except subprocess.TimeoutExpired as exc:
-                raise CliAdapterError("upstream CLI timeout; result is unknown", retryable=False) from exc
+                raise CliAdapterError(
+                    "upstream CLI timeout; result is unknown", retryable=False
+                ) from exc
             except OSError as exc:
                 if attempt + 1 < self._max_attempts:
                     continue
-                raise CliAdapterError("upstream CLI could not start", retryable=True) from exc
+                raise CliAdapterError(
+                    "upstream CLI could not start", retryable=True
+                ) from exc
             if completed.returncode != 0:
                 raise CliAdapterError(
                     f"upstream CLI exited {completed.returncode}; output is not trusted",
@@ -170,7 +194,9 @@ class CliOptimizerAdapter:
             try:
                 payload = json.loads(completed.stdout)
             except (ValueError, UnicodeDecodeError) as exc:
-                raise CliAdapterError("upstream CLI returned malformed JSON", retryable=False) from exc
+                raise CliAdapterError(
+                    "upstream CLI returned malformed JSON", retryable=False
+                ) from exc
             proposal = self._map_proposal(payload, parent)
             self._last_proposal = proposal
             self._last_parent = parent

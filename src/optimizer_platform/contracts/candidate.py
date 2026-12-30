@@ -135,10 +135,14 @@ class CandidateProposal:
             raise ProposalRejected("changed_fields must not contain duplicates")
         protected = set(self.changed_fields) & PROTECTED_FIELDS
         if protected:
-            raise ProposalRejected(f"proposal touches protected fields: {sorted(protected)}")
+            raise ProposalRejected(
+                f"proposal touches protected fields: {sorted(protected)}"
+            )
         outside = set(self.changed_fields) - ALLOWED_SEARCH_FIELDS
         if outside:
-            raise ProposalRejected(f"proposal touches non-searchable fields: {sorted(outside)}")
+            raise ProposalRejected(
+                f"proposal touches non-searchable fields: {sorted(outside)}"
+            )
         if set(self.config_diff) != set(self.changed_fields):
             raise ProposalRejected("config_diff keys must match changed_fields")
         validation_diff = dict(self.config_diff)
@@ -165,8 +169,12 @@ class CandidateProposal:
         # Validate JSON values and recursively detach the proposal from its caller.
         object.__setattr__(self, "config_diff", _freeze(dict(self.config_diff)))
         _json_value(self.config_diff)
-        object.__setattr__(self, "required_capabilities", frozenset(self.required_capabilities))
-        if self.cost_breakdown is not None and not isinstance(self.cost_breakdown, CostBreakdown):
+        object.__setattr__(
+            self, "required_capabilities", frozenset(self.required_capabilities)
+        )
+        if self.cost_breakdown is not None and not isinstance(
+            self.cost_breakdown, CostBreakdown
+        ):
             raise TypeError("cost_breakdown must be a CostBreakdown or None")
 
     def require_capabilities(self, capabilities: AdapterCapabilities) -> None:
@@ -230,7 +238,9 @@ class CandidateVersion:
     ) -> CandidateVersion:
         return CandidateVersion(
             parent_hash=self.hash if parent_hash is None else parent_hash,
-            optimizer_source=self.optimizer_source if optimizer_source is None else optimizer_source,
+            optimizer_source=self.optimizer_source
+            if optimizer_source is None
+            else optimizer_source,
             config=config,
         )
 

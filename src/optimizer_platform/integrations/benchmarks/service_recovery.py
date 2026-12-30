@@ -17,7 +17,10 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from optimizer_platform.integrations.benchmarks.host_probe import ProbeError, ProcessIdentity
+from optimizer_platform.integrations.benchmarks.host_probe import (
+    ProbeError,
+    ProcessIdentity,
+)
 
 
 @dataclass(frozen=True)
@@ -54,16 +57,22 @@ class ServiceObservation:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> ServiceObservation:
-        return cls(**{**d, "leader": ProcessIdentity.from_dict(d["leader"]),
-                      "router": ProcessIdentity.from_dict(d["router"]),
-                      "tree": tuple(ProcessIdentity.from_dict(p) for p in d["tree"]),
-                      "gpu_pids": tuple(d["gpu_pids"]),
-                      "lease_holders": {k: tuple(v) for k, v in d["lease_holders"].items()}})
+        return cls(
+            **{
+                **d,
+                "leader": ProcessIdentity.from_dict(d["leader"]),
+                "router": ProcessIdentity.from_dict(d["router"]),
+                "tree": tuple(ProcessIdentity.from_dict(p) for p in d["tree"]),
+                "gpu_pids": tuple(d["gpu_pids"]),
+                "lease_holders": {k: tuple(v) for k, v in d["lease_holders"].items()},
+            }
+        )
 
 
 @dataclass(frozen=True)
 class Discovery:
     """``service`` is set only when the served model passed every ownership check."""
+
     service: ServiceObservation | None
     failures: tuple[Failure, ...]
     running_models: tuple[str, ...] = ()
@@ -81,9 +90,13 @@ def discover(host) -> Discovery:
         return Discovery(None, (Failure(exc.code, exc.detail),))
     names = tuple(str(r.get("model")) for r in running)
     if not running:
-        return Discovery(None, (Failure("NO_MODEL_SERVED", "router lists no running model"),))
+        return Discovery(
+            None, (Failure("NO_MODEL_SERVED", "router lists no running model"),)
+        )
     if len(running) > 1:
-        return Discovery(None, (Failure("AMBIGUOUS_SERVICE", f"router lists {list(names)}"),), names)
+        return Discovery(
+            None, (Failure("AMBIGUOUS_SERVICE", f"router lists {list(names)}"),), names
+        )
     run, name = running[0], names[0]
 
     def fail(code: str, detail: str) -> Discovery:
@@ -110,13 +123,25 @@ def discover(host) -> Discovery:
 
     failures: list[Failure] = []
     if leader.ppid != router.pid:
-        failures.append(Failure("NOT_ROUTER_CHILD",
-                                f"pid {leader.pid} has ppid {leader.ppid}, router is {router.pid}"))
+        failures.append(
+            Failure(
+                "NOT_ROUTER_CHILD",
+                f"pid {leader.pid} has ppid {leader.ppid}, router is {router.pid}",
+            )
+        )
     if leader.cgroup is None or leader.cgroup != router.cgroup:
-        failures.append(Failure("CGROUP_MISMATCH",
-                                f"pid {leader.pid} is in {leader.cgroup!r}, router in {router.cgroup!r}"))
+        failures.append(
+            Failure(
+                "CGROUP_MISMATCH",
+                f"pid {leader.pid} is in {leader.cgroup!r}, router in {router.cgroup!r}",
+            )
+        )
     if leader.starttime < router.starttime:
-        failures.append(Failure("OLDER_THAN_ROUTER", f"pid {leader.pid} predates router {router.pid}"))
+        failures.append(
+            Failure(
+                "OLDER_THAN_ROUTER", f"pid {leader.pid} predates router {router.pid}"
+            )
+        )
 
     engine: dict = {}
     metrics: dict = {}
@@ -132,27 +157,51 @@ def discover(host) -> Discovery:
     else:
         foreign = sorted({p for p, _ in apps} - pids)
         if foreign:
-            failures.append(Failure("FOREIGN_GPU_PROCESS", f"pids {foreign} are outside service tree {sorted(pids)}"))
+            failures.append(
+                Failure(
+                    "FOREIGN_GPU_PROCESS",
+                    f"pids {foreign} are outside service tree {sorted(pids)}",
+                )
+            )
         if not pids & {p for p, _ in apps}:
-            failures.append(Failure("GPU_NOT_OWNED", f"service tree {sorted(pids)} has no GPU process"))
+            failures.append(
+                Failure(
+                    "GPU_NOT_OWNED", f"service tree {sorted(pids)} has no GPU process"
+                )
+            )
 
     holders: dict[str, tuple[int, ...]] = {}
     for path in host.lease_paths:
         lease = host.lease(path)
         holders[str(path)] = tuple(lease.holders)
         if lease.state != "HELD" or not lease.holders or not set(lease.holders) <= pids:
-            failures.append(Failure("LEASE_NOT_OWNED",
-                                    f"{path} is {lease.state}, holders {list(lease.holders)}, "
-                                    f"service tree {sorted(pids)}"))
+            failures.append(
+                Failure(
+                    "LEASE_NOT_OWNED",
+                    f"{path} is {lease.state}, holders {list(lease.holders)}, "
+                    f"service tree {sorted(pids)}",
+                )
+            )
     service = ServiceObservation(
-        model=name, state="ready", port=port, base_url=base_url, leader=leader, tree=tree,
-        router=router, engine_model=engine.get("model"), context=engine.get("max_context"),
-        live_state=(metrics.get("live") or {}).get("state"), requests=len(metrics.get("requests") or []),
-        gpu_pids=tuple(sorted(pids & {p for p, _ in apps or ()})), lease_holders=holders)
+        model=name,
+        state="ready",
+        port=port,
+        base_url=base_url,
+        leader=leader,
+        tree=tree,
+        router=router,
+        engine_model=engine.get("model"),
+        context=engine.get("max_context"),
+        live_state=(metrics.get("live") or {}).get("state"),
+        requests=len(metrics.get("requests") or []),
+        gpu_pids=tuple(sorted(pids & {p for p, _ in apps or ()})),
+        lease_holders=holders,
+    )
     return Discovery(None if failures else service, tuple(failures), names)
 
 
 # ------------------------------------------------------------------ planned stop
+
 
 @dataclass(frozen=True)
 class StopPolicy:
@@ -164,6 +213,7 @@ class StopPolicy:
 @dataclass(frozen=True)
 class StopReport:
     """``acted`` means the service may have been disturbed: restoration is required."""
+
     stopped: bool
     acted: bool
     method: str | None = None
@@ -175,38 +225,69 @@ class StopReport:
         return _reason(self.failures)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"stopped": self.stopped, "acted": self.acted, "method": self.method,
-                "failures": [asdict(f) for f in self.failures],
-                "target": self.target.to_dict() if self.target else None}
+        return {
+            "stopped": self.stopped,
+            "acted": self.acted,
+            "method": self.method,
+            "failures": [asdict(f) for f in self.failures],
+            "target": self.target.to_dict() if self.target else None,
+        }
 
 
-def _identity_failures(original: ServiceObservation, now: ServiceObservation) -> list[Failure]:
+def _identity_failures(
+    original: ServiceObservation, now: ServiceObservation
+) -> list[Failure]:
     out = []
     if now.engine_model != original.engine_model:
-        out.append(Failure("ENGINE_MODEL_MISMATCH", f"engine serves {now.engine_model!r}, "
-                                                    f"original was {original.engine_model!r}"))
+        out.append(
+            Failure(
+                "ENGINE_MODEL_MISMATCH",
+                f"engine serves {now.engine_model!r}, "
+                f"original was {original.engine_model!r}",
+            )
+        )
     if now.context is None or now.context != original.context:
-        out.append(Failure("CONTEXT_MISMATCH", f"context {now.context}, original was {original.context}"))
+        out.append(
+            Failure(
+                "CONTEXT_MISMATCH",
+                f"context {now.context}, original was {original.context}",
+            )
+        )
     if now.leader.exe != original.leader.exe:
-        out.append(Failure("EXE_MISMATCH", f"{now.leader.exe!r}, original was {original.leader.exe!r}"))
+        out.append(
+            Failure(
+                "EXE_MISMATCH",
+                f"{now.leader.exe!r}, original was {original.leader.exe!r}",
+            )
+        )
     return out
 
 
-def stop_service(original: ServiceObservation, host, policy: StopPolicy = StopPolicy(),
-                 *, on_intent=None) -> StopReport:
+def stop_service(
+    original: ServiceObservation,
+    host,
+    policy: StopPolicy = StopPolicy(),
+    *,
+    on_intent=None,
+) -> StopReport:
     """Stop the original model's service, or explain exactly why nothing was touched.
 
     ``on_intent`` runs after all checks and before the action, so a durable
     "restoration required" record exists even if the caller dies in between.
     """
+
     def refuse(*failures: Failure, target=None) -> StopReport:
         return StopReport(False, False, None, tuple(failures), target)
 
     found = discover(host)
     if found.running_models and found.running_models != (original.model,):
-        return refuse(Failure("MODEL_CHANGED",
-                              f"campaign started with {original.model}, router now serves "
-                              f"{list(found.running_models)}; another client is using the router"))
+        return refuse(
+            Failure(
+                "MODEL_CHANGED",
+                f"campaign started with {original.model}, router now serves "
+                f"{list(found.running_models)}; another client is using the router",
+            )
+        )
     if found.service is None:
         return refuse(*found.failures)
     target = found.service
@@ -224,9 +305,14 @@ def stop_service(original: ServiceObservation, host, policy: StopPolicy = StopPo
         state = (metrics.get("live") or {}).get("state")
         count = len(metrics.get("requests") or [])
         if state != "idle" or count != target.requests:
-            return refuse(Failure("ACTIVE_REQUESTS",
-                                  f"engine state {state!r}, requests {target.requests} -> {count} "
-                                  f"within the {policy.quiet_seconds:.0f}s quiet window"), target=target)
+            return refuse(
+                Failure(
+                    "ACTIVE_REQUESTS",
+                    f"engine state {state!r}, requests {target.requests} -> {count} "
+                    f"within the {policy.quiet_seconds:.0f}s quiet window",
+                ),
+                target=target,
+            )
         if host.monotonic() >= end:
             break
         host.sleep(policy.poll_seconds)
@@ -235,8 +321,14 @@ def stop_service(original: ServiceObservation, host, policy: StopPolicy = StopPo
     if on_intent:
         on_intent(target)
     if not target.leader.same_process(host.process(target.leader.pid)):
-        return refuse(Failure("IDENTITY_CHANGED", f"pid {target.leader.pid} is no longer the process "
-                                                  f"started at {target.leader.starttime}"), target=target)
+        return refuse(
+            Failure(
+                "IDENTITY_CHANGED",
+                f"pid {target.leader.pid} is no longer the process "
+                f"started at {target.leader.starttime}",
+            ),
+            target=target,
+        )
     failures: list[Failure] = []
     method = "verified_sigterm"
     if capabilities.unload:
@@ -257,8 +349,12 @@ def stop_service(original: ServiceObservation, host, policy: StopPolicy = StopPo
         if any(f.code in ("GPU_RETAKEN", "LEASE_RETAKEN") for f in pending):
             return StopReport(False, True, method, tuple(failures + pending), target)
         if host.monotonic() >= end:
-            timeout = Failure("STOP_TIMEOUT", f"not released within {policy.timeout_seconds:.0f}s")
-            return StopReport(False, True, method, tuple([*failures, timeout, *pending]), target)
+            timeout = Failure(
+                "STOP_TIMEOUT", f"not released within {policy.timeout_seconds:.0f}s"
+            )
+            return StopReport(
+                False, True, method, tuple([*failures, timeout, *pending]), target
+            )
         host.sleep(policy.poll_seconds)
 
 
@@ -273,22 +369,31 @@ def _still_held(target: ServiceObservation, host) -> list[Failure]:
         out.append(Failure("GPU_UNKNOWN", "GPU process query failed"))
     elif apps:
         foreign = sorted({p for p, _ in apps} - old)
-        out.append(Failure("GPU_RETAKEN", f"pids {foreign} took the GPU") if foreign
-                   else Failure("GPU_BUSY", f"pids {sorted(p for p, _ in apps)}"))
+        out.append(
+            Failure("GPU_RETAKEN", f"pids {foreign} took the GPU")
+            if foreign
+            else Failure("GPU_BUSY", f"pids {sorted(p for p, _ in apps)}")
+        )
     for path in host.lease_paths:
         lease = host.lease(path)
         if lease.state != "FREE":
             foreign = sorted(set(lease.holders) - old)
-            out.append(Failure("LEASE_RETAKEN" if foreign else "LEASE_HELD",
-                               f"{path} {lease.state} by {list(lease.holders)}"))
+            out.append(
+                Failure(
+                    "LEASE_RETAKEN" if foreign else "LEASE_HELD",
+                    f"{path} {lease.state} by {list(lease.holders)}",
+                )
+            )
     return out
 
 
 # ------------------------------------------------------------------ restoration
 
+
 @dataclass(frozen=True)
 class RestorePolicy:
     """Independent of the campaign budget: an overrun must not starve restoration."""
+
     budget_seconds: float = 1200.0
     load_timeout_seconds: float = 600.0
     poll_seconds: float = 10.0
@@ -311,10 +416,15 @@ class RestoreReport:
         return _reason(self.failures)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"restored": self.restored, "failures": [asdict(f) for f in self.failures],
-                "reason": self.reason or None, "triggers": self.triggers,
-                "elapsed_seconds": round(self.elapsed_seconds, 1), "history": list(self.history),
-                "service": self.service.to_dict() if self.service else None}
+        return {
+            "restored": self.restored,
+            "failures": [asdict(f) for f in self.failures],
+            "reason": self.reason or None,
+            "triggers": self.triggers,
+            "elapsed_seconds": round(self.elapsed_seconds, 1),
+            "history": list(self.history),
+            "service": self.service.to_dict() if self.service else None,
+        }
 
 
 def _ask(original: ServiceObservation, host, timeout: float) -> Failure | None:
@@ -324,14 +434,25 @@ def _ask(original: ServiceObservation, host, timeout: float) -> Failure | None:
         return Failure("INFERENCE_FAILED", exc.detail)
     message = ((reply.get("choices") or [{}])[0] or {}).get("message") or {}
     content = message.get("content") or ""
-    return None if "42" in content else Failure("INFERENCE_FAILED", f"unexpected reply {content[:80]!r}")
+    return (
+        None
+        if "42" in content
+        else Failure("INFERENCE_FAILED", f"unexpected reply {content[:80]!r}")
+    )
 
 
-def restore_service(original: ServiceObservation | None, host, policy: RestorePolicy = RestorePolicy(),
-                    *, config_hashes: dict[str, str] | None = None) -> RestoreReport:
+def restore_service(
+    original: ServiceObservation | None,
+    host,
+    policy: RestorePolicy = RestorePolicy(),
+    *,
+    config_hashes: dict[str, str] | None = None,
+) -> RestoreReport:
     """Bring back exactly ``original`` within the budget, or report every open failure."""
     if original is None:
-        return RestoreReport(False, (Failure("NO_ORIGINAL_RECORDED", "no verified original service"),))
+        return RestoreReport(
+            False, (Failure("NO_ORIGINAL_RECORDED", "no verified original service"),)
+        )
     start = host.monotonic()
     end = start + policy.budget_seconds
     history: list[str] = []
@@ -341,28 +462,47 @@ def restore_service(original: ServiceObservation | None, host, policy: RestorePo
     failures: list[Failure] = []
 
     def report(ok: bool, service=None) -> RestoreReport:
-        return RestoreReport(ok, () if ok else tuple(failures), service, triggers,
-                             host.monotonic() - start, tuple(history))
+        return RestoreReport(
+            ok,
+            () if ok else tuple(failures),
+            service,
+            triggers,
+            host.monotonic() - start,
+            tuple(history),
+        )
 
     while True:
         found = discover(host)
         failures = []
         wait = policy.poll_seconds
         if found.running_models and found.running_models != (original.model,):
-            failures = [Failure("OTHER_MODEL_IN_USE",
-                                f"router serves {list(found.running_models)}, original is {original.model}; "
-                                "not evicting another client's model")]
+            failures = [
+                Failure(
+                    "OTHER_MODEL_IN_USE",
+                    f"router serves {list(found.running_models)}, original is {original.model}; "
+                    "not evicting another client's model",
+                )
+            ]
             streak, answered = 0, None
         elif found.failures and found.failures[0].code == "NO_MODEL_SERVED":
             streak, answered = 0, None
             failures = _blockers(host)
             if not failures and triggers >= policy.max_triggers:
-                failures = [Failure("INFERENCE_FAILED", f"{triggers} load attempts did not keep the model served")]
+                failures = [
+                    Failure(
+                        "INFERENCE_FAILED",
+                        f"{triggers} load attempts did not keep the model served",
+                    )
+                ]
                 failures += [Failure("LAST_ATTEMPT", history[-1])] if history else []
                 return report(False)
             if not failures:
                 triggers += 1
-                problem = _ask(original, host, min(policy.load_timeout_seconds, max(1.0, end - host.monotonic())))
+                problem = _ask(
+                    original,
+                    host,
+                    min(policy.load_timeout_seconds, max(1.0, end - host.monotonic())),
+                )
                 if problem:
                     failures, streak = [problem], 0
                 else:
@@ -374,10 +514,17 @@ def restore_service(original: ServiceObservation | None, host, policy: RestorePo
         else:
             service = found.service
             failures = _identity_failures(original, service)
-            failures += [Failure("CONFIG_DRIFT", path) for path, digest in (config_hashes or {}).items()
-                         if host.config_hash(path) != digest]
+            failures += [
+                Failure("CONFIG_DRIFT", path)
+                for path, digest in (config_hashes or {}).items()
+                if host.config_hash(path) != digest
+            ]
             if not failures and not service.leader.same_process(answered):
-                problem = _ask(original, host, min(policy.load_timeout_seconds, max(1.0, end - host.monotonic())))
+                problem = _ask(
+                    original,
+                    host,
+                    min(policy.load_timeout_seconds, max(1.0, end - host.monotonic())),
+                )
                 if problem:
                     failures = [problem]
                 else:
@@ -390,12 +537,19 @@ def restore_service(original: ServiceObservation | None, host, policy: RestorePo
                 if streak >= policy.confirmations:
                     return report(True, service)
                 wait = policy.settle_seconds
-        note = _reason(failures) or (f"confirmed {streak}/{policy.confirmations}" if streak else "load answered")
+        note = _reason(failures) or (
+            f"confirmed {streak}/{policy.confirmations}" if streak else "load answered"
+        )
         if not history or history[-1] != note:
             history.append(note)
         if host.monotonic() + wait > end:
             if not failures:
-                failures = [Failure("RESTORE_TIMEOUT", f"only {note} within {policy.budget_seconds:.0f}s")]
+                failures = [
+                    Failure(
+                        "RESTORE_TIMEOUT",
+                        f"only {note} within {policy.budget_seconds:.0f}s",
+                    )
+                ]
             return report(False)
         host.sleep(wait)
 
@@ -411,5 +565,7 @@ def _blockers(host) -> list[Failure]:
     for path in host.lease_paths:
         lease = host.lease(path)
         if lease.state != "FREE":
-            out.append(Failure("LEASE_HELD", f"{path} {lease.state} by {list(lease.holders)}"))
+            out.append(
+                Failure("LEASE_HELD", f"{path} {lease.state} by {list(lease.holders)}")
+            )
     return out

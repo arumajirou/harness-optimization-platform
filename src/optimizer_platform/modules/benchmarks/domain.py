@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from optimizer_platform.contracts.benchmark import BenchmarkConfig, BenchmarkResult, TaskScore
+from optimizer_platform.contracts.benchmark import (
+    BenchmarkConfig,
+    BenchmarkResult,
+    TaskScore,
+)
 
 
 def summarize(
@@ -32,13 +36,27 @@ def summarize(
     if timed_out:
         status = "TIMED_OUT"
         reasons.append("deadline_exceeded")
-    cost = sum(t.cost_micro_usd or 0 for t in scores) if completed == len(config.task_ids) and all(t.cost_micro_usd is not None for t in scores) else None
+    cost = (
+        sum(t.cost_micro_usd or 0 for t in scores)
+        if completed == len(config.task_ids)
+        and all(t.cost_micro_usd is not None for t in scores)
+        else None
+    )
     return BenchmarkResult(
-        suite=config.suite, run_id=config.run_id, revision=config.revision,
-        model=config.model, status=status, expected=len(config.task_ids),
+        suite=config.suite,
+        run_id=config.run_id,
+        revision=config.revision,
+        model=config.model,
+        status=status,
+        expected=len(config.task_ids),
         completed=completed,
-        metrics={"accuracy": sum(t.score or 0 for t in scores if not t.error) / len(config.task_ids),
-                 "coverage": completed / len(config.task_ids)},
-        tasks=tuple(scores), reasons=tuple(reasons), cost_micro_usd=cost,
+        metrics={
+            "accuracy": sum(t.score or 0 for t in scores if not t.error)
+            / len(config.task_ids),
+            "coverage": completed / len(config.task_ids),
+        },
+        tasks=tuple(scores),
+        reasons=tuple(reasons),
+        cost_micro_usd=cost,
         elapsed_seconds=elapsed_seconds,
     )

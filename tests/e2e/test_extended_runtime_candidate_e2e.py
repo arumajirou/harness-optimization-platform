@@ -76,9 +76,11 @@ def _verifier_command() -> list[str]:
     return [
         sys.executable,
         "-c",
-        ("import json; from pathlib import Path; "
-        "print(json.dumps({'score': float(Path('score.txt').read_text()), "
-        "'success': True}))"),
+        (
+            "import json; from pathlib import Path; "
+            "print(json.dumps({'score': float(Path('score.txt').read_text()), "
+            "'success': True}))"
+        ),
     ]
 
 
@@ -227,9 +229,7 @@ def test_extended_runtime_candidate_e2e(tmp_path) -> None:
         assert result.promoted is True
         assert result.candidate_hash == candidate_hash
         assert store.active() == candidate_hash
-        assert any(
-            row["to_hash"] == candidate_hash for row in store.list_promotions()
-        )
+        assert any(row["to_hash"] == candidate_hash for row in store.list_promotions())
         report = store.get_evaluation(EXPERIMENT_ID, candidate_hash)
         assert report is not None
         assert report.gate_status == "PASS"
@@ -270,8 +270,6 @@ def test_extended_runtime_candidate_e2e(tmp_path) -> None:
         # The persisted candidate evidence was not rewritten by the resume.
         resumed_execution = store.get_execution(trial_key)
         assert resumed_execution is not None
-        assert resumed_execution.cost_micro_usd == (
-            persisted.cost_micro_usd
-        )
+        assert resumed_execution.cost_micro_usd == (persisted.cost_micro_usd)
     finally:
         store.close()

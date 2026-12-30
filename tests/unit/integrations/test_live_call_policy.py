@@ -73,7 +73,9 @@ def test_live_call_policy_does_not_enable_model_download() -> None:
         ),
         # live_call_policy.py:52 — opt-in settings require an endpoint string.
         pytest.param(
-            {**_opt_in(), "endpoint": None}, "requires an endpoint", id="missing_endpoint"
+            {**_opt_in(), "endpoint": None},
+            "requires an endpoint",
+            id="missing_endpoint",
         ),
         # live_call_policy.py:64 — external opt-in must not target a loopback host.
         pytest.param(
@@ -114,6 +116,8 @@ def test_live_call_policy_does_not_enable_model_download() -> None:
         ),
     ],
 )
-def test_live_call_policy_rejects_unsafe_boundary(config: dict[str, Any], message: str) -> None:
+def test_live_call_policy_rejects_unsafe_boundary(
+    config: dict[str, Any], message: str
+) -> None:
     with pytest.raises(ValueError, match=message):
         LiveCallPolicy.from_mapping(config).validate()

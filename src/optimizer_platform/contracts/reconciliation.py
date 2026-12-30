@@ -143,7 +143,9 @@ class TrialBindingStore(Protocol):
         report_id: str | None,
     ) -> str: ...
 
-    def list_confirmation_evaluations(self, experiment_id: str) -> list[dict[str, Any]]: ...
+    def list_confirmation_evaluations(
+        self, experiment_id: str
+    ) -> list[dict[str, Any]]: ...
 
 
 @runtime_checkable

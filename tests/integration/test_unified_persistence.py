@@ -64,7 +64,9 @@ def test_sqlite_reservations_are_atomic_across_connections(tmp_path):
         except BudgetError as exc:
             errors.append(exc)
 
-    threads = [threading.Thread(target=worker, args=(store,)) for store in (first, second)]
+    threads = [
+        threading.Thread(target=worker, args=(store,)) for store in (first, second)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -118,7 +120,9 @@ def test_evaluation_evidence_survives_restart(tmp_path):
 
 def test_sqlite_store_satisfies_candidate_registry_port(tmp_path):
     store = SqliteStore(tmp_path / "registry-port.sqlite")
-    version = CandidateVersion(config={"model_ref": "m", "reasoning_policy": {"budget": 2}})
+    version = CandidateVersion(
+        config={"model_ref": "m", "reasoning_policy": {"budget": 2}}
+    )
     store.register(version)
     assert isinstance(store, CandidateRegistry)
     loaded = store.get(version.hash)

@@ -28,7 +28,9 @@ import pytest
 
 optuna = pytest.importorskip("optuna")
 
-assert optuna.__version__ == "5.1.0", f"pinned optuna required, found {optuna.__version__}"
+assert optuna.__version__ == "5.1.0", (
+    f"pinned optuna required, found {optuna.__version__}"
+)
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
@@ -230,8 +232,10 @@ def _runtime_config(tmp_path: Path, *, base_url: str, storage_url: str) -> dict:
     verifier = [
         sys.executable,
         "-c",
-        ("import json; from pathlib import Path; data=json.loads(Path('response.txt').read_text()); "
-        "print(json.dumps({'score': data['score'], 'success': True}))"),
+        (
+            "import json; from pathlib import Path; data=json.loads(Path('response.txt').read_text()); "
+            "print(json.dumps({'score': data['score'], 'success': True}))"
+        ),
     ]
     tasks = [
         {
@@ -323,7 +327,11 @@ def env(tmp_path):
             body = json.dumps(
                 {
                     "choices": [{"message": {"content": json.dumps({"score": score})}}],
-                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                    "usage": {
+                        "prompt_tokens": 1,
+                        "completion_tokens": 1,
+                        "total_tokens": 2,
+                    },
                     "cost_micro_usd": cost,
                 }
             ).encode()
@@ -367,7 +375,9 @@ def env(tmp_path):
 def _run_boundary(env, boundary: str) -> tuple[dict, dict]:
     """Process A stops at the boundary; process B resumes.  Returns payloads."""
 
-    first = _spawn(env["crash"], [str(env["db"]), str(env["config_path"]), "e", boundary])
+    first = _spawn(
+        env["crash"], [str(env["db"]), str(env["config_path"]), "e", boundary]
+    )
     assert first.returncode == 0, first.stderr[-800:]
     crashed = _payload(first)
     second = _spawn(env["resume"], [str(env["db"]), str(env["config_path"]), "e"])
@@ -394,7 +404,9 @@ def test_post_ask_crash_resume_holds_without_duplicate_ask(env) -> None:
     assert resumed["runner_calls"] == 0
     assert len(resumed["trials"]) == 1
     assert resumed["settled_after"] == resumed["settled_before"]
-    assert len(resumed["open_reservations"]) == 1  # the candidate reservation stays held
+    assert (
+        len(resumed["open_reservations"]) == 1
+    )  # the candidate reservation stays held
     assert resumed["binding_state"] == "PROPOSED"  # waiting, never auto-promoted
     assert resumed["confirmations"] == []
     assert resumed["after_active"] is None
@@ -407,7 +419,9 @@ def test_post_tell_crash_resume_reconciles_and_promotes_once(env) -> None:
     # Crash point: the notification committed upstream, the TOLD record did not.
     assert crashed["binding_state"] == "TELL_PENDING"
     assert crashed["intent_state"] == "TELL_PENDING"
-    assert crashed["trials"] == [{"number": 0, "state": "COMPLETE", "value": pytest.approx(0.85)}]
+    assert crashed["trials"] == [
+        {"number": 0, "state": "COMPLETE", "value": pytest.approx(0.85)}
+    ]
     assert crashed["active_hash"] is None
 
     assert resumed["gate"] == "PASS"
@@ -439,7 +453,9 @@ def test_pre_promotion_crash_resume_promotes_with_confirmation_id(env) -> None:
     # Crash point: everything settled and told; adoption itself never ran.
     assert crashed["binding_state"] == "TOLD"
     assert crashed["intent_state"] == "TOLD"
-    assert crashed["trials"] == [{"number": 0, "state": "COMPLETE", "value": pytest.approx(0.85)}]
+    assert crashed["trials"] == [
+        {"number": 0, "state": "COMPLETE", "value": pytest.approx(0.85)}
+    ]
     assert crashed["active_hash"] is None
     assert crashed["generation"] == 0
 

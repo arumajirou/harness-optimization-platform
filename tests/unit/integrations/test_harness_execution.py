@@ -35,7 +35,11 @@ def test_retry_repeats_only_known_nonzero_exit(tmp_path) -> None:
         "-c",
         "from pathlib import Path; p=Path('count'); n=int(p.read_text()) if p.exists() else 0; p.write_text(str(n+1)); raise SystemExit(1 if n == 0 else 0)",
     )
-    runner = LocalSandboxRunner(tmp_path, allowed_commands={command}, local_compute_rate_micro_usd_per_second=1000)
+    runner = LocalSandboxRunner(
+        tmp_path,
+        allowed_commands={command},
+        local_compute_rate_micro_usd_per_second=1000,
+    )
     result = runner.run(
         _request(
             command,

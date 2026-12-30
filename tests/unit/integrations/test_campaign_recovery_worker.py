@@ -18,7 +18,8 @@ REPO = Path(__file__).resolve().parents[3]
 
 def _load_worker():
     spec = importlib.util.spec_from_file_location(
-        "campaign_worker_under_test", REPO / "scripts" / "campaign_worker.py")
+        "campaign_worker_under_test", REPO / "scripts" / "campaign_worker.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
@@ -29,6 +30,7 @@ worker = _load_worker()
 
 
 # ------------------------------------------------------------ whole-campaign runs on a fake host
+
 
 @pytest.fixture
 def campaign(tmp_path, monkeypatch):
@@ -46,7 +48,9 @@ def campaign(tmp_path, monkeypatch):
     monkeypatch.setattr(worker, "LOGF", None)
     monkeypatch.setattr(worker, "STATE", {})
     monkeypatch.setattr(worker.cs, "gpu_probe", lambda: {})
-    monkeypatch.setattr(worker, "config_fingerprint", lambda e, info: {"cmd": e.config_id})
+    monkeypatch.setattr(
+        worker, "config_fingerprint", lambda e, info: {"cmd": e.config_id}
+    )
     monkeypatch.setattr(worker.wd, "arm", lambda d, h, **kw: None)
     monkeypatch.setattr(worker.wd, "is_alive", lambda d, h: True)
     monkeypatch.setattr(worker, "run_config", _passing)
@@ -66,10 +70,20 @@ def campaign(tmp_path, monkeypatch):
 
 
 def _passing(entry, info, deadline):
-    return {"config_id": entry.config_id, "family": entry.family, "variant": entry.variant,
-            "context": entry.context, "status": "PASSED", "score": 1.0,
-            "fingerprint": {"cmd": entry.config_id},
-            "screening": {"tasks": [{"task": t, "passed": True, "error": None} for t in worker.SCREEN_TASKS]}}
+    return {
+        "config_id": entry.config_id,
+        "family": entry.family,
+        "variant": entry.variant,
+        "context": entry.context,
+        "status": "PASSED",
+        "score": 1.0,
+        "fingerprint": {"cmd": entry.config_id},
+        "screening": {
+            "tasks": [
+                {"task": t, "passed": True, "error": None} for t in worker.SCREEN_TASKS
+            ]
+        },
+    }
 
 
 def test_model_switch_during_grace_leaves_the_other_client_alone(campaign):
@@ -79,7 +93,10 @@ def test_model_switch_during_grace_leaves_the_other_client_alone(campaign):
     assert run.rc == 1
     assert run.host.unloads == [] and run.host.signals == [] and run.host.chats == []
     assert run.host.serving["model"] == "other-512k"
-    assert run.progress["phase"] == "ABORTED_SERVICE_UNTOUCHED" and run.progress["terminal"]
+    assert (
+        run.progress["phase"] == "ABORTED_SERVICE_UNTOUCHED"
+        and run.progress["terminal"]
+    )
     assert "MODEL_CHANGED" in run.progress["abort_reason"]
     assert run.attempts == []  # nothing ran, so nothing claims to be an attempt
 
@@ -89,7 +106,9 @@ def test_complete_campaign_restores_the_exact_original(campaign):
     assert run.rc == 0
     assert run.progress["phase"] == "COMPLETED"
     assert run.progress["completed"] == run.progress["total"] == 72
-    assert run.host.unloads == ["orig-512k"] and run.host.serving["model"] == "orig-512k"
+    assert (
+        run.host.unloads == ["orig-512k"] and run.host.serving["model"] == "orig-512k"
+    )
     assert run.progress["restore"]["restored"] is True
     assert len(run.attempts) == 72
 
@@ -114,12 +133,15 @@ def test_crash_after_stop_still_restores(campaign, monkeypatch):
 def test_unarmed_watchdog_aborts_before_any_stop(campaign, monkeypatch):
     def refuse(d, h, **kw):
         raise worker.wd.WatchdogError("no systemd")
+
     monkeypatch.setattr(worker.wd, "arm", refuse)
     monkeypatch.setattr(worker.wd, "is_alive", lambda d, h: False)
     run = campaign()
     assert run.rc == 1 and run.host.unloads == []
     assert "no systemd" in run.progress["abort_reason"]
-    assert worker.ev.verify_evidence_dir(run.dir) == []  # the worker finalizes when no watchdog can
+    assert (
+        worker.ev.verify_evidence_dir(run.dir) == []
+    )  # the worker finalizes when no watchdog can
 
 
 def test_dead_watchdog_stops_the_campaign_and_restores(campaign, monkeypatch):
@@ -142,9 +164,12 @@ def test_worker_leaves_hashing_to_the_watchdog(campaign):
     assert not (run.dir / "SHA256SUMS").exists()
 
 
-def test_foreign_gpu_process_aborts_and_the_config_stays_retryable(campaign, monkeypatch):
+def test_foreign_gpu_process_aborts_and_the_config_stays_retryable(
+    campaign, monkeypatch
+):
     def contended(entry, info, deadline):
         raise worker.CampaignAbort("GPU held by foreign process(es) [7]")
+
     monkeypatch.setattr(worker, "run_config", contended)
     run = campaign()
     assert run.progress["phase"] == "ABORTED_RESTORED"
@@ -175,15 +200,25 @@ def test_resume_reuses_matching_attempts_without_running_them(campaign, monkeypa
     reused = [a for a in second.attempts if a.get("reused_from")]
     assert sorted(a["config_id"] for a in reused) == sorted(done)
     assert all(a["reused_from"]["campaign"] == str(source) for a in reused)
-    assert before == sorted((p, p.read_bytes()) for p in source.rglob("attempts/*/*.json"))
+    assert before == sorted(
+        (p, p.read_bytes()) for p in source.rglob("attempts/*/*.json")
+    )
 
 
-def test_acceptance_restores_then_a_refused_second_stop_keeps_the_restored_state(campaign, monkeypatch):
+def test_acceptance_restores_then_a_refused_second_stop_keeps_the_restored_state(
+    campaign, monkeypatch
+):
     enumerate_matrix = worker.c.enumerate_matrix
-    monkeypatch.setattr(worker.c, "enumerate_matrix",
-                        lambda t: [replace(e, registered=True) for e in enumerate_matrix(t)])
-    monkeypatch.setattr(worker, "run_config",
-                        lambda e, i, d: {**_passing(e, i, d), "draft": {"drafts_offered": 5}})
+    monkeypatch.setattr(
+        worker.c,
+        "enumerate_matrix",
+        lambda t: [replace(e, registered=True) for e in enumerate_matrix(t)],
+    )
+    monkeypatch.setattr(
+        worker,
+        "run_config",
+        lambda e, i, d: {**_passing(e, i, d), "draft": {"drafts_offered": 5}},
+    )
     restore = worker.restore_original
 
     def restore_then_switch():
@@ -207,10 +242,13 @@ def test_sigterm_during_grace_leaves_the_service_untouched(campaign):
 
 def test_lease_script_is_hashed_from_its_real_location():
     path = worker.CONFIG_FILES["lease_script"]
-    assert str(path).endswith(".local/state/model-launchers/verified-contexts/with-gpu-lease.sh")
+    assert str(path).endswith(
+        ".local/state/model-launchers/verified-contexts/with-gpu-lease.sh"
+    )
 
 
 # ------------------------------------------------------------ duplicate worker
+
 
 def test_duplicate_worker_refuses_second_instance(tmp_path):
     lock1 = worker.acquire_worker_lock(tmp_path)
@@ -225,14 +263,28 @@ def test_duplicate_worker_refuses_second_instance(tmp_path):
 
 # ------------------------------------------------------------ R04 bounded GPU wait
 
+
 def test_gpu_wait_never_exceeds_two_retries(tmp_path):
     # decision logic lives in the domain; the worker must consult it per config
     from optimizer_platform.modules.benchmarks import campaign as c
-    assert c.gpu_wait_action(retries_used=0, remaining_s=600.0, deadline_remaining_s=3600.0) == "WAIT"
-    assert c.gpu_wait_action(retries_used=2, remaining_s=600.0, deadline_remaining_s=3600.0) == "ABORT"
+
+    assert (
+        c.gpu_wait_action(
+            retries_used=0, remaining_s=600.0, deadline_remaining_s=3600.0
+        )
+        == "WAIT"
+    )
+    assert (
+        c.gpu_wait_action(
+            retries_used=2, remaining_s=600.0, deadline_remaining_s=3600.0
+        )
+        == "ABORT"
+    )
 
 
-def test_a_live_process_that_never_reports_healthy_is_a_launch_failure(campaign, monkeypatch):
+def test_a_live_process_that_never_reports_healthy_is_a_launch_failure(
+    campaign, monkeypatch
+):
     class Alive:
         pid = 1
 

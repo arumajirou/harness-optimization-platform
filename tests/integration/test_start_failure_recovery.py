@@ -47,13 +47,17 @@ def test_start_failure_is_retried_within_one_run(tmp_path):
 
 
 @pytest.mark.parametrize("optimizer_enabled", [False, True])
-def test_exhausted_start_failures_can_be_rerun_after_restart(tmp_path, optimizer_enabled):
+def test_exhausted_start_failures_can_be_rerun_after_restart(
+    tmp_path, optimizer_enabled
+):
     db = tmp_path / "rerun.sqlite"
     store = SqliteStore(db)
     _create(store, "e", optimizer_enabled=optimizer_enabled)
     optimizer = FakeOptimizerA(options=[{"prompt_ref": "p-new"}], feedback=[1])
     runner = FlakyRunner(failures=99)
-    failed = build_experiment_runner(store, "e", runner=runner, optimizer=optimizer).run("e")
+    failed = build_experiment_runner(
+        store, "e", runner=runner, optimizer=optimizer
+    ).run("e")
     assert failed.gate_status == "INCONCLUSIVE"
     assert failed.reasons == ("execution_not_started",)
     assert len(runner.dispatches) == 3
@@ -94,7 +98,10 @@ def test_prepare_is_skipped_when_nothing_will_be_dispatched(tmp_path):
     _create(store, "e")
     build_experiment_runner(store, "e", runner=_runner()).run("e")
     runner = FlakyRunner(failures=0, prepare_failures=99)
-    assert build_experiment_runner(store, "e", runner=runner).run("e").gate_status == "PASS"
+    assert (
+        build_experiment_runner(store, "e", runner=runner).run("e").gate_status
+        == "PASS"
+    )
     assert runner.prepared == 0
     store.close()
 

@@ -48,7 +48,11 @@ def test_runner_kills_timeout_and_marks_it(tmp_path):
 
 def test_runner_caps_both_streams_and_saves_bounded_raw_files(tmp_path):
     result = _runner(tmp_path).run(
-        [sys.executable, "-c", "import sys; sys.stdout.write('o'*1000); sys.stderr.write('e'*1000)"],
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.write('o'*1000); sys.stderr.write('e'*1000)",
+        ],
         max_output_bytes=16,
     )
 
@@ -60,7 +64,9 @@ def test_runner_caps_both_streams_and_saves_bounded_raw_files(tmp_path):
     assert result.to_payload()["output_capped"] is True
 
 
-def test_runner_creates_isolated_home_and_does_not_inherit_secrets(tmp_path, monkeypatch):
+def test_runner_creates_isolated_home_and_does_not_inherit_secrets(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("AUDIT_TEST_SECRET", "do-not-copy")
     runner = _runner(tmp_path)
     script = (
@@ -85,9 +91,13 @@ def test_runner_rejects_sensitive_environment_and_network_requests(tmp_path):
     with pytest.raises(PermissionError):
         runner.run([sys.executable, "-c", "pass"], extra_env={"API_KEY": "secret"})
     with pytest.raises(PermissionError):
-        runner.run([sys.executable, "-c", "pass"], extra_env={"LD_PRELOAD": "untrusted.so"})
+        runner.run(
+            [sys.executable, "-c", "pass"], extra_env={"LD_PRELOAD": "untrusted.so"}
+        )
     with pytest.raises(PermissionError):
-        runner.run([sys.executable, "-c", "pass"], extra_env={"SAFE_VALUE": "not-allowed"})
+        runner.run(
+            [sys.executable, "-c", "pass"], extra_env={"SAFE_VALUE": "not-allowed"}
+        )
     with pytest.raises(PermissionError):
         runner.run([sys.executable, "-c", "pass"], requires_network=True)
     with pytest.raises(PermissionError):

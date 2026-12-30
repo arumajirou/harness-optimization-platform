@@ -84,7 +84,10 @@ def _build_project(tmp_path: Path, *, docs_broken: bool = False) -> Path:
         + ", ".join(f'"{r}"' for r in _FIXTURE_RUFF_SELECT)
         + "]\n",
     )
-    _write(root / "src" / "demo" / "__init__.py", "def add(a: int, b: int) -> int:\n    return a + b\n")
+    _write(
+        root / "src" / "demo" / "__init__.py",
+        "def add(a: int, b: int) -> int:\n    return a + b\n",
+    )
     _write(
         root / "tests" / "test_demo.py",
         "from demo import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n",
@@ -108,7 +111,9 @@ def _run_dev_verify(
     *,
     evidence: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    evidence_path = evidence if evidence is not None else project / "var" / "evidence.json"
+    evidence_path = (
+        evidence if evidence is not None else project / "var" / "evidence.json"
+    )
     cmd = [
         sys.executable,
         str(DEV_VERIFY),
@@ -186,7 +191,10 @@ def test_lint_violation_fails_the_lint_check(tmp_path):
 
 def test_type_violation_fails_the_typecheck_check(tmp_path):
     project = _build_project(tmp_path)
-    _write(project / "src" / "demo" / "typey.py", "def leak(x: int) -> str:\n    return x\n")
+    _write(
+        project / "src" / "demo" / "typey.py",
+        "def leak(x: int) -> str:\n    return x\n",
+    )
     proc = _run_dev_verify(project)
     assert proc.returncode == 1
     evidence = _load_evidence(project)
@@ -228,7 +236,10 @@ def test_lock_digest_mismatch_fails_the_lock_check(tmp_path):
     assert lock_check["verdict"] == "fail"
     assert lock_check["digest_before"] == _sha256(project / "uv.lock")
     for name in ("pytest", "lint", "typecheck", "artifact"):
-        assert evidence["checks"][name]["verdict"] == "pass", (name, evidence["checks"][name])
+        assert evidence["checks"][name]["verdict"] == "pass", (
+            name,
+            evidence["checks"][name],
+        )
     # A matching recorded digest passes.
     proc2 = _run_dev_verify(
         project,
@@ -290,7 +301,9 @@ def test_missing_tool_is_a_failure_not_a_skip(tmp_path):
         "--lock",
         str(project / "uv.lock"),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=str(REPO_ROOT))  # noqa: PLW1510
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=600, cwd=str(REPO_ROOT)
+    )  # noqa: PLW1510
     assert proc.returncode == 1
     evidence = _load_evidence(project)
     checks = evidence["checks"]

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>測定結果の一覧</title><style>:root{color-scheme:light;--page:#f6f6f4;--surface:#fff;--ink:#191919;--soft:#5e5e5e;--line:#e2e2df;--band:#eeeeeb;--zone:#e6f1fe;--base:#8a8a86;--other:#257de0;--good:#006c10;--bad:#b3261e;--h0:#cce3fd;--h1:#9dc8f7;--h2:#6aabf1;--h3:#519ced;--h4:#1b64be;--h5:#0f4a96;--low:#0b0b0b;--high:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#101010;--surface:#191919;--ink:#efefef;--soft:#a6a6a6;--line:#333;--band:#2a2a2a;--zone:#16273a;--base:#a0a09b;--other:#338ced;--good:#4cc45e;--bad:#f0817f;--h0:#0e3d7e;--h1:#0f4a96;--h2:#1757ac;--h3:#1b64be;--h4:#6aabf1;--h5:#9dc8f7;--low:#fff;--high:#0b0b0b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif}
+main{max-width:1040px;margin:auto;padding:32px 20px 64px}
+header,section{margin-bottom:24px}
+section:not(.tiles){background:var(--surface);border-radius:12px;padding:24px 28px}
+h1{font-size:clamp(24px,4.2vw,34px);line-height:1.45;margin:8px 0;text-wrap:balance;word-break:auto-phrase}
+h2{font-size:21px;line-height:1.5;margin:0 0 8px}
+p{margin:8px 0;max-width:48em}small,.note{color:var(--soft);font-size:13px;font-weight:400}.lead{font-size:17px}
+a{color:var(--other)}i,em{font-style:normal}.base{--c:var(--base)}.other{--c:var(--other)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.tiles div{background:var(--surface);border-radius:12px;padding:14px 18px}
+.tiles b{display:block;font-size:24px;line-height:1.5}.tiles p{margin:0;font-size:13px;line-height:1.6}
+.flow{list-style:none;padding:0;margin:16px 0 4px;display:grid;grid-template-columns:repeat(4,1fr);gap:26px;counter-reset:n}
+.flow li{position:relative;background:var(--page);border-radius:10px;padding:14px;font-size:14px;line-height:1.6;counter-increment:n}
+.flow b{display:block;font-size:15px}.flow b:before{content:counter(n) ". "}
+.flow li+li:before{content:"→";position:absolute;left:-22px;top:50%;transform:translateY(-50%);color:var(--soft);font-size:18px}
+.legend{display:flex;gap:20px;font-size:14px}.key{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;background:var(--c)}
+.wide{overflow-x:auto}.map{display:block;width:100%;min-width:620px;font-size:13px}
+.map text{fill:var(--soft)}.map line{stroke:var(--line)}.zone{fill:var(--zone)}
+.map .hit{fill:transparent}.map .dot{fill:var(--c);stroke:var(--surface);stroke-width:2}.map .tag{fill:var(--ink);font-weight:600}
+.no{display:inline-grid;place-items:center;min-width:24px;height:24px;margin-right:8px;border-radius:12px;background:var(--band);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.variants{list-style:none;padding:0;margin:12px 0 0}
+.variants li{display:grid;grid-template-columns:32px minmax(0,1fr) minmax(0,1.1fr);gap:0 12px;padding:14px 0;border-top:1px solid var(--line)}
+.who b{font-size:15px}.who small{display:block;line-height:1.6}.who p{margin:4px 0 0}
+.chip{display:inline-block;font-size:13px;color:var(--soft);margin-right:14px}.good{color:var(--good);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.bars p{display:grid;grid-template-columns:46px 1fr 72px;align-items:center;gap:8px;margin:2px 0;font-size:13px}
+.bars span{color:var(--soft)}.bars b{text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
+.bar{height:12px;border-left:1px solid var(--base)}.bar u{display:block;height:100%;min-width:2px;background:var(--c);border-radius:0 4px 4px 0}
+.bar.time u{height:6px;margin-top:3px}
+table{border-collapse:collapse;font-size:14px;margin-top:10px}
+th,td{text-align:left;padding:7px 14px 7px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+thead th{color:var(--soft);font-weight:500;font-size:13px}.n{text-align:right;font-variant-numeric:tabular-nums}
+.diff{width:100%}.plot{min-width:170px}.range{position:relative;display:block;height:20px}
+.range s{position:absolute;top:-7px;bottom:-7px;width:1px;background:var(--base)}
+.range u{position:absolute;top:9px;height:2px;min-width:2px;background:var(--other)}
+.range em{position:absolute;top:5px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--other);box-shadow:0 0 0 2px var(--surface)}
+.heat{border-collapse:separate;border-spacing:2px}.heat th{border:0;font-weight:400}.heat th small,.diff td small{display:block;line-height:1.4}.heat th{padding-right:6px}.heat thead th{text-align:center;font-size:12px}
+.heat td{border:0;border-radius:4px;text-align:center;padding:6px 8px;font-variant-numeric:tabular-nums;color:var(--low)}
+.heat .h0{background:var(--h0)}.heat .h1{background:var(--h1)}.heat .h2{background:var(--h2)}.heat .h3{background:var(--h3)}
+.heat .h4{background:var(--h4);color:var(--high)}.heat .h5{background:var(--h5);color:var(--high)}
+ul{padding-left:1.3em;margin:8px 0}dt{font-weight:600;margin-top:10px}dd{margin:0}details{margin-top:12px}summary{cursor:pointer}
+#tip{position:fixed;max-width:300px;background:var(--ink);color:var(--surface);font-size:13px;line-height:1.5;padding:6px 10px;border-radius:6px;pointer-events:none;z-index:2}
+@media(max-width:700px){section:not(.tiles){padding:20px 16px}.tiles{grid-template-columns:1fr 1fr}.flow{grid-template-columns:1fr}.flow li+li:before{content:"↓";left:50%;top:-14px;transform:translate(-50%,-50%)}.variants li{grid-template-columns:32px minmax(0,1fr)}.bars{grid-column:2;margin-top:8px}}
+@media print{body{background:#fff}section{break-inside:avoid}}
+</style></head><body><main><header><h1>測定結果の一覧</h1></header><section><p class=note>2026-12-29　60問、7方式</p><h2><a href="20261229-thinking-60/report.html">AIの考え方を7つ比べる（60問）</a></h2><p>最も正しく解けたのは、何も指示しない「今のまま」でした。</p></section><section><p class=note>2026-12-29　180問、5方式</p><h2><a href="20261229-thinking-180/report.html">AIの考え方を新しい180問で確かめる</a></h2><p>今のままよりはっきり良い方式は、見つかりませんでした。</p></section><section><p class=note>2026-12-29　18問、2方式</p><h2><a href="20261229-stop-at-same-failure/report.html">同じ失敗が続いたらやり直しをやめる（過去の記録での試算）</a></h2><p>試算では、合格7件をすべて残したまま、AI との会話の時間が13%減った</p></section><section><p class=note>2026-12-29　48問、10方式</p><h2><a href="20261229-qwen4-speed/report.html">Qwen4 の推論を速くする設定の比較</a></h2><p>会話に戻る待ち時間は大きく減ったが、全体がはっきり速くなった設定はまだない</p></section><section><p class=note>2026-12-29　100問、7方式</p><h2><a href="20261229-natural-languages/report.html">考える言葉を英語・日本語・中国語などに変える</a></h2><p>考える言葉を指定しても、今のままより良くなった言語はありませんでした。</p></section><section><p class=note>2026-12-29　18問、5方式</p><h2><a href="20261229-latent-thinking/report.html">言葉を1つに決めずに考える方法の比較</a></h2><p>上限が短すぎて、どの方式がよいかはまだ決められない</p></section><section><p class=note>2026-12-29　50問、14方式</p><h2><a href="20261229-languages-think/report.html">10のプログラミング言語で考えさせる</a></h2><p>プログラミング言語で考えさせても、今のままより良くなりませんでした。</p></section><section><p class=note>2026-12-29　50問、23方式</p><h2><a href="20261229-languages-run/report.html">11のプログラミング言語でプログラムを書かせ、実行する</a></h2><p>どの言語で書いて実行させても、今のままの正解数を超えませんでした。</p></section><section><p class=note>2026-12-29　16問、2方式</p><h2><a href="20261229-harness-gepa/report.html">作業の指示文の自動改善(GEPA)</a></h2><p>問題が少ないので、まだ判断できません。</p></section><section><p class=note>2026-12-29　23問、3方式</p><h2><a href="20261229-grammar/report.html">考えるときの書き方を規則で縛る</a></h2><p>書き方を規則で縛ると、正解が大きく減りました。</p></section><section><p class=note>2026-12-29　60問、8方式</p><h2><a href="20261229-early-stop/report.html">早く考え終える方法の比較</a></h2><p>3つの方法が候補に残った。採用は、新しい問題で確かめてから決める</p></section><section><p class=note>2026-12-29　130問、5方式</p><h2><a href="20261229-early-confirm/report.html">早く考え終える方法を新しい問題で確認</a></h2><p>今のままよりはっきり良い方法はなかったので、どれも採用しない</p></section><section><p class=note>2026-12-29　250問、4方式</p><h2><a href="20261229-choose-python/report.html">Pythonを使うかどうかをAIに選ばせる</a></h2><p>Pythonを使うかどうかをAIに選ばせると、正解が減りました。</p></section></main></body></html>

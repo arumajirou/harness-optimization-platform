@@ -16,7 +16,11 @@ from optimizer_platform.integrations.context_compression.guard import (
 
 
 def _transform(output: str = "", command: str = "", **_: object) -> str | None:
-    result = reduce_output(output.encode("utf-8", "surrogateescape"), default_store(), command=command or "")
+    result = reduce_output(
+        output.encode("utf-8", "surrogateescape"),
+        default_store(),
+        command=command or "",
+    )
     # None tells Hermes to keep its own output.
     return result.output.decode("utf-8", "surrogateescape") if result.raw_path else None
 

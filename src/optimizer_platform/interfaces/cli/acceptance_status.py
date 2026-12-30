@@ -83,11 +83,15 @@ def _validate_entry(item: Any, index: int) -> dict[str, Any]:
         raise ValueError(f"{where}: PASS requires non-empty evidence")
     for field in ("recorded_at", "note"):
         if not isinstance(item[field], str):
-            raise ValueError(f"{where}: {field} must be a string (quote recorded_at dates)")  # noqa: TRY004
+            raise ValueError(
+                f"{where}: {field} must be a string (quote recorded_at dates)"
+            )  # noqa: TRY004
     return dict(item)
 
 
-def _category_progress(entries: list[dict[str, Any]], categories: tuple[str, ...]) -> dict[str, int]:
+def _category_progress(
+    entries: list[dict[str, Any]], categories: tuple[str, ...]
+) -> dict[str, int]:
     scoped = [entry for entry in entries if entry["category"] in categories]
     passed = sum(1 for entry in scoped if entry["status"] == "PASS")
     return {"passed": passed, "total": len(scoped)}

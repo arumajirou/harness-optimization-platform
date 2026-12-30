@@ -44,7 +44,9 @@ def select_tasks_for_config(
     if order is not None:
         if (
             not isinstance(order, (list, tuple))
-            or any(isinstance(index, bool) or not isinstance(index, int) for index in order)
+            or any(
+                isinstance(index, bool) or not isinstance(index, int) for index in order
+            )
             or sorted(order) != list(range(len(selected)))
         ):
             raise ValueError(

@@ -50,7 +50,11 @@ def config_identity(config: BenchmarkConfig, steps: list[CommandStep]) -> str:
                 for block in iter(lambda: file.read(1024 * 1024), b""):
                     digest.update(block)
             files[name] = digest.hexdigest()
-    payload = {"config": config.to_payload(), "steps": [asdict(s) for s in steps], "files": files}
+    payload = {
+        "config": config.to_payload(),
+        "steps": [asdict(s) for s in steps],
+        "files": files,
+    }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -83,12 +87,24 @@ def execute_steps(config: BenchmarkConfig, steps: list[CommandStep]) -> ProcessO
             if saved.get("identity") != identity:
                 raise ValueError("benchmark config or plan changed; use a new run_id")
             if saved.get("status") in {"RUNNING", "CANCELLED"}:
-                raise ValueError("interrupted execution requires reconciliation; it is not retried")
-            return ProcessOutcome(saved["returncode"], saved["status"] == "TIMED_OUT", saved["elapsed_seconds"], True)
+                raise ValueError(
+                    "interrupted execution requires reconciliation; it is not retried"
+                )
+            return ProcessOutcome(
+                saved["returncode"],
+                saved["status"] == "TIMED_OUT",
+                saved["elapsed_seconds"],
+                True,
+            )
         atomic_json(root / "config.json", config.to_payload())
         start = time.monotonic()
         deadline = start + config.timeout_seconds
-        state = {"identity": identity, "status": "RUNNING", "steps": [], "started_at": time.time()}
+        state = {
+            "identity": identity,
+            "status": "RUNNING",
+            "steps": [],
+            "started_at": time.time(),
+        }
         atomic_json(state_path, state)
         code, timed_out = 0, False
         try:
@@ -103,7 +119,14 @@ def execute_steps(config: BenchmarkConfig, steps: list[CommandStep]) -> ProcessO
                 atomic_json(state_path, state)
                 env = {**os.environ, **step.env}
                 with log.open("wb") as output:
-                    process = subprocess.Popen(step.argv, cwd=root, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+                    process = subprocess.Popen(
+                        step.argv,
+                        cwd=root,
+                        env=env,
+                        stdout=output,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
                     record["pid"] = process.pid
                     atomic_json(state_path, state)
                     try:
@@ -119,10 +142,18 @@ def execute_steps(config: BenchmarkConfig, steps: list[CommandStep]) -> ProcessO
                 if code:
                     break
         except BaseException:
-            state.update(status="CANCELLED", returncode=130, elapsed_seconds=time.monotonic() - start)
+            state.update(
+                status="CANCELLED",
+                returncode=130,
+                elapsed_seconds=time.monotonic() - start,
+            )
             atomic_json(state_path, state)
             raise
         elapsed = time.monotonic() - start
-        state.update(status="TIMED_OUT" if timed_out else "ERROR" if code else "COMPLETED", returncode=code, elapsed_seconds=elapsed)
+        state.update(
+            status="TIMED_OUT" if timed_out else "ERROR" if code else "COMPLETED",
+            returncode=code,
+            elapsed_seconds=elapsed,
+        )
         atomic_json(state_path, state)
         return ProcessOutcome(code, timed_out, elapsed)

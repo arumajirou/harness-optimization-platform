@@ -174,11 +174,15 @@ def _validate_audit_db(audit_db: Mapping[str, Any]) -> None:
             if not isinstance(entry.get(key), str) or not entry[key]:
                 raise ValueError(f"audit db entry field is required: {key}")
         versions = entry.get("versions")
-        if not isinstance(versions, list) or not all(isinstance(v, str) for v in versions):
+        if not isinstance(versions, list) or not all(
+            isinstance(v, str) for v in versions
+        ):
             raise ValueError("audit db entry versions must be a list of strings")
 
 
-def audit_sbom(sbom: Mapping[str, Any], audit_db: Mapping[str, Any] | None, *, now: str) -> AuditResult:
+def audit_sbom(
+    sbom: Mapping[str, Any], audit_db: Mapping[str, Any] | None, *, now: str
+) -> AuditResult:
     """Match the fixture audit DB against the SBOM with an injected clock.
 
     A missing database, a missing expiry, or an expiry before ``now`` (ISO
@@ -195,7 +199,8 @@ def audit_sbom(sbom: Mapping[str, Any], audit_db: Mapping[str, Any] | None, *, n
         )
 
     sbom_versions: dict[str, str] = {
-        str(entry["name"]): str(entry.get("version", "")) for entry in sbom_entries(sbom)
+        str(entry["name"]): str(entry.get("version", ""))
+        for entry in sbom_entries(sbom)
     }
 
     findings: list[AuditFinding] = []

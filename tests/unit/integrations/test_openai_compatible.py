@@ -22,6 +22,7 @@ class FakeResponse:
 
     def read(self) -> bytes:
         import json
+
         return json.dumps(self.payload).encode()
 
 

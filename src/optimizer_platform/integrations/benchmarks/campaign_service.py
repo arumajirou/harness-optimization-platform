@@ -29,6 +29,7 @@ from optimizer_platform.modules.benchmarks.campaign import clamp_timeout  # noqa
 
 # ------------------------------------------------------------------ /proc reading
 
+
 class ProcReader:
     """Live /proc reader matching the injectable reader interface."""
 
@@ -40,7 +41,12 @@ class ProcReader:
 
     def cmdline(self, pid: int) -> str | None:
         try:
-            return Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace").replace("\0", " ")
+            return (
+                Path(f"/proc/{pid}/cmdline")
+                .read_bytes()
+                .decode("utf-8", "replace")
+                .replace("\0", " ")
+            )
         except OSError:
             return None
 
@@ -79,11 +85,16 @@ def real_proc_scanner():
     return scan
 
 
-def verify_service_identity(pid: int, *, router_pid: int | None, proc,
-                            expected_exe: str | None = None,
-                            captured_starttime: int | None = None,
-                            expected_cgroup: str | None = None,
-                            expected_cmdline_marker: str | None = None) -> tuple[bool, str]:
+def verify_service_identity(
+    pid: int,
+    *,
+    router_pid: int | None,
+    proc,
+    expected_exe: str | None = None,
+    captured_starttime: int | None = None,
+    expected_cgroup: str | None = None,
+    expected_cmdline_marker: str | None = None,
+) -> tuple[bool, str]:
     """R02: ownership = ancestry + start time + executable (+ cgroup/cmdline when given).
 
     Returns (ok, reason). Refuses unrelated processes, PID reuse and drift.
@@ -99,7 +110,10 @@ def verify_service_identity(pid: int, *, router_pid: int | None, proc,
     if captured_starttime is not None:
         starttime = parse_starttime(stat)
         if starttime is None or starttime != captured_starttime:
-            return False, f"starttime {starttime} != captured {captured_starttime}: PID reuse or restart"
+            return (
+                False,
+                f"starttime {starttime} != captured {captured_starttime}: PID reuse or restart",
+            )
     if expected_exe is not None:
         exe = proc.exe(pid)
         if exe is None or os.path.realpath(exe) != os.path.realpath(expected_exe):
@@ -117,6 +131,7 @@ def verify_service_identity(pid: int, *, router_pid: int | None, proc,
 
 # ------------------------------------------------------------------ GPU leases (R05)
 
+
 def check_lease_free(path) -> bool:
     """True when nobody holds the lock. Observed through /proc, never locked or created."""
     return lease_state(path).state == "FREE"
@@ -129,6 +144,7 @@ def validate_leases(paths) -> tuple[str, ...]:
 
 
 # ------------------------------------------------------------------ process tree (R06)
+
 
 def tracked_pids(root: int, *, scanner) -> set[int]:
     """All descendants of ``root`` in the current process table (root excluded)."""
@@ -147,13 +163,18 @@ def tracked_pids(root: int, *, scanner) -> set[int]:
     return out
 
 
-def stop_tree_deep(proc: subprocess.Popen, *, scanner=None, sleep=time.sleep,
-                   grace: float = 3.0) -> int:
+def stop_tree_deep(
+    proc: subprocess.Popen, *, scanner=None, sleep=time.sleep, grace: float = 3.0
+) -> int:
     """Kill the process group AND every tracked descendant, including ones that
     escaped via setsid. A parent exiting does not prove GPU descendants exited."""
     scan = scanner or real_proc_scanner()
     try:
-        tree = [i for i in map(read_process, sorted(tracked_pids(proc.pid, scanner=scan))) if i]
+        tree = [
+            i
+            for i in map(read_process, sorted(tracked_pids(proc.pid, scanner=scan)))
+            if i
+        ]
     except Exception:
         tree = []
     rc = stop_tree(proc)
@@ -163,7 +184,9 @@ def stop_tree_deep(proc: subprocess.Popen, *, scanner=None, sleep=time.sleep,
         if not survivors:
             break
         for p in survivors:
-            signal_process(p, signal.SIGKILL)  # re-checks start time: never a reused PID
+            signal_process(
+                p, signal.SIGKILL
+            )  # re-checks start time: never a reused PID
         sleep(0.2)
     return rc
 
@@ -195,8 +218,13 @@ def measure_chat(
     conn_factory=http.client.HTTPConnection,
 ) -> ChatSample:
     """One streamed chat request; TTFT from the first content delta, tokens from usage."""
-    body: dict = {"model": model, "messages": messages, "stream": True,
-                  "stream_options": {"include_usage": True}, "max_tokens": max_tokens}
+    body: dict = {
+        "model": model,
+        "messages": messages,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+        "max_tokens": max_tokens,
+    }
     if tools:
         body["tools"] = tools
     if seed is not None:
@@ -213,9 +241,12 @@ def measure_chat(
     started = time.monotonic()
     conn = conn_factory(host, port, timeout=min(90.0, limit_s))
     try:
-        conn.request("POST", "/v1/chat/completions",
-                     json.dumps(body, ensure_ascii=False).encode(),
-                     {"Content-Type": "application/json"})
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            json.dumps(body, ensure_ascii=False).encode(),
+            {"Content-Type": "application/json"},
+        )
         resp = conn.getresponse()
         if resp.status != 200:
             error = f"HTTP {resp.status}: {resp.read(300).decode('utf-8', 'replace')}"
@@ -240,8 +271,10 @@ def measure_chat(
                     final += delta.get("content") or ""
                     finish = choice.get("finish_reason") or finish
                     for call in delta.get("tool_calls") or []:
-                        slot = calls.setdefault(call.get("index", 0),
-                                                {"id": "", "name": "", "arguments": ""})
+                        slot = calls.setdefault(
+                            call.get("index", 0),
+                            {"id": "", "name": "", "arguments": ""},
+                        )
                         slot["id"] = call.get("id") or slot["id"]
                         fn = call.get("function") or {}
                         slot["name"] += fn.get("name") or ""
@@ -252,19 +285,34 @@ def measure_chat(
         conn.close()
     wall = time.monotonic() - started
     ordered = tuple(calls[i] for i in sorted(calls))
-    return ChatSample(final, finish, ttft, wall,
-                      (usage or {}).get("prompt_tokens"), (usage or {}).get("completion_tokens"),
-                      ordered, error, reply_model)
+    return ChatSample(
+        final,
+        finish,
+        ttft,
+        wall,
+        (usage or {}).get("prompt_tokens"),
+        (usage or {}).get("completion_tokens"),
+        ordered,
+        error,
+        reply_model,
+    )
 
 
 def draft_evidence(metrics: dict, *, after_epoch: float = 0.0) -> dict:
     """Draft proposal/acceptance counters and decode TPS from engine request records."""
-    reqs = [r for r in metrics.get("requests", []) if float(r.get("time", 0)) >= after_epoch]
+    reqs = [
+        r for r in metrics.get("requests", []) if float(r.get("time", 0)) >= after_epoch
+    ]
     offered = sum(int(r.get("drafts_offered") or 0) for r in reqs)
     accepted = sum(int(r.get("drafts_accepted") or 0) for r in reqs)
-    decode = [float(r["decode_tok_s"]) for r in reqs if r.get("decode_tok_s") is not None]
-    prefill = [float(r["prompt_tokens"]) / (float(r["prompt_ms"]) / 1000.0)
-               for r in reqs if r.get("prompt_ms") and r.get("prompt_tokens")]
+    decode = [
+        float(r["decode_tok_s"]) for r in reqs if r.get("decode_tok_s") is not None
+    ]
+    prefill = [
+        float(r["prompt_tokens"]) / (float(r["prompt_ms"]) / 1000.0)
+        for r in reqs
+        if r.get("prompt_ms") and r.get("prompt_tokens")
+    ]
     return {
         "requests": len(reqs),
         "drafts_offered": offered,
@@ -277,9 +325,15 @@ def draft_evidence(metrics: dict, *, after_epoch: float = 0.0) -> dict:
 
 def engine_state(metrics: dict) -> dict:
     e = metrics.get("engine") or {}
-    return {"model": e.get("model"), "max_context": e.get("max_context"),
-            "context": e.get("context"), "spec": e.get("spec"), "kv": e.get("kv"),
-            "commit": e.get("commit"), "version": e.get("version")}
+    return {
+        "model": e.get("model"),
+        "max_context": e.get("max_context"),
+        "context": e.get("context"),
+        "spec": e.get("spec"),
+        "kv": e.get("kv"),
+        "commit": e.get("commit"),
+        "version": e.get("version"),
+    }
 
 
 def energy_wh(samples: list[tuple[float, float]]) -> float:
@@ -302,18 +356,28 @@ def percentile(values: list[float], pct: float) -> float | None:
 
 
 def latency_summary(durations: list[float]) -> dict:
-    return {"p50_s": percentile(durations, 50), "p95_s": percentile(durations, 95),
-            "max_s": round(max(durations), 3) if durations else None}
+    return {
+        "p50_s": percentile(durations, 50),
+        "p95_s": percentile(durations, 95),
+        "max_s": round(max(durations), 3) if durations else None,
+    }
 
 
 def gpu_probe(command: list[str] | None = None) -> dict:
     """One nvidia-smi sample: memory used, utilization, power draw."""
-    cmd = command or ["nvidia-smi", "--query-gpu=memory.used,utilization.gpu,power.draw",
-                      "--format=csv,noheader,nounits"]
+    cmd = command or [
+        "nvidia-smi",
+        "--query-gpu=memory.used,utilization.gpu,power.draw",
+        "--format=csv,noheader,nounits",
+    ]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
         mem, util, power = (x.strip() for x in out.splitlines()[0].split(","))
-        return {"mem_used_mib": int(mem), "util_pct": int(util), "power_w": float(power)}
+        return {
+            "mem_used_mib": int(mem),
+            "util_pct": int(util),
+            "power_w": float(power),
+        }
     except Exception:
         return {}
 
@@ -347,7 +411,9 @@ def stop_tree(proc: subprocess.Popen, *, sleep=time.sleep) -> int:
     return rc if rc is not None else -1
 
 
-def wait_ready(check, *, timeout_s: float, sleeper=time.sleep, interval: float = 1.0) -> bool:
+def wait_ready(
+    check, *, timeout_s: float, sleeper=time.sleep, interval: float = 1.0
+) -> bool:
     """Poll ``check()`` (raising when not ready) until it returns truthy or timeout."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:

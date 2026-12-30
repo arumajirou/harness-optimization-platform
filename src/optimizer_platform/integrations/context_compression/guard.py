@@ -17,8 +17,13 @@ from pathlib import Path
 
 MIN_BYTES = 1000
 _COMMIT = re.compile(rb"^commit ([0-9a-f]{40})\b.*$", re.MULTILINE)
-_PYTEST = re.compile(rb"^=+ (test session starts|FAILURES|ERRORS|short test summary info) =+\s*$", re.MULTILINE)
-_LOG_LINE = re.compile(rb"^\[?(\d{4}-\d\d-\d\d[T ]\d\d:\d\d|(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b)")
+_PYTEST = re.compile(
+    rb"^=+ (test session starts|FAILURES|ERRORS|short test summary info) =+\s*$",
+    re.MULTILINE,
+)
+_LOG_LINE = re.compile(
+    rb"^\[?(\d{4}-\d\d-\d\d[T ]\d\d:\d\d|(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b)"
+)
 _IMPORTANT = re.compile(
     rb"^E\s"
     rb"|^(FAILED|ERROR)\b"
@@ -48,7 +53,9 @@ def default_store() -> Path:
 
 
 def rtk_log(raw: bytes) -> bytes:
-    return subprocess.run(["rtk", "log"], input=raw, capture_output=True, timeout=10, check=True).stdout
+    return subprocess.run(
+        ["rtk", "log"], input=raw, capture_output=True, timeout=10, check=True
+    ).stdout
 
 
 def classify(raw: bytes) -> str | None:
@@ -67,15 +74,19 @@ def _commit_lines(raw: bytes) -> bytes:
     ends = [header.start() for header in headers[1:]] + [len(raw)]
     lines = []
     for header, end in zip(headers, ends):
-        subject = re.search(rb"^    (\S.*)$", raw[header.end():end], re.MULTILINE)
+        subject = re.search(rb"^    (\S.*)$", raw[header.end() : end], re.MULTILINE)
         lines.append(header[1] + (b" " + subject[1] if subject else b""))
     return b"\n".join(lines)
 
 
 def _with_important_lines(summary: bytes, raw: bytes) -> bytes:
-    candidates = dict.fromkeys(line.rstrip() for line in raw.splitlines() if _IMPORTANT.search(line))
+    candidates = dict.fromkeys(
+        line.rstrip() for line in raw.splitlines() if _IMPORTANT.search(line)
+    )
     missing = [line for line in candidates if line not in summary]
-    return b"\n".join([summary.rstrip(), *([b"[KEPT LINES]", *missing] if missing else [])])
+    return b"\n".join(
+        [summary.rstrip(), *([b"[KEPT LINES]", *missing] if missing else [])]
+    )
 
 
 def _save(raw: bytes, path: Path) -> None:
@@ -110,7 +121,11 @@ def reduce_output(
         return GuardResult(raw, "unrecognised")
     path = store / f"{hashlib.sha256(raw).hexdigest()}.raw"
     try:
-        body = _commit_lines(raw) if kind == "git_log" else _with_important_lines((summarize or rtk_log)(raw), raw)
+        body = (
+            _commit_lines(raw)
+            if kind == "git_log"
+            else _with_important_lines((summarize or rtk_log)(raw), raw)
+        )
         output = body + f"\n[full output: {path}]\n".encode()
         if len(output) >= len(raw):
             return GuardResult(raw, "not_smaller")

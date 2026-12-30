@@ -7,7 +7,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from optimizer_platform.contracts.benchmark import BenchmarkConfig, BenchmarkResult
-from optimizer_platform.integrations.benchmarks.execution import atomic_json, execute_steps
+from optimizer_platform.integrations.benchmarks.execution import (
+    atomic_json,
+    execute_steps,
+)
 from optimizer_platform.integrations.benchmarks.plans import build_plan
 from optimizer_platform.integrations.benchmarks.results import parse_results
 from optimizer_platform.modules.benchmarks.domain import summarize
@@ -37,7 +40,13 @@ def run_benchmark(config: BenchmarkConfig) -> BenchmarkResult:
             scores = parse_results(config.suite, path, metric=config.metric)
         except (ValueError, KeyError, TypeError) as exc:
             parse_error = str(exc)
-    result = summarize(config, scores, returncode=outcome.returncode or (2 if parse_error else 0), timed_out=outcome.timed_out, elapsed_seconds=outcome.elapsed_seconds)
+    result = summarize(
+        config,
+        scores,
+        returncode=outcome.returncode or (2 if parse_error else 0),
+        timed_out=outcome.timed_out,
+        elapsed_seconds=outcome.elapsed_seconds,
+    )
     if parse_error:
         result = replace(result, reasons=result.reasons + ("invalid_native_result",))
         atomic_json(config.run_dir / "parse-error.json", {"error": parse_error})

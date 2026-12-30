@@ -64,7 +64,9 @@ class OpenAICompatibleModelBackend:
         if parsed.query or parsed.fragment:
             raise ValueError("base_url must not contain a query or fragment")
         if not allow_external and parsed.hostname not in _LOOPBACK_HOSTS:
-            raise ValueError("external model endpoints require explicit allow_external opt-in")
+            raise ValueError(
+                "external model endpoints require explicit allow_external opt-in"
+            )
         selected_timeout = timeout_seconds if timeout_seconds is not None else timeout
         if (
             isinstance(selected_timeout, bool)
@@ -72,10 +74,16 @@ class OpenAICompatibleModelBackend:
             or selected_timeout <= 0
         ):
             raise ValueError("timeout must be positive")
-        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        if (
+            isinstance(max_attempts, bool)
+            or not isinstance(max_attempts, int)
+            or max_attempts < 1
+        ):
             raise ValueError("max_attempts must be a positive integer")
         if reasoning_policy and not reasoning_supported:
-            raise UnsupportedCapability("reasoning settings are not supported by this backend")
+            raise UnsupportedCapability(
+                "reasoning settings are not supported by this backend"
+            )
         if cost_resolver is not None and not callable(cost_resolver):
             raise TypeError("cost_resolver must be callable")
         self._base_url = base_url.rstrip("/")
@@ -120,7 +128,9 @@ class OpenAICompatibleModelBackend:
             raise ModelBackendError("provider returned invalid cost_micro_usd")
         return cost
 
-    def _cost(self, payload: dict[str, Any], usage: dict[str, Any]) -> tuple[int | None, str]:
+    def _cost(
+        self, payload: dict[str, Any], usage: dict[str, Any]
+    ) -> tuple[int | None, str]:
         if self._cost_resolver is not None:
             cost = self._validate_cost(self._cost_resolver(payload))
             return cost, "cost_resolver" if cost is not None else "unknown"
@@ -136,7 +146,8 @@ class OpenAICompatibleModelBackend:
             and isinstance(completion_tokens, int)
         ):
             return (
-                prompt_tokens * self._input_price + completion_tokens * self._output_price,
+                prompt_tokens * self._input_price
+                + completion_tokens * self._output_price,
                 "configured_token_pricing",
             )
         if usage:
@@ -148,12 +159,18 @@ class OpenAICompatibleModelBackend:
             payload = json.loads(body)
             content = payload["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise ModelBackendError("invalid chat-completions response; request state is unknown") from exc
+            raise ModelBackendError(
+                "invalid chat-completions response; request state is unknown"
+            ) from exc
         if not isinstance(content, str):
             raise ModelBackendError("unsupported non-text chat-completions content")
         raw_usage = payload.get("usage")
         usage = (
-            {key: raw_usage[key] for key in ("prompt_tokens", "completion_tokens", "total_tokens") if key in raw_usage}
+            {
+                key: raw_usage[key]
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                if key in raw_usage
+            }
             if isinstance(raw_usage, dict)
             else {}
         )
@@ -162,7 +179,11 @@ class OpenAICompatibleModelBackend:
         if not isinstance(response_model, str) or not response_model:
             response_model = model_ref
         raw_request_id = payload.get("id")
-        request_id = raw_request_id if isinstance(raw_request_id, str) and raw_request_id else None
+        request_id = (
+            raw_request_id
+            if isinstance(raw_request_id, str) and raw_request_id
+            else None
+        )
         return ModelResponse(
             text=content,
             model_ref=response_model,
@@ -324,7 +345,9 @@ class OpenAICompatibleModelBackend:
         if self._api_key_env is not None:
             api_key = os.environ.get(self._api_key_env)
             if not api_key:
-                raise RuntimeError(f"set {self._api_key_env} before calling the model backend")
+                raise RuntimeError(
+                    f"set {self._api_key_env} before calling the model backend"
+                )
             headers["Authorization"] = f"Bearer {api_key}"
         request = urllib.request.Request(
             self._base_url + "/chat/completions",
@@ -339,19 +362,32 @@ class OpenAICompatibleModelBackend:
                         return self._parse_stream(response, selected_model)
                     return self._parse_response(response.read(), selected_model)
             except urllib.error.HTTPError as exc:
-                raise ModelBackendError(f"model HTTP {exc.code}; request state is unknown") from exc
+                raise ModelBackendError(
+                    f"model HTTP {exc.code}; request state is unknown"
+                ) from exc
             except TimeoutError as exc:
-                raise ModelBackendError("model timeout; request state is unknown") from exc
+                raise ModelBackendError(
+                    "model timeout; request state is unknown"
+                ) from exc
             except urllib.error.URLError as exc:
                 if self._connection_refused(exc) and attempt + 1 < self._max_attempts:
                     continue
                 if self._connection_refused(exc):
-                    raise ModelBackendError("model connection refused; no request was accepted", retryable=True) from exc
-                raise ModelBackendError("model network error; request state is unknown") from exc
+                    raise ModelBackendError(
+                        "model connection refused; no request was accepted",
+                        retryable=True,
+                    ) from exc
+                raise ModelBackendError(
+                    "model network error; request state is unknown"
+                ) from exc
             except ConnectionRefusedError as exc:
                 if attempt + 1 < self._max_attempts:
                     continue
-                raise ModelBackendError("model connection refused; no request was accepted", retryable=True) from exc
+                raise ModelBackendError(
+                    "model connection refused; no request was accepted", retryable=True
+                ) from exc
             except OSError as exc:
-                raise ModelBackendError("model network error; request state is unknown") from exc
+                raise ModelBackendError(
+                    "model network error; request state is unknown"
+                ) from exc
         raise AssertionError("unreachable")

@@ -66,11 +66,15 @@ class Deployment:
     previous_hash: str | None = None
     generation: int = 0
 
-    def promote(self, candidate_hash: str, evaluated_hash: str, expected_generation: int) -> None:
+    def promote(
+        self, candidate_hash: str, evaluated_hash: str, expected_generation: int
+    ) -> None:
         if not candidate_hash or candidate_hash != evaluated_hash:
             raise CandidateModified("candidate hash differs from evaluated hash")
         if expected_generation != self.generation:
-            raise PromotionConflict(f"expected generation {expected_generation}, found {self.generation}")
+            raise PromotionConflict(
+                f"expected generation {expected_generation}, found {self.generation}"
+            )
         self.previous_hash = self.active_hash
         self.active_hash = candidate_hash
         self.generation += 1
@@ -79,7 +83,9 @@ class Deployment:
         """Restore the previous healthy version and optionally CAS the generation."""
 
         if expected_generation is not None and expected_generation != self.generation:
-            raise PromotionConflict(f"expected generation {expected_generation}, found {self.generation}")
+            raise PromotionConflict(
+                f"expected generation {expected_generation}, found {self.generation}"
+            )
         if self.previous_hash is None:
             raise ValueError("no previous version to roll back to")
         self.active_hash, self.previous_hash = self.previous_hash, None
@@ -117,11 +123,15 @@ class InMemoryCandidateRegistry:
                 generation=self._deployment.generation,
             )
 
-    def promote(self, candidate_hash: str, evaluated_hash: str, expected_generation: int) -> Deployment:
+    def promote(
+        self, candidate_hash: str, evaluated_hash: str, expected_generation: int
+    ) -> Deployment:
         with self._lock:
             if self.get(candidate_hash) is None:
                 raise KeyError(f"unknown candidate {candidate_hash}")
-            self._deployment.promote(candidate_hash, evaluated_hash, expected_generation)
+            self._deployment.promote(
+                candidate_hash, evaluated_hash, expected_generation
+            )
             return self.deployment()
 
     def rollback(self, expected_generation: int | None = None) -> Deployment:

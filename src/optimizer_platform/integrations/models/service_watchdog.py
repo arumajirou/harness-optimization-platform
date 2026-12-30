@@ -41,12 +41,18 @@ class WatchTarget:
         if not _NAME.fullmatch(self.name):
             raise ValueError("target name must be a short identifier")
         url = urlsplit(self.health_url)
-        if url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        if url.scheme != "http" or url.hostname not in {
+            "127.0.0.1",
+            "localhost",
+            "::1",
+        }:
             raise ValueError("health_url must be a loopback http URL")
         if isinstance(self.start_command, (str, bytes)) or not self.start_command:
             raise ValueError("start_command must be a non-empty argument list")
         if self.max_restarts < 0 or self.base_backoff_seconds < 0:
-            raise ValueError("max_restarts and base_backoff_seconds must be non-negative")
+            raise ValueError(
+                "max_restarts and base_backoff_seconds must be non-negative"
+            )
         object.__setattr__(self, "start_command", tuple(self.start_command))
 
 
@@ -72,7 +78,9 @@ def probe_http(url: str, timeout: float = 2.0) -> bool:
 def systemd_is_active(unit: str) -> bool:
     result = subprocess.run(
         ["systemctl", "--user", "is-active", "--quiet", unit],
-        check=False, capture_output=True, timeout=10,
+        check=False,
+        capture_output=True,
+        timeout=10,
     )
     return result.returncode == 0
 
@@ -81,8 +89,11 @@ def start_detached(command: Sequence[str]) -> None:
     """Start a command outside this process group; its output stays with the operator."""
 
     subprocess.Popen(
-        list(command), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL, start_new_session=True,
+        list(command),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
 
 
@@ -90,7 +101,10 @@ def load_watch_config(path: Path) -> tuple[Path, list[WatchTarget]]:
     values = json.loads(Path(path).read_text(encoding="utf-8"))
     if set(values) != {"state_dir", "targets"}:
         raise ValueError("watch config needs exactly state_dir and targets")
-    targets = [WatchTarget(**{**item, "start_command": tuple(item["start_command"])}) for item in values["targets"]]
+    targets = [
+        WatchTarget(**{**item, "start_command": tuple(item["start_command"])})
+        for item in values["targets"]
+    ]
     return Path(values["state_dir"]), targets
 
 
@@ -110,7 +124,12 @@ class ServiceWatchdog:
             raise ValueError("target names must be unique")
         self.state_dir = Path(state_dir)
         self.targets = {target.name: target for target in targets}
-        self.probe, self.start, self.is_active, self.clock = probe, start, is_active, clock
+        self.probe, self.start, self.is_active, self.clock = (
+            probe,
+            start,
+            is_active,
+            clock,
+        )
         self.state_dir.mkdir(parents=True, exist_ok=True)
         (self.state_dir / "intent").mkdir(exist_ok=True)
 
@@ -156,16 +175,24 @@ class ServiceWatchdog:
         if state.restarts >= target.max_restarts:
             state.gave_up = True
             self._save(target.name, state)
-            self._event(target.name, "gave_up", restarts=state.restarts,
-                        reason="restart limit reached; run `resume` after fixing the cause")
+            self._event(
+                target.name,
+                "gave_up",
+                restarts=state.restarts,
+                reason="restart limit reached; run `resume` after fixing the cause",
+            )
             return "gave_up"
         state.restarts += 1
-        state.next_allowed = now + target.base_backoff_seconds * 2 ** (state.restarts - 1)
+        state.next_allowed = now + target.base_backoff_seconds * 2 ** (
+            state.restarts - 1
+        )
         self._save(target.name, state)
         self._event(target.name, "restart_attempt", attempt=state.restarts)
         try:
             self.start(target.start_command)
-        except Exception as exc:  # the command itself may contain secrets; record only the type  # noqa: BLE001
+        except (
+            Exception
+        ) as exc:  # the command itself may contain secrets; record only the type  # noqa: BLE001
             self._event(target.name, "start_failed", error=type(exc).__name__)
             return "start_failed"
         return "restarted"
@@ -192,7 +219,9 @@ class ServiceWatchdog:
     def _save(self, name: str, state: _TargetState) -> None:
         path = self._state_path(name)
         temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(asdict(state), sort_keys=True), encoding="utf-8")
+        temporary.write_text(
+            json.dumps(asdict(state), sort_keys=True), encoding="utf-8"
+        )
         os.replace(temporary, path)
 
     def _event(self, name: str, kind: str, **fields: Any) -> None:

@@ -61,38 +61,88 @@ class BenchmarkConfig:
 
     def validate(self) -> None:
         for name in ("suite", "revision", "model", "output_dir"):
-            if not isinstance(getattr(self, name), str) or not getattr(self, name).strip():
+            if (
+                not isinstance(getattr(self, name), str)
+                or not getattr(self, name).strip()
+            ):
                 raise ValueError(f"{name} is required")
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}", self.run_id):
             raise ValueError("run_id must be a safe directory name")
-        if self.revision.lower() in {"main", "master", "latest", "head", "train", "test"}:
+        if self.revision.lower() in {
+            "main",
+            "master",
+            "latest",
+            "head",
+            "train",
+            "test",
+        }:
             raise ValueError("a pinned dataset/task revision is required")
-        if not self.task_ids or any(
-            not isinstance(t, str) or not t or any(c in t for c in "*?[]\x00")
-            for t in self.task_ids
-        ) or len(set(self.task_ids)) != len(self.task_ids):
+        if (
+            not self.task_ids
+            or any(
+                not isinstance(t, str) or not t or any(c in t for c in "*?[]\x00")
+                for t in self.task_ids
+            )
+            or len(set(self.task_ids)) != len(self.task_ids)
+        ):
             raise ValueError("task_ids must be non-empty unique explicit identifiers")
         for name in ("timeout_seconds", "request_timeout_seconds"):
             n = getattr(self, name)
-            if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) or n <= 0:
+            if (
+                isinstance(n, bool)
+                or not isinstance(n, (int, float))
+                or not math.isfinite(n)
+                or n <= 0
+            ):
                 raise ValueError(f"{name} must be finite and positive")
-        if isinstance(self.max_output_tokens, bool) or not isinstance(self.max_output_tokens, int) or self.max_output_tokens < 1:
+        if (
+            isinstance(self.max_output_tokens, bool)
+            or not isinstance(self.max_output_tokens, int)
+            or self.max_output_tokens < 1
+        ):
             raise ValueError("max_output_tokens must be a positive integer")
-        if isinstance(self.temperature, bool) or not isinstance(self.temperature, (int, float)) or not math.isfinite(self.temperature) or not 0 <= self.temperature <= 2:
+        if (
+            isinstance(self.temperature, bool)
+            or not isinstance(self.temperature, (int, float))
+            or not math.isfinite(self.temperature)
+            or not 0 <= self.temperature <= 2
+        ):
             raise ValueError("temperature must be between 0 and 2")
         for endpoint in (self.endpoint, self.judge_endpoint):
             if endpoint is None:
                 continue
             parsed = urlparse(endpoint)
-            if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"127.0.0.1", "localhost", "::1"} or parsed.username or parsed.password or parsed.query or parsed.fragment:
-                raise ValueError("benchmark model endpoint must be credential-free loopback HTTP(S)")
+            if (
+                parsed.scheme not in {"http", "https"}
+                or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+                or parsed.username
+                or parsed.password
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError(
+                    "benchmark model endpoint must be credential-free loopback HTTP(S)"
+                )
         if not isinstance(self.allow_model_calls, bool):
             raise ValueError("allow_model_calls must be boolean")
-        if self.reasoning_effort not in {None, "none", "low", "medium", "high", "xhigh"}:
+        if self.reasoning_effort not in {
+            None,
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+        }:
             raise ValueError("unsupported reasoning_effort")
         if not isinstance(self.metadata, dict):
             raise ValueError("metadata must be an object")
-        if any(any(s in str(k).lower() for s in ("secret", "password", "api_key", "authorization")) for k in self.metadata):
+        if any(
+            any(
+                s in str(k).lower()
+                for s in ("secret", "password", "api_key", "authorization")
+            )
+            for k in self.metadata
+        ):
             raise ValueError("credentials do not belong in benchmark metadata")
 
     @property
@@ -115,9 +165,18 @@ class TaskScore:
     def __post_init__(self) -> None:
         if not self.task_id:
             raise ValueError("task_id is required")
-        if self.score is not None and (isinstance(self.score, bool) or not isinstance(self.score, (int, float)) or not math.isfinite(self.score) or not 0 <= self.score <= 1):
+        if self.score is not None and (
+            isinstance(self.score, bool)
+            or not isinstance(self.score, (int, float))
+            or not math.isfinite(self.score)
+            or not 0 <= self.score <= 1
+        ):
             raise ValueError("score must be a finite number between zero and one")
-        if self.cost_micro_usd is not None and (isinstance(self.cost_micro_usd, bool) or not isinstance(self.cost_micro_usd, int) or self.cost_micro_usd < 0):
+        if self.cost_micro_usd is not None and (
+            isinstance(self.cost_micro_usd, bool)
+            or not isinstance(self.cost_micro_usd, int)
+            or self.cost_micro_usd < 0
+        ):
             raise ValueError("cost_micro_usd must be a nonnegative integer or unknown")
 
 

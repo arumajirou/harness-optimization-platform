@@ -221,7 +221,9 @@ def _dumps(value: Any) -> str:
 def _cost_from_dict(value: Any) -> CostBreakdown | None:
     if value is None:
         return None
-    return CostBreakdown(**{key: value.get(key) for key in CostBreakdown.__dataclass_fields__})
+    return CostBreakdown(
+        **{key: value.get(key) for key in CostBreakdown.__dataclass_fields__}
+    )
 
 
 def _report_from_dict(value: dict[str, Any]) -> EvaluationReport:
@@ -234,7 +236,9 @@ def _report_from_dict(value: dict[str, Any]) -> EvaluationReport:
 
 def _result_from_dict(value: dict[str, Any]) -> ExecutionResult:
     data = dict(value)
-    data["cost_breakdown"] = _cost_from_dict(data.get("cost_breakdown")) or CostBreakdown.from_total(None)
+    data["cost_breakdown"] = _cost_from_dict(
+        data.get("cost_breakdown")
+    ) or CostBreakdown.from_total(None)
     data["evidence_refs"] = tuple(data.get("evidence_refs", ()))
     return ExecutionResult(**data)
 
@@ -252,7 +256,9 @@ class SqliteStore:
         if "reservation_id" not in trial_columns:
             self._conn.execute("ALTER TABLE trials ADD COLUMN reservation_id TEXT")
         if "environment_revision" not in trial_columns:
-            self._conn.execute("ALTER TABLE trials ADD COLUMN environment_revision TEXT")
+            self._conn.execute(
+                "ALTER TABLE trials ADD COLUMN environment_revision TEXT"
+            )
         self._conn.commit()
         self._lock = threading.RLock()
 
@@ -291,7 +297,11 @@ class SqliteStore:
                 "INSERT INTO deployments (id, active_hash, previous_hash, generation) VALUES (1, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET active_hash=excluded.active_hash,"
                 " previous_hash=excluded.previous_hash, generation=excluded.generation",
-                (deployment.active_hash, deployment.previous_hash, deployment.generation),
+                (
+                    deployment.active_hash,
+                    deployment.previous_hash,
+                    deployment.generation,
+                ),
             )
             self._conn.commit()
 
@@ -329,9 +339,17 @@ class SqliteStore:
                 ),
             )
 
-    def finalize_trial(self, trial_id: str, status: str, actual_cost: int | None) -> None:
+    def finalize_trial(
+        self, trial_id: str, status: str, actual_cost: int | None
+    ) -> None:
         terminal = {"SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED"}
-        allowed = terminal | {"PENDING", "RESERVED", "RUNNING", "EXECUTION_UNCERTAIN", "BILLING_UNCERTAIN"}
+        allowed = terminal | {
+            "PENDING",
+            "RESERVED",
+            "RUNNING",
+            "EXECUTION_UNCERTAIN",
+            "BILLING_UNCERTAIN",
+        }
         if status not in allowed:
             raise TrialError(f"invalid trial status {status}")
         with self._write():
@@ -452,7 +470,8 @@ class SqliteStore:
             "status": row[10],
         }
         detail_row = self._conn.execute(
-            "SELECT details_json FROM experiment_details WHERE experiment_id = ?", (experiment_id,)
+            "SELECT details_json FROM experiment_details WHERE experiment_id = ?",
+            (experiment_id,),
         ).fetchone()
         if detail_row:
             result.update(json.loads(detail_row[0]))
@@ -470,7 +489,8 @@ class SqliteStore:
             ).fetchone()
             if row is None:
                 exists = self._conn.execute(
-                    "SELECT 1 FROM experiments WHERE experiment_id = ?", (experiment_id,)
+                    "SELECT 1 FROM experiments WHERE experiment_id = ?",
+                    (experiment_id,),
                 ).fetchone()
                 if exists is None:
                     raise KeyError(f"unknown experiment {experiment_id}")
@@ -505,7 +525,9 @@ class SqliteStore:
             created_at=row[8],
         )
 
-    def get_study_binding(self, experiment_id: str, optimizer_id: str) -> StudyBinding | None:
+    def get_study_binding(
+        self, experiment_id: str, optimizer_id: str
+    ) -> StudyBinding | None:
         row = self._conn.execute(
             self._BINDING_SELECT + " WHERE experiment_id = ? AND optimizer_id = ?",
             (experiment_id, optimizer_id),
@@ -672,8 +694,7 @@ class SqliteStore:
             raise ValueError(f"invalid trial binding state {state}")
         with self._write():
             row = self._conn.execute(
-                self._trial_binding_select()
-                + " WHERE binding_id = ? AND revision = ?",
+                self._trial_binding_select() + " WHERE binding_id = ? AND revision = ?",
                 (binding_id, expected_revision),
             ).fetchone()
             if row is None:
@@ -831,7 +852,11 @@ class SqliteStore:
         ).fetchone()
         if row is None:
             return None
-        return {"content_hash": row[0], "payload": json.loads(row[1]), "created_at": row[2]}
+        return {
+            "content_hash": row[0],
+            "payload": json.loads(row[1]),
+            "created_at": row[2],
+        }
 
     # --- legacy budget implementation (superseded below) ---
 
@@ -840,7 +865,8 @@ class SqliteStore:
             raise BudgetError("reservation must be positive")
         with self._lock:
             limit = self._conn.execute(
-                "SELECT budget_limit FROM experiments WHERE experiment_id = ?", (experiment_id,)
+                "SELECT budget_limit FROM experiments WHERE experiment_id = ?",
+                (experiment_id,),
             ).fetchone()[0]
             open_total = self._conn.execute(
                 "SELECT COALESCE(SUM(amount_micro_usd), 0) FROM budget_reservations"
@@ -861,7 +887,9 @@ class SqliteStore:
             self._conn.commit()
             return reservation_id
 
-    def _legacy_settle_reservation(self, experiment_id: str, reservation_id: str, actual_micro_usd: int) -> None:
+    def _legacy_settle_reservation(
+        self, experiment_id: str, reservation_id: str, actual_micro_usd: int
+    ) -> None:
         if actual_micro_usd < 0:
             raise BudgetError("actual cost must be non-negative")
         with self._lock:
@@ -919,13 +947,15 @@ class SqliteStore:
         """Insert a reservation using the caller's open transaction."""
 
         row = self._conn.execute(
-            "SELECT budget_limit FROM experiments WHERE experiment_id = ?", (experiment_id,)
+            "SELECT budget_limit FROM experiments WHERE experiment_id = ?",
+            (experiment_id,),
         ).fetchone()
         if row is None:
             raise KeyError(f"unknown experiment {experiment_id}")
         open_total = self._conn.execute(
             "SELECT COALESCE(SUM(amount_micro_usd), 0) FROM budget_reservations"
-            " WHERE experiment_id = ? AND settled = 0", (experiment_id,)
+            " WHERE experiment_id = ? AND settled = 0",
+            (experiment_id,),
         ).fetchone()[0]
         settled = self._conn.execute(
             "SELECT COALESCE(settled_total, 0) FROM budget_settlements WHERE experiment_id = ?",
@@ -940,12 +970,17 @@ class SqliteStore:
             (reservation_id, experiment_id, amount_micro_usd),
         )
         self._conn.execute(
-            "INSERT INTO budget_reservation_details VALUES (?, NULL, 0)", (reservation_id,)
+            "INSERT INTO budget_reservation_details VALUES (?, NULL, 0)",
+            (reservation_id,),
         )
         return reservation_id
 
     def reserve(self, experiment_id: str, amount_micro_usd: int) -> str:
-        if isinstance(amount_micro_usd, bool) or not isinstance(amount_micro_usd, int) or amount_micro_usd <= 0:
+        if (
+            isinstance(amount_micro_usd, bool)
+            or not isinstance(amount_micro_usd, int)
+            or amount_micro_usd <= 0
+        ):
             raise BudgetError("reservation must be a positive integer")
         with self._write():
             return self._reserve_in_transaction(experiment_id, amount_micro_usd)
@@ -966,7 +1001,11 @@ class SqliteStore:
     ) -> str:
         """Atomically reserve budget and persist the durable execution intent."""
 
-        if isinstance(amount_micro_usd, bool) or not isinstance(amount_micro_usd, int) or amount_micro_usd <= 0:
+        if (
+            isinstance(amount_micro_usd, bool)
+            or not isinstance(amount_micro_usd, int)
+            or amount_micro_usd <= 0
+        ):
             raise BudgetError("reservation must be a positive integer")
         if request is not None and (
             request.idempotency_key != idempotency_key
@@ -977,7 +1016,9 @@ class SqliteStore:
         ):
             raise ValueError("execution request does not match trial identity")
         with self._write():
-            reservation_id = self._reserve_in_transaction(experiment_id, amount_micro_usd)
+            reservation_id = self._reserve_in_transaction(
+                experiment_id, amount_micro_usd
+            )
             if request is not None:
                 request = replace(request, reservation_id=reservation_id)
                 self._conn.execute(
@@ -1016,17 +1057,20 @@ class SqliteStore:
 
         with self._write():
             row = self._conn.execute(
-                "SELECT reservation_id FROM trials WHERE trial_id = ? AND status = 'RUNNING'", (trial_id,)
+                "SELECT reservation_id FROM trials WHERE trial_id = ? AND status = 'RUNNING'",
+                (trial_id,),
             ).fetchone()
             if row is None or row[0] is None:
                 raise TrialError(f"trial {trial_id} is not running with a reservation")
             released = self._conn.execute(
-                "DELETE FROM budget_reservations WHERE reservation_id = ? AND settled = 0", (row[0],)
+                "DELETE FROM budget_reservations WHERE reservation_id = ? AND settled = 0",
+                (row[0],),
             )
             if released.rowcount == 0:
                 raise BudgetError("unknown or already-settled reservation")
             self._conn.execute(
-                "DELETE FROM budget_reservation_details WHERE reservation_id = ?", (row[0],)
+                "DELETE FROM budget_reservation_details WHERE reservation_id = ?",
+                (row[0],),
             )
             self._conn.execute(
                 "UPDATE trials SET status = 'START_FAILED', reservation_id = NULL WHERE trial_id = ?",
@@ -1040,11 +1084,16 @@ class SqliteStore:
     def restart_trial(self, trial_id: str, amount_micro_usd: int) -> str:
         """Atomically reserve budget again for a trial whose start failed."""
 
-        if isinstance(amount_micro_usd, bool) or not isinstance(amount_micro_usd, int) or amount_micro_usd <= 0:
+        if (
+            isinstance(amount_micro_usd, bool)
+            or not isinstance(amount_micro_usd, int)
+            or amount_micro_usd <= 0
+        ):
             raise BudgetError("reservation must be a positive integer")
         with self._write():
             row = self._conn.execute(
-                "SELECT experiment_id FROM trials WHERE trial_id = ? AND status = 'START_FAILED'", (trial_id,)
+                "SELECT experiment_id FROM trials WHERE trial_id = ? AND status = 'START_FAILED'",
+                (trial_id,),
             ).fetchone()
             if row is None:
                 raise TrialError(f"trial {trial_id} is not waiting for a restart")
@@ -1072,7 +1121,12 @@ class SqliteStore:
     def add_reservation(self, experiment_id: str, amount_micro_usd: int) -> str:
         return self.reserve(experiment_id, amount_micro_usd)
 
-    def settle(self, reservation_id: str, actual_micro_usd: int | None, experiment_id: str | None = None) -> None:
+    def settle(
+        self,
+        reservation_id: str,
+        actual_micro_usd: int | None,
+        experiment_id: str | None = None,
+    ) -> None:
         if actual_micro_usd is not None and (
             isinstance(actual_micro_usd, bool)
             or not isinstance(actual_micro_usd, int)
@@ -1083,7 +1137,8 @@ class SqliteStore:
             row = self._conn.execute(
                 "SELECT r.experiment_id, r.amount_micro_usd, r.settled, e.budget_limit"
                 " FROM budget_reservations r JOIN experiments e ON e.experiment_id = r.experiment_id"
-                " WHERE r.reservation_id = ?", (reservation_id,)
+                " WHERE r.reservation_id = ?",
+                (reservation_id,),
             ).fetchone()
             if row is None or (experiment_id is not None and row[0] != experiment_id):
                 raise BudgetError("unknown reservation")
@@ -1092,7 +1147,8 @@ class SqliteStore:
             if actual_micro_usd is None:
                 self._conn.execute(
                     "INSERT INTO budget_reservation_details VALUES (?, NULL, 1)"
-                    " ON CONFLICT(reservation_id) DO UPDATE SET unknown = 1", (reservation_id,)
+                    " ON CONFLICT(reservation_id) DO UPDATE SET unknown = 1",
+                    (reservation_id,),
                 )
                 return
             other_open = self._conn.execute(
@@ -1101,7 +1157,8 @@ class SqliteStore:
                 (row[0], reservation_id),
             ).fetchone()[0]
             settled_row = self._conn.execute(
-                "SELECT COALESCE(settled_total, 0) FROM budget_settlements WHERE experiment_id = ?", (row[0],)
+                "SELECT COALESCE(settled_total, 0) FROM budget_settlements WHERE experiment_id = ?",
+                (row[0],),
             ).fetchone()
             settled_total = settled_row[0] if settled_row else 0
             over_limit_rejected = False
@@ -1124,10 +1181,12 @@ class SqliteStore:
                 over_limit_rejected = True
             if not over_limit_rejected:
                 self._conn.execute(
-                    "UPDATE budget_reservations SET settled = 1 WHERE reservation_id = ?", (reservation_id,)
+                    "UPDATE budget_reservations SET settled = 1 WHERE reservation_id = ?",
+                    (reservation_id,),
                 )
                 self._conn.execute(
-                    "DELETE FROM budget_debts WHERE reservation_id = ?", (reservation_id,)
+                    "DELETE FROM budget_debts WHERE reservation_id = ?",
+                    (reservation_id,),
                 )
                 self._conn.execute(
                     "INSERT INTO budget_reservation_details VALUES (?, ?, 0)"
@@ -1146,10 +1205,14 @@ class SqliteStore:
         if over_limit_rejected:
             raise BudgetError("actual cost exceeds experiment budget limit")
 
-    def settle_reservation(self, experiment_id: str, reservation_id: str, actual_micro_usd: int | None) -> None:
+    def settle_reservation(
+        self, experiment_id: str, reservation_id: str, actual_micro_usd: int | None
+    ) -> None:
         self.settle(reservation_id, actual_micro_usd, experiment_id)
 
-    def hold_unknown(self, reservation_id: str, reason: str = "unknown_billing") -> None:
+    def hold_unknown(
+        self, reservation_id: str, reason: str = "unknown_billing"
+    ) -> None:
         with self._write():
             cur = self._conn.execute(
                 "UPDATE budget_reservation_details SET unknown = 1"
@@ -1183,7 +1246,8 @@ class SqliteStore:
         row = self._conn.execute(
             "SELECT c.payload, l.parent_hash, l.optimizer_source FROM candidates c"
             " LEFT JOIN candidate_lineage l ON l.content_hash = c.content_hash"
-            " WHERE c.content_hash = ?", (content_hash,)
+            " WHERE c.content_hash = ?",
+            (content_hash,),
         ).fetchone()
         if row is None:
             return None
@@ -1200,20 +1264,26 @@ class SqliteStore:
     def active(self) -> str | None:
         return self.load_deployment().active_hash
 
-    def promote(self, candidate_hash: str, evaluated_hash: str, expected_generation: int) -> Deployment:
+    def promote(
+        self, candidate_hash: str, evaluated_hash: str, expected_generation: int
+    ) -> Deployment:
         with self._write():
             row = self._conn.execute(
-                "SELECT payload FROM candidates WHERE content_hash = ?", (candidate_hash,)
+                "SELECT payload FROM candidates WHERE content_hash = ?",
+                (candidate_hash,),
             ).fetchone()
             if row is None:
                 raise KeyError(f"unknown candidate {candidate_hash}")
             if canonical_hash(json.loads(row[0])) != candidate_hash:
                 raise CandidateModified("stored candidate payload hash mismatch")
             current = self.load_deployment()
-            updated = Deployment(current.active_hash, current.previous_hash, current.generation)
+            updated = Deployment(
+                current.active_hash, current.previous_hash, current.generation
+            )
             updated.promote(candidate_hash, evaluated_hash, expected_generation)
             evaluation_rows = self._conn.execute(
-                "SELECT report_json FROM evaluations WHERE candidate_hash = ?", (candidate_hash,)
+                "SELECT report_json FROM evaluations WHERE candidate_hash = ?",
+                (candidate_hash,),
             ).fetchall()
             has_passing_evaluation = any(
                 (report := _report_from_dict(json.loads(row[0]))).gate_status == "PASS"
@@ -1225,9 +1295,13 @@ class SqliteStore:
             )
             baseline_bootstrap = False
             if current.active_hash is None and current.generation == 0:
-                baseline_bootstrap = self._conn.execute(
-                    "SELECT 1 FROM experiments WHERE baseline_hash = ?", (candidate_hash,)
-                ).fetchone() is not None
+                baseline_bootstrap = (
+                    self._conn.execute(
+                        "SELECT 1 FROM experiments WHERE baseline_hash = ?",
+                        (candidate_hash,),
+                    ).fetchone()
+                    is not None
+                )
             if not has_passing_evaluation and not baseline_bootstrap:
                 raise ValueError("candidate has no passing evaluation")
             self._conn.execute(
@@ -1238,14 +1312,22 @@ class SqliteStore:
             )
             self._conn.execute(
                 "INSERT INTO promotions (generation, action, from_hash, to_hash, created_at) VALUES (?, ?, ?, ?, ?)",
-                (updated.generation, "promote", current.active_hash, updated.active_hash, _utcnow()),
+                (
+                    updated.generation,
+                    "promote",
+                    current.active_hash,
+                    updated.active_hash,
+                    _utcnow(),
+                ),
             )
             return updated
 
     def rollback(self, expected_generation: int | None = None) -> Deployment:
         with self._write():
             current = self.load_deployment()
-            updated = Deployment(current.active_hash, current.previous_hash, current.generation)
+            updated = Deployment(
+                current.active_hash, current.previous_hash, current.generation
+            )
             updated.rollback(expected_generation)
             self._conn.execute(
                 "INSERT INTO deployments (id, active_hash, previous_hash, generation) VALUES (1, ?, ?, ?)"
@@ -1255,11 +1337,19 @@ class SqliteStore:
             )
             self._conn.execute(
                 "INSERT INTO promotions (generation, action, from_hash, to_hash, created_at) VALUES (?, ?, ?, ?, ?)",
-                (updated.generation, "rollback", current.active_hash, updated.active_hash, _utcnow()),
+                (
+                    updated.generation,
+                    "rollback",
+                    current.active_hash,
+                    updated.active_hash,
+                    _utcnow(),
+                ),
             )
             return updated
 
-    def save_evaluation(self, experiment_id: str, candidate_hash: str, report: EvaluationReport) -> None:
+    def save_evaluation(
+        self, experiment_id: str, candidate_hash: str, report: EvaluationReport
+    ) -> None:
         if report.candidate_hash not in (None, candidate_hash):
             raise ValueError("evaluation candidate hash mismatch")
         if report.gate_status == "PASS" and report.candidate_hash != candidate_hash:
@@ -1271,7 +1361,9 @@ class SqliteStore:
                 (experiment_id, candidate_hash, _dumps(report), _utcnow()),
             )
 
-    def get_evaluation(self, experiment_id: str, candidate_hash: str) -> EvaluationReport | None:
+    def get_evaluation(
+        self, experiment_id: str, candidate_hash: str
+    ) -> EvaluationReport | None:
         row = self._conn.execute(
             "SELECT report_json FROM evaluations WHERE experiment_id = ? AND candidate_hash = ?",
             (experiment_id, candidate_hash),
@@ -1297,7 +1389,8 @@ class SqliteStore:
 
     def get_execution(self, idempotency_key: str) -> ExecutionResult | None:
         row = self._conn.execute(
-            "SELECT result_json FROM trial_executions WHERE idempotency_key = ?", (idempotency_key,)
+            "SELECT result_json FROM trial_executions WHERE idempotency_key = ?",
+            (idempotency_key,),
         ).fetchone()
         return _result_from_dict(json.loads(row[0])) if row else None
 
@@ -1336,8 +1429,14 @@ class SqliteStore:
             ).fetchone()
             if row is None or row[0]:
                 raise BudgetError("unknown or already-settled reservation")
-            self._conn.execute("DELETE FROM budget_reservation_details WHERE reservation_id = ?", (reservation_id,))
-            self._conn.execute("DELETE FROM budget_reservations WHERE reservation_id = ?", (reservation_id,))
+            self._conn.execute(
+                "DELETE FROM budget_reservation_details WHERE reservation_id = ?",
+                (reservation_id,),
+            )
+            self._conn.execute(
+                "DELETE FROM budget_reservations WHERE reservation_id = ?",
+                (reservation_id,),
+            )
 
     def get_execution_intent(self, idempotency_key: str) -> ExecutionIntent | None:
         row = self._conn.execute(
@@ -1356,7 +1455,14 @@ class SqliteStore:
         )
 
     def mark_execution_intent(self, idempotency_key: str, dispatch_state: str) -> None:
-        allowed = {"PENDING", "DISPATCHING", "DISPATCHED", "COMPLETED", "UNCERTAIN", "START_FAILED"}
+        allowed = {
+            "PENDING",
+            "DISPATCHING",
+            "DISPATCHED",
+            "COMPLETED",
+            "UNCERTAIN",
+            "START_FAILED",
+        }
         if dispatch_state not in allowed:
             raise ValueError("invalid execution intent state")
         with self._write():
@@ -1372,7 +1478,13 @@ class SqliteStore:
         with self._write():
             self._conn.execute(
                 "INSERT INTO events (event_id, experiment_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?)",
-                (event_id, event.experiment_id, event.kind, _dumps(event.payload), _utcnow()),
+                (
+                    event_id,
+                    event.experiment_id,
+                    event.kind,
+                    _dumps(event.payload),
+                    _utcnow(),
+                ),
             )
 
     def append(self, event: Event) -> None:
@@ -1390,7 +1502,9 @@ class SqliteStore:
 
     # --- promotion history ---
 
-    def record_promotion(self, generation: int, action: str, from_hash: str | None, to_hash: str | None) -> None:
+    def record_promotion(
+        self, generation: int, action: str, from_hash: str | None, to_hash: str | None
+    ) -> None:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO promotions (generation, action, from_hash, to_hash, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -1403,7 +1517,13 @@ class SqliteStore:
             "SELECT generation, action, from_hash, to_hash, created_at FROM promotions ORDER BY id"
         ).fetchall()
         return [
-            {"generation": r[0], "action": r[1], "from_hash": r[2], "to_hash": r[3], "created_at": r[4]}
+            {
+                "generation": r[0],
+                "action": r[1],
+                "from_hash": r[2],
+                "to_hash": r[3],
+                "created_at": r[4],
+            }
             for r in rows
         ]
 

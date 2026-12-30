@@ -185,7 +185,9 @@ def test_over_limit_settlement_records_debt_and_suppresses_new_reservations(
 
     # Measured overage: actual 90 > reserved 80 and the settlement would
     # exceed the limit (0 + 90 + 20 open > 100).
-    with pytest.raises(BudgetError, match="actual cost exceeds experiment budget limit"):
+    with pytest.raises(
+        BudgetError, match="actual cost exceeds experiment budget limit"
+    ):
         store.settle(first, 90)
 
     snapshot = store.budget_snapshot("e")
@@ -211,7 +213,9 @@ def test_debt_displayed_in_budget_snapshot_and_cleared_on_later_settle(
     held = store.reserve("e", 80)
     blocker = store.reserve("e", 20)
 
-    with pytest.raises(BudgetError, match="actual cost exceeds experiment budget limit"):
+    with pytest.raises(
+        BudgetError, match="actual cost exceeds experiment budget limit"
+    ):
         store.settle(held, 90)  # debt 10 on `held`
     assert store.budget_snapshot("e")["debts"] == {held: 10}
 
@@ -233,7 +237,9 @@ def test_debt_displayed_in_budget_snapshot_and_cleared_on_later_settle(
 # --- row 1: SQLITE_FULL at reserve_trial -------------------------------------
 
 
-def test_sqlite_full_reserve_trial_rolls_back_entire_transaction(tmp_path: Path) -> None:
+def test_sqlite_full_reserve_trial_rolls_back_entire_transaction(
+    tmp_path: Path,
+) -> None:
     store = SqliteStore(tmp_path / "full-reserve.sqlite")
     _simple_experiment(store, limit=10**12)
     padded = _fill_table(store, "budget_reservations", lambda: store.reserve("e", 1))
@@ -337,7 +343,11 @@ def test_sqlite_full_promote_leaves_generation_unchanged(tmp_path: Path) -> None
     )
     store.promote(spec["baseline_hash"], spec["baseline_hash"], 0)  # bootstrap gen 1
 
-    _fill_table(store, "promotions", lambda: store.record_promotion(1, "promote", "y" * 64, "z" * 64))
+    _fill_table(
+        store,
+        "promotions",
+        lambda: store.record_promotion(1, "promote", "y" * 64, "z" * 64),
+    )
     deployment_before = store.load_deployment()
     promotions_before = store.list_promotions()
     assert deployment_before.generation == 1
@@ -377,7 +387,9 @@ def test_capacity_limit_large_write_rolls_back(tmp_path: Path) -> None:
         assert store._conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     finally:
         _unfreeze(store)
-    store.record_event(Event(experiment_id="e", kind="small", payload={"blob": "x" * 10}))
+    store.record_event(
+        Event(experiment_id="e", kind="small", payload={"blob": "x" * 10})
+    )
     assert len(store.list_events("e")) == 1
     store.close()
 
@@ -420,7 +432,9 @@ def test_crash_after_reserve_resume_holds_for_reconciliation(tmp_path: Path) -> 
 
     # Resume on the same store: the un-dispatched candidate is held for
     # reconciliation - no re-dispatch, no second reservation, no settlement.
-    resumed_runner = RecordingRunner(tmp_path / "ws-resume", allowed_commands={_command()})
+    resumed_runner = RecordingRunner(
+        tmp_path / "ws-resume", allowed_commands={_command()}
+    )
     result = _application(store, resumed_runner).run_executable("e")
     assert result.gate_status == "INCONCLUSIVE"
     assert "execution_reconciliation_required" in result.reasons
@@ -582,7 +596,9 @@ def test_concurrent_reservations_and_settlements_keep_budget(tmp_path: Path) -> 
 # --- row 13: stale backup restore after the live DB progressed ----------------
 
 
-def test_old_backup_restore_after_progress_does_not_duplicate_work(tmp_path: Path) -> None:
+def test_old_backup_restore_after_progress_does_not_duplicate_work(
+    tmp_path: Path,
+) -> None:
     db = tmp_path / "old-backup.sqlite"
     backup = tmp_path / "old-backup.sqlite.bak"
     retired = tmp_path / "retired-original.sqlite"
@@ -595,7 +611,9 @@ def test_old_backup_restore_after_progress_does_not_duplicate_work(tmp_path: Pat
     # The backup B1 captured the baseline-settled state (candidate untouched).
 
     # The live database then progresses past the backup: full run, promotion.
-    continued = RecordingRunner(tmp_path / "ws-continued", allowed_commands={_command()})
+    continued = RecordingRunner(
+        tmp_path / "ws-continued", allowed_commands={_command()}
+    )
     full = _application(store, continued).run_executable("e")
     assert full.gate_status == "PASS" and full.promoted
     assert store.load_deployment().generation == 2
@@ -613,7 +631,9 @@ def test_old_backup_restore_after_progress_does_not_duplicate_work(tmp_path: Pat
     assert reopened.budget_snapshot("e")["settled_total"] == 200
     assert reopened.list_trials("e") == []
 
-    resumed_runner = RecordingRunner(tmp_path / "ws-resumed", allowed_commands={_command()})
+    resumed_runner = RecordingRunner(
+        tmp_path / "ws-resumed", allowed_commands={_command()}
+    )
     result = _application(reopened, resumed_runner).run_executable("e")
     # Resuming from the stale backup redoes no baseline work and no
     # settlement: the candidate runs once per task, rows and generation stay
@@ -657,10 +677,18 @@ def test_hypothesis_budget_operation_sequences_preserve_invariants(data: Any) ->
         )
     )
     amounts = data.draw(
-        st.lists(st.integers(min_value=1, max_value=_HYPOTHESIS_LIMIT), min_size=len(plan), max_size=len(plan))
+        st.lists(
+            st.integers(min_value=1, max_value=_HYPOTHESIS_LIMIT),
+            min_size=len(plan),
+            max_size=len(plan),
+        )
     )
     actuals = data.draw(
-        st.lists(st.integers(min_value=0, max_value=2 * _HYPOTHESIS_LIMIT), min_size=len(plan), max_size=len(plan))
+        st.lists(
+            st.integers(min_value=0, max_value=2 * _HYPOTHESIS_LIMIT),
+            min_size=len(plan),
+            max_size=len(plan),
+        )
     )
 
     with tempfile.TemporaryDirectory() as directory:
@@ -686,11 +714,16 @@ def test_hypothesis_budget_operation_sequences_preserve_invariants(data: Any) ->
         for kind, amount, actual in zip(plan, amounts, actuals):
             target = next(iter(open_amounts), None)
             if kind == "reserve":
-                if settled_total + sum(open_amounts.values()) + amount <= _HYPOTHESIS_LIMIT:
+                if (
+                    settled_total + sum(open_amounts.values()) + amount
+                    <= _HYPOTHESIS_LIMIT
+                ):
                     reservation_id = store.reserve("e", amount)
                     open_amounts[reservation_id] = amount
                 else:
-                    with pytest.raises(BudgetError, match="reservation exceeds budget limit"):
+                    with pytest.raises(
+                        BudgetError, match="reservation exceeds budget limit"
+                    ):
                         store.reserve("e", amount)
             elif target is None:
                 continue  # nothing to act on; the sequence stays valid
@@ -704,7 +737,9 @@ def test_hypothesis_budget_operation_sequences_preserve_invariants(data: Any) ->
                     unknown.discard(target)
                     debt.pop(target, None)  # a successful settlement clears the debt
                 else:
-                    with pytest.raises(BudgetError, match="actual cost exceeds experiment budget limit"):
+                    with pytest.raises(
+                        BudgetError, match="actual cost exceeds experiment budget limit"
+                    ):
                         store.settle(target, actual)
                     # Rejected: the reservation stays held and the measured
                     # overage is recorded as debt without truncation.

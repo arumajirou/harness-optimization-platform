@@ -15,9 +15,11 @@ def _command(role: str, log: Path) -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        ("import sys; from pathlib import Path; "
-        "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); "
-        "print(sys.argv[2])"),
+        (
+            "import sys; from pathlib import Path; "
+            "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); "
+            "print(sys.argv[2])"
+        ),
         str(log),
         role,
     )
@@ -27,9 +29,11 @@ def _slow_command(role: str, log: Path) -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        ("import sys,time; from pathlib import Path; "
-        "time.sleep(0.2); p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); "
-        "print(sys.argv[2])"),
+        (
+            "import sys,time; from pathlib import Path; "
+            "time.sleep(0.2); p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); "
+            "print(sys.argv[2])"
+        ),
         str(log),
         role,
     )
@@ -39,16 +43,20 @@ def _step_command(step_id: str, log: Path) -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        ("import sys; from pathlib import Path; "
-        "text=Path('input.txt').read_text(); "
-        "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+':'+text+'\\n'); "
-        "print(sys.argv[2])"),
+        (
+            "import sys; from pathlib import Path; "
+            "text=Path('input.txt').read_text(); "
+            "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+':'+text+'\\n'); "
+            "print(sys.argv[2])"
+        ),
         str(log),
         step_id,
     )
 
 
-def _request(command: tuple[str, ...], config: dict, task_extra: dict | None = None) -> ExecutionRequest:
+def _request(
+    command: tuple[str, ...], config: dict, task_extra: dict | None = None
+) -> ExecutionRequest:
     task = {
         "task_id": "t1",
         "revision": "r1",
@@ -109,7 +117,9 @@ def test_supervisor_worker_delegates_in_order_with_role_costs(tmp_path) -> None:
     assert result.cost_micro_usd == 300
 
 
-def test_planning_and_failure_replan_are_counted_without_timeout_retry(tmp_path) -> None:
+def test_planning_and_failure_replan_are_counted_without_timeout_retry(
+    tmp_path,
+) -> None:
     log = tmp_path / "planning.log"
     planner = _command("planner", log)
     replan = _command("replan", log)
@@ -429,7 +439,9 @@ def test_fixed_version_skill_trigger_and_false_trigger_records(tmp_path) -> None
                         "enabled": True,
                         "skills": ["skill-a@latest"],
                         "commands": {"skill-a@latest": skill},
-                        "trigger_conditions": {"skill-a@latest": {"input_contains": "go"}},
+                        "trigger_conditions": {
+                            "skill-a@latest": {"input_contains": "go"}
+                        },
                     }
                 },
             )
@@ -458,9 +470,7 @@ def test_fixed_version_skill_trigger_and_false_trigger_records(tmp_path) -> None
 def test_nested_commands_are_allowlisted_before_any_workspace(tmp_path) -> None:
     allowed = _command("supervisor", tmp_path / "nested.log")
     rejected = _command("worker", tmp_path / "nested.log")
-    runner = LocalHarnessExecutor(
-        tmp_path / "workspaces", allowed_commands={allowed}
-    )
+    runner = LocalHarnessExecutor(tmp_path / "workspaces", allowed_commands={allowed})
     with pytest.raises(UnsupportedCapability, match="allowlist"):
         runner.run(
             _request(

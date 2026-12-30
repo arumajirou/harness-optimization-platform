@@ -82,7 +82,14 @@ class FakeOptunaModule:
     def __init__(self) -> None:
         self.studies: dict[str, FakeStudy] = {}
 
-    def create_study(self, *, study_name=None, storage=None, direction="maximize", load_if_exists=False):
+    def create_study(
+        self,
+        *,
+        study_name=None,
+        storage=None,
+        direction="maximize",
+        load_if_exists=False,
+    ):
         existing = self.studies.get(study_name)
         if existing is not None:
             if not load_if_exists:
@@ -146,10 +153,24 @@ class FakeBindingStore:
 
     # --- TrialBindingStore (F02 port) ---
 
-    def record_trial_binding(self, *, experiment_id, request_id=None, upstream_number=None, proposal_hash=None, candidate_hash=None, trial_id=None, state):
+    def record_trial_binding(
+        self,
+        *,
+        experiment_id,
+        request_id=None,
+        upstream_number=None,
+        proposal_hash=None,
+        candidate_hash=None,
+        trial_id=None,
+        state,
+    ):
         assert state in {"ASK_PENDING", "PROPOSED", "TELL_PENDING", "TOLD", "RECONCILE"}
         for row in self.bindings:
-            if row["experiment_id"] == experiment_id and row["upstream_number"] == upstream_number and upstream_number is not None:
+            if (
+                row["experiment_id"] == experiment_id
+                and row["upstream_number"] == upstream_number
+                and upstream_number is not None
+            ):
                 raise ValueError("duplicate upstream number")
         row = {
             "binding_id": f"tb{self._next_binding}",
@@ -168,15 +189,34 @@ class FakeBindingStore:
         return _binding(row)
 
     def list_trial_bindings(self, experiment_id):
-        return [_binding(row) for row in self.bindings if row["experiment_id"] == experiment_id]
+        return [
+            _binding(row)
+            for row in self.bindings
+            if row["experiment_id"] == experiment_id
+        ]
 
-    def update_trial_binding(self, binding_id, *, expected_revision, request_id=None, candidate_hash=None, trial_id=None, state=None):
+    def update_trial_binding(
+        self,
+        binding_id,
+        *,
+        expected_revision,
+        request_id=None,
+        candidate_hash=None,
+        trial_id=None,
+        state=None,
+    ):
         for row in self.bindings:
             if row["binding_id"] == binding_id:
                 if row["revision"] != expected_revision:
                     return None
                 if state is not None:
-                    assert state in {"ASK_PENDING", "PROPOSED", "TELL_PENDING", "TOLD", "RECONCILE"}
+                    assert state in {
+                        "ASK_PENDING",
+                        "PROPOSED",
+                        "TELL_PENDING",
+                        "TOLD",
+                        "RECONCILE",
+                    }
                 if request_id is not None:
                     row["request_id"] = request_id
                 if candidate_hash is not None:
@@ -189,7 +229,17 @@ class FakeBindingStore:
                 return _binding(row)
         return None
 
-    def record_feedback_intent(self, *, binding_id, upstream_number, report_id, outcome, value, payload_digest, state):
+    def record_feedback_intent(
+        self,
+        *,
+        binding_id,
+        upstream_number,
+        report_id,
+        outcome,
+        value,
+        payload_digest,
+        state,
+    ):
         assert state in {"TELL_PENDING", "TOLD", "RECONCILE"}
         for row in self.intents.values():
             if row["binding_id"] == binding_id:
@@ -225,7 +275,9 @@ class FakeBindingStore:
         row["revision"] += 1
         return _intent(row)
 
-    def record_confirmation_evaluation(self, *, experiment_id, candidate_hash, upstream_number, gate_status, report_id):
+    def record_confirmation_evaluation(
+        self, *, experiment_id, candidate_hash, upstream_number, gate_status, report_id
+    ):
         self._next_confirmation += 1
         self.confirmations.append(
             {
@@ -241,7 +293,9 @@ class FakeBindingStore:
         return f"ce{self._next_confirmation}"
 
     def list_confirmation_evaluations(self, experiment_id):
-        return [row for row in self.confirmations if row["experiment_id"] == experiment_id]
+        return [
+            row for row in self.confirmations if row["experiment_id"] == experiment_id
+        ]
 
 
 def _binding(row: dict) -> TrialBinding:
@@ -261,11 +315,16 @@ def module(monkeypatch):
 
 def _optimizer() -> OptunaOptimizer:
     return OptunaOptimizer(
-        parameter="model_ref", choices=["candidate"], storage=_STORAGE, cost_breakdown=_COST
+        parameter="model_ref",
+        choices=["candidate"],
+        storage=_STORAGE,
+        cost_breakdown=_COST,
     )
 
 
-def _resume(optimizer: OptunaOptimizer, store: FakeBindingStore, experiment_id: str = "e"):
+def _resume(
+    optimizer: OptunaOptimizer, store: FakeBindingStore, experiment_id: str = "e"
+):
     optimizer.resume_study(store, experiment_id)
     return optimizer
 
@@ -357,12 +416,20 @@ def test_tell_separates_valueless_failure_from_zero(module) -> None:
     optimizer = _resume(_optimizer(), store)
     first = optimizer.ask(_parent(), {})
     optimizer.attach_trial_binding(
-        experiment_id="e", request_id="k1", trial_id="t1", candidate_hash="c1", proposal=first
+        experiment_id="e",
+        request_id="k1",
+        trial_id="t1",
+        candidate_hash="c1",
+        proposal=first,
     )
     optimizer.tell(first, _report(gate="INCONCLUSIVE", quality=None))
     second = optimizer.ask(_parent(), {})
     optimizer.attach_trial_binding(
-        experiment_id="e", request_id="k2", trial_id="t2", candidate_hash="c2", proposal=second
+        experiment_id="e",
+        request_id="k2",
+        trial_id="t2",
+        candidate_hash="c2",
+        proposal=second,
     )
     optimizer.tell(second, _report(quality=0.0))
 
@@ -381,7 +448,11 @@ def test_reconcile_marks_matching_told_without_resending(module) -> None:
     optimizer = _resume(_optimizer(), store)
     proposal = optimizer.ask(_parent(), {})
     optimizer.attach_trial_binding(
-        experiment_id="e", request_id="k", trial_id="t", candidate_hash="c" * 64, proposal=proposal
+        experiment_id="e",
+        request_id="k",
+        trial_id="t",
+        candidate_hash="c" * 64,
+        proposal=proposal,
     )
     optimizer.tell(proposal, _report())
     study = module.studies["harness-e"]
@@ -412,7 +483,11 @@ def test_reconcile_sends_clearly_undelivered_notification_once(module) -> None:
     optimizer = _resume(_optimizer(), store)
     proposal = optimizer.ask(_parent(), {})
     optimizer.attach_trial_binding(
-        experiment_id="e", request_id="k", trial_id="t", candidate_hash="c" * 64, proposal=proposal
+        experiment_id="e",
+        request_id="k",
+        trial_id="t",
+        candidate_hash="c" * 64,
+        proposal=proposal,
     )
     # Crash window: the intent was saved, the notification never landed.
     store.record_feedback_intent(
@@ -441,7 +516,11 @@ def test_reconcile_holds_mismatch_without_resending(module) -> None:
     optimizer = _resume(_optimizer(), store)
     proposal = optimizer.ask(_parent(), {})
     optimizer.attach_trial_binding(
-        experiment_id="e", request_id="k", trial_id="t", candidate_hash="c" * 64, proposal=proposal
+        experiment_id="e",
+        request_id="k",
+        trial_id="t",
+        candidate_hash="c" * 64,
+        proposal=proposal,
     )
     optimizer.tell(proposal, _report(quality=0.85))
     study = module.studies["harness-e"]
@@ -454,7 +533,9 @@ def test_reconcile_holds_mismatch_without_resending(module) -> None:
     assert outcome.held == (store.bindings[0]["binding_id"],)
     assert outcome.held_candidate_hashes == frozenset({"c" * 64})
     assert study.tell_calls == 1  # never resent
-    assert store.get_feedback_intent(store.bindings[0]["binding_id"]).state == "RECONCILE"
+    assert (
+        store.get_feedback_intent(store.bindings[0]["binding_id"]).state == "RECONCILE"
+    )
     assert store.list_trial_bindings("e")[0].state == "RECONCILE"
     assert outcome.best_candidate_hash is None
 
@@ -464,7 +545,11 @@ def test_reconcile_holds_unmatched_binding_and_orphan_trial(module) -> None:
     optimizer = _resume(_optimizer(), store)
     proposal = optimizer.ask(_parent(), {})
     optimizer.attach_trial_binding(
-        experiment_id="e", request_id="k", trial_id="t", candidate_hash="c" * 64, proposal=proposal
+        experiment_id="e",
+        request_id="k",
+        trial_id="t",
+        candidate_hash="c" * 64,
+        proposal=proposal,
     )
     study = module.studies["harness-e"]
     # The bound upstream trial disappeared; an orphan trial appeared.

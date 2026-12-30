@@ -49,10 +49,16 @@ class FakeHost:
         pid = self.next_pid = self.next_pid + 10
         start = 5000 + pid
         self.procs[pid] = ProcessIdentity(pid, 500, start, ROUTER_CGROUP, "/bin/serve")
-        self.procs[pid + 1] = ProcessIdentity(pid + 1, pid, start + 1, ROUTER_CGROUP, "/bin/engine")
-        self.serving = {"model": model, "state": "ready", "pid": pid,
-                        "proxy": f"http://127.0.0.1:{spec['port']}",
-                        "cmd": f"/bin/lease {spec['port']} -- /bin/serve --port {spec['port']}"}
+        self.procs[pid + 1] = ProcessIdentity(
+            pid + 1, pid, start + 1, ROUTER_CGROUP, "/bin/engine"
+        )
+        self.serving = {
+            "model": model,
+            "state": "ready",
+            "pid": pid,
+            "proxy": f"http://127.0.0.1:{spec['port']}",
+            "cmd": f"/bin/lease {spec['port']} -- /bin/serve --port {spec['port']}",
+        }
         self.gpu = [(pid + 1, 12000)]
         self.lease_holders = {p: (pid,) for p in LEASES}
 
@@ -107,9 +113,11 @@ class FakeHost:
         if self.metrics_error:
             raise ProbeError("METRICS_UNAVAILABLE", self.metrics_error)
         spec = self.models[self.serving["model"]]
-        return {"engine": {"model": spec["engine_model"], "max_context": spec["context"]},
-                "live": {"state": self.activity["state"]},
-                "requests": [{}] * self.activity["requests"]}
+        return {
+            "engine": {"model": spec["engine_model"], "max_context": spec["context"]},
+            "live": {"state": self.activity["state"]},
+            "requests": [{}] * self.activity["requests"],
+        }
 
     def listener_pid(self, port: int) -> int | None:
         if self.serving and self.serving["proxy"].endswith(f":{port}"):

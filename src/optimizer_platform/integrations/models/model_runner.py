@@ -52,8 +52,15 @@ class ModelBackendRunner:
         if config.get("execution_mode", "sequential") != "sequential":
             raise UnsupportedCapability("only sequential execution is verified")
         if config.get("agent_count", 1) != 1:
-            raise UnsupportedCapability("multiple agents require a verified multi-agent executor")
-        for surface in ("supervisor_worker", "planning", "memory_policy", "skill_policy"):
+            raise UnsupportedCapability(
+                "multiple agents require a verified multi-agent executor"
+            )
+        for surface in (
+            "supervisor_worker",
+            "planning",
+            "memory_policy",
+            "skill_policy",
+        ):
             value = config.get(surface)
             if isinstance(value, Mapping) and value.get("enabled", False):
                 raise UnsupportedCapability(
@@ -75,7 +82,9 @@ class ModelBackendRunner:
         if isinstance(diff, Mapping) and (
             diff.get("auto_fix", False) or diff.get("revert_on_failure", False)
         ):
-            raise UnsupportedCapability("automatic diff correction/revert is not verified")
+            raise UnsupportedCapability(
+                "automatic diff correction/revert is not verified"
+            )
 
     @staticmethod
     def _cost(response: ModelResponse) -> CostBreakdown:
@@ -94,7 +103,9 @@ class ModelBackendRunner:
         )
 
     def run(self, request: ExecutionRequest) -> ExecutionResult:
-        if not isinstance(request.task, Mapping) or not isinstance(request.config, Mapping):
+        if not isinstance(request.task, Mapping) or not isinstance(
+            request.config, Mapping
+        ):
             raise ValueError("model runner requires request.task and request.config")  # noqa: TRY004
         self._validate_config(request.config)
         prompt = request.task.get("prompt", request.task.get("input"))
@@ -148,7 +159,9 @@ class ModelBackendRunner:
             output=output,
             idempotency_key=request.idempotency_key,
             reservation_id=request.reservation_id,
-            billing_state="REPORTED" if response.cost_micro_usd is not None else "UNKNOWN",
+            billing_state="REPORTED"
+            if response.cost_micro_usd is not None
+            else "UNKNOWN",
             verifier_revision=request.verifier_revision,
             config=_safe_config(request.config),
         )

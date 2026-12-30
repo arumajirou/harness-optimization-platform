@@ -69,14 +69,14 @@ class LocalSandbox:
         )
 
 
-_SECRET_ASSIGNMENT = re.compile(
-    r"(?i)(api[_-]?key|token|password|secret)(\s*=\s*)\S+"
-)
-_SECRET_FLAG = re.compile(
-    r"(?i)(--(?:api[_-]?key|token|password|secret))(\s+)\S+"
-)
+_SECRET_ASSIGNMENT = re.compile(r"(?i)(api[_-]?key|token|password|secret)(\s*=\s*)\S+")
+_SECRET_FLAG = re.compile(r"(?i)(--(?:api[_-]?key|token|password|secret))(\s+)\S+")
+
+
 def _safe_text(value: bytes | str | None, limit: int = 4000) -> str:
-    text = value.decode("utf-8", "replace") if isinstance(value, bytes) else (value or "")
+    text = (
+        value.decode("utf-8", "replace") if isinstance(value, bytes) else (value or "")
+    )
     text = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", text)
     text = _SECRET_FLAG.sub(r"\1\2[REDACTED]", text)
     return text[:limit]
@@ -115,12 +115,16 @@ class LocalSandboxRunner:
             or not isinstance(local_compute_rate_micro_usd_per_second, int)
             or local_compute_rate_micro_usd_per_second < 0
         ):
-            raise ValueError("local compute rate must be a non-negative integer or unknown")
+            raise ValueError(
+                "local compute rate must be a non-negative integer or unknown"
+            )
         self.workspace_root = Path(workspace_root)
         self._allowed_commands = {tuple(command) for command in allowed_commands}
         if any(
             not command
-            or any(not isinstance(argument, str) or not argument for argument in command)
+            or any(
+                not isinstance(argument, str) or not argument for argument in command
+            )
             for command in self._allowed_commands
         ):
             raise ValueError("allowed commands must contain non-empty strings")
@@ -157,21 +161,30 @@ class LocalSandboxRunner:
         """Reject orchestration surfaces in the low-level sequential runner."""
 
         if "agents" in config:
-            raise UnsupportedCapability("agents require a verified multi-agent executor")
+            raise UnsupportedCapability(
+                "agents require a verified multi-agent executor"
+            )
         if config.get("execution_mode", "sequential") != "sequential":
             raise UnsupportedCapability("only sequential execution is verified")
         if config.get("agent_count", 1) != 1:
             raise UnsupportedCapability(
                 "multiple agents require a verified multi-agent executor"
             )
-        for surface in ("supervisor_worker", "planning", "memory_policy", "skill_policy"):
+        for surface in (
+            "supervisor_worker",
+            "planning",
+            "memory_policy",
+            "skill_policy",
+        ):
             value = config.get(surface)
             if isinstance(value, Mapping) and value.get("enabled", False):
                 raise UnsupportedCapability(
                     f"{surface} requires an unsupported executor capability"
                 )
 
-    def _cost(self, elapsed: float, retry_elapsed: float, attempts: int) -> CostBreakdown:
+    def _cost(
+        self, elapsed: float, retry_elapsed: float, attempts: int
+    ) -> CostBreakdown:
         if self._rate is None:
             return CostBreakdown()
         local_compute = max(0, int(max(0.0, elapsed - retry_elapsed) * self._rate))
@@ -236,7 +249,9 @@ class LocalSandboxRunner:
             if not path.is_file() or path.name == "input.txt":
                 continue
             relative = path.relative_to(workspace).as_posix()
-            if not any(PurePosixPath(relative).match(pattern) for pattern in allowed_paths):
+            if not any(
+                PurePosixPath(relative).match(pattern) for pattern in allowed_paths
+            ):
                 violations.append(relative)
         return sorted(set(violations))
 
@@ -265,7 +280,8 @@ class LocalSandboxRunner:
         metadata = {
             key: _safe_text(str(value))
             for key, value in task.items()
-            if key in {"task_id", "revision", "split", "verifier_ref", "environment_digest"}
+            if key
+            in {"task_id", "revision", "split", "verifier_ref", "environment_digest"}
         }
         return {
             "schema_version": 1,
@@ -274,8 +290,12 @@ class LocalSandboxRunner:
             "command": [_safe_text(argument) for argument in command],
             "selected_tool": _safe_text(selected_tool),
             "returncode": None if completed is None else completed.returncode,
-            "stdout": _safe_text(exc.stdout if exc is not None else completed_result.stdout),
-            "stderr": _safe_text(exc.stderr if exc is not None else completed_result.stderr),
+            "stdout": _safe_text(
+                exc.stdout if exc is not None else completed_result.stdout
+            ),
+            "stderr": _safe_text(
+                exc.stderr if exc is not None else completed_result.stderr
+            ),
             "timed_out": exc is not None,
             "attempts": attempts,
             "context_truncated": context_truncated,
@@ -285,8 +305,7 @@ class LocalSandboxRunner:
             "diff_violations": diff_violations,
             "diff_reverted": diff_reverted,
             "verification_order": [
-                _safe_text(str(item))
-                for item in config.get("verification_order", ())
+                _safe_text(str(item)) for item in config.get("verification_order", ())
             ],
             "applied_surfaces": sorted(config),
         }
@@ -313,7 +332,9 @@ class LocalSandboxRunner:
             output=output,
             idempotency_key=request.idempotency_key,
             reservation_id=request.reservation_id,
-            billing_state="UNCERTAIN" if timed_out or costs.has_unknown() else "REPORTED",
+            billing_state="UNCERTAIN"
+            if timed_out or costs.has_unknown()
+            else "REPORTED",
             verifier_revision=request.verifier_revision,
             config=_safe_config(request.config),
         )
@@ -323,7 +344,9 @@ class LocalSandboxRunner:
     ) -> tuple[tuple[str, ...], str]:
         raw_command = task.get("command", ())
         if isinstance(raw_command, (str, bytes)) or not raw_command:
-            raise UnsupportedCapability("task command must be a non-empty argument vector")
+            raise UnsupportedCapability(
+                "task command must be a non-empty argument vector"
+            )
         command = tuple(raw_command)
         if any(not isinstance(argument, str) or not argument for argument in command):
             raise UnsupportedCapability("task command must contain non-empty strings")
@@ -336,15 +359,21 @@ class LocalSandboxRunner:
             candidate_commands: dict[str, tuple[str, ...]] = {}
             for name, candidate in candidates.items():
                 if not isinstance(name, str) or not name:
-                    raise UnsupportedCapability("tool candidate names must be non-empty strings")
+                    raise UnsupportedCapability(
+                        "tool candidate names must be non-empty strings"
+                    )
                 if isinstance(candidate, (str, bytes)) or not candidate:
-                    raise UnsupportedCapability("tool candidate command must be an argv array")
+                    raise UnsupportedCapability(
+                        "tool candidate command must be an argv array"
+                    )
                 candidate_command = tuple(candidate)
                 if any(
                     not isinstance(argument, str) or not argument
                     for argument in candidate_command
                 ):
-                    raise UnsupportedCapability("tool candidate command must contain non-empty strings")
+                    raise UnsupportedCapability(
+                        "tool candidate command must contain non-empty strings"
+                    )
                 candidate_commands[name] = candidate_command
 
             tool_policy = config.get("tool_policy", {})
@@ -357,10 +386,14 @@ class LocalSandboxRunner:
                 requested = task.get("selected_tool")
                 if requested is None:
                     matches = [
-                        name for name, value in candidate_commands.items() if value == command
+                        name
+                        for name, value in candidate_commands.items()
+                        if value == command
                     ]
                     requested = matches[0] if matches else None
-                priority = [requested] if requested is not None else sorted(candidate_commands)
+                priority = (
+                    [requested] if requested is not None else sorted(candidate_commands)
+                )
             for name in priority:
                 selected_command = candidate_commands.get(name)
                 if selected_command is None:
@@ -375,7 +408,9 @@ class LocalSandboxRunner:
                 selected_tool = name
                 break
             else:
-                raise UnsupportedCapability("no allowed tool candidate is operator-approved")
+                raise UnsupportedCapability(
+                    "no allowed tool candidate is operator-approved"
+                )
 
         if command not in self._allowed_commands:
             raise UnsupportedCapability("task command is not in the operator allowlist")
@@ -390,7 +425,9 @@ class LocalSandboxRunner:
         return command, selected_tool
 
     def run(self, request: ExecutionRequest) -> ExecutionResult:
-        if not isinstance(request.task, Mapping) or not isinstance(request.config, Mapping):
+        if not isinstance(request.task, Mapping) or not isinstance(
+            request.config, Mapping
+        ):
             raise ValueError("local sandbox requires request.task and request.config")  # noqa: TRY004
         self._validate_config(request.config)
         task = dict(request.task)
@@ -403,8 +440,8 @@ class LocalSandboxRunner:
         context_policy = request.config.get("context_policy", {})
         if not isinstance(context_policy, Mapping):
             raise ValueError("context_policy must be a mapping")  # noqa: TRY004
-        input_text, truncated, compressed, chars_before, chars_after = self._context_text(
-            task, context_policy
+        input_text, truncated, compressed, chars_before, chars_after = (
+            self._context_text(task, context_policy)
         )
 
         retry_policy = request.config.get("retry_policy", {})
@@ -479,8 +516,20 @@ class LocalSandboxRunner:
                     time.sleep(0.005)
                 elapsed = time.monotonic() - started
                 output = self._output(
-                    request, task, command, selected_tool, workspace, None, exc, attempts,
-                    truncated, compressed, chars_before, chars_after, [], [],
+                    request,
+                    task,
+                    command,
+                    selected_tool,
+                    workspace,
+                    None,
+                    exc,
+                    attempts,
+                    truncated,
+                    compressed,
+                    chars_before,
+                    chars_after,
+                    [],
+                    [],
                 )
                 return self._result(
                     request,
@@ -494,7 +543,11 @@ class LocalSandboxRunner:
             completed = subprocess.CompletedProcess(
                 command, process.returncode, stdout, stderr
             )
-            if completed.returncode != 0 and retry_on_nonzero and attempts < max_attempts:
+            if (
+                completed.returncode != 0
+                and retry_on_nonzero
+                and attempts < max_attempts
+            ):
                 retry_elapsed += time.monotonic() - attempt_started
                 if backoff:
                     time.sleep(backoff)
@@ -518,10 +571,26 @@ class LocalSandboxRunner:
                         path.unlink()
                     diff_reverted.append(relative)
         output = self._output(
-            request, task, command, selected_tool, workspace, completed, None, attempts,
-            truncated, compressed, chars_before, chars_after, diff_violations, diff_reverted,
+            request,
+            task,
+            command,
+            selected_tool,
+            workspace,
+            completed,
+            None,
+            attempts,
+            truncated,
+            compressed,
+            chars_before,
+            chars_after,
+            diff_violations,
+            diff_reverted,
         )
-        status = "SUCCEEDED" if completed.returncode == 0 and not diff_violations else "FAILED"
+        status = (
+            "SUCCEEDED"
+            if completed.returncode == 0 and not diff_violations
+            else "FAILED"
+        )
         return self._result(
             request,
             status=status,

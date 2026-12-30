@@ -43,7 +43,9 @@ class StudyBinding:
 class StudyBindingStore(Protocol):
     """Persistence port for study bindings; implemented by SqliteStore."""
 
-    def get_study_binding(self, experiment_id: str, optimizer_id: str) -> StudyBinding | None: ...
+    def get_study_binding(
+        self, experiment_id: str, optimizer_id: str
+    ) -> StudyBinding | None: ...
 
     def bind_study(
         self,
@@ -60,4 +62,6 @@ class StudyBindingStore(Protocol):
 class StudyResumer(Protocol):
     """Resume capability exposed separately from the Optimizer ask/tell port."""
 
-    def resume_study(self, binding_store: StudyBindingStore, experiment_id: str) -> None: ...
+    def resume_study(
+        self, binding_store: StudyBindingStore, experiment_id: str
+    ) -> None: ...

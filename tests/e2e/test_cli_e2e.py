@@ -17,11 +17,34 @@ def test_cli_full_flow(tmp_path, capsys):
     baseline_hash = canonical_hash({"model_ref": "baseline", "prompt_ref": "p1"})
     candidate_hash = canonical_hash({"model_ref": "candidate", "prompt_ref": "p1"})
 
-    code, _ = _run(capsys, *db, "experiment", "create", "--id", "e1", "--budget", "10000000",
-                   "--floor", "0.8", "--baseline-quality", "0.9", "--candidate-quality", "0.92")
+    code, _ = _run(
+        capsys,
+        *db,
+        "experiment",
+        "create",
+        "--id",
+        "e1",
+        "--budget",
+        "10000000",
+        "--floor",
+        "0.8",
+        "--baseline-quality",
+        "0.9",
+        "--candidate-quality",
+        "0.92",
+    )
     assert code == 0
 
-    code, dep = _run(capsys, *db, "deployment", "promote", "--hash", baseline_hash, "--evaluated", baseline_hash)
+    code, dep = _run(
+        capsys,
+        *db,
+        "deployment",
+        "promote",
+        "--hash",
+        baseline_hash,
+        "--evaluated",
+        baseline_hash,
+    )
     assert code == 0 and dep["generation"] == 1
 
     code, payload = _run(capsys, *db, "experiment", "run", "--id", "e1")
@@ -66,16 +89,45 @@ def test_cli_rejects_regression_and_unknown_cost(capsys):
         db = ["--db", str(Path(td) / "reject.sqlite")]
 
         # Quality regression -> FAIL, exit 1.
-        _run(capsys, *db, "experiment", "create", "--id", "r1", "--budget", "10000000", "--floor", "0.8",
-             "--baseline-quality", "0.9", "--candidate-quality", "0.5")
+        _run(
+            capsys,
+            *db,
+            "experiment",
+            "create",
+            "--id",
+            "r1",
+            "--budget",
+            "10000000",
+            "--floor",
+            "0.8",
+            "--baseline-quality",
+            "0.9",
+            "--candidate-quality",
+            "0.5",
+        )
         code, payload = _run(capsys, *db, "experiment", "run", "--id", "r1")
         assert code == 1
         assert payload["gate"] == "FAIL"
         assert "quality_regression" in payload["reasons"]
 
         # Unknown cost -> INCONCLUSIVE, exit 1 (cannot promote).
-        _run(capsys, *db, "experiment", "create", "--id", "u1", "--budget", "10000000", "--floor", "0.8",
-             "--baseline-quality", "0.9", "--candidate-quality", "0.95", "--cost-unknown")
+        _run(
+            capsys,
+            *db,
+            "experiment",
+            "create",
+            "--id",
+            "u1",
+            "--budget",
+            "10000000",
+            "--floor",
+            "0.8",
+            "--baseline-quality",
+            "0.9",
+            "--candidate-quality",
+            "0.95",
+            "--cost-unknown",
+        )
         code, payload = _run(capsys, *db, "experiment", "run", "--id", "u1")
         assert code == 1
         assert payload["gate"] == "INCONCLUSIVE"

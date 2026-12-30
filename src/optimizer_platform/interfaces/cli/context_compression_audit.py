@@ -39,7 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _catalog_entries(execute: bool, run_dir: Path, baseline: bytes) -> list[dict[str, object]]:
+def _catalog_entries(
+    execute: bool, run_dir: Path, baseline: bytes
+) -> list[dict[str, object]]:
     # Imported lazily so the fake E2E has no dependency on candidate manifests.
     from optimizer_platform.integrations.context_compression.registry import (
         candidate_specs,
@@ -50,38 +52,53 @@ def _catalog_entries(execute: bool, run_dir: Path, baseline: bytes) -> list[dict
     for spec in (*candidate_specs(), *local_executable_specs()):
         if not execute:
             if spec.executable and spec.status == "NOT_RUN":
-                spec = replace(spec, reason="execution requires the explicit --execute flag")
+                spec = replace(
+                    spec, reason="execution requires the explicit --execute flag"
+                )
             entries.append(not_run_candidate(spec))
             continue
         if not spec.executable:
             entries.append(not_run_candidate(spec))
             continue
         if spec.requires_network or spec.requires_secrets:
-            entries.append(not_run_candidate(replace(
-                spec,
-                status="INCONCLUSIVE",
-                reason="network/secret execution is disabled",
-            )))
+            entries.append(
+                not_run_candidate(
+                    replace(
+                        spec,
+                        status="INCONCLUSIVE",
+                        reason="network/secret execution is disabled",
+                    )
+                )
+            )
             continue
         if spec.command and shutil.which(spec.command[0]) is None:
-            entries.append(not_run_candidate(replace(
-                spec,
-                status="INCONCLUSIVE",
-                reason="command not found on PATH",
-            )))
+            entries.append(
+                not_run_candidate(
+                    replace(
+                        spec,
+                        status="INCONCLUSIVE",
+                        reason="command not found on PATH",
+                    )
+                )
+            )
             continue
-        entries.append(run_candidate_audit(
-            spec=spec,
-            baseline=baseline,
-            adapter=CommandCompressionAdapter(spec),
-            run_dir=run_dir,
-        ))
+        entries.append(
+            run_candidate_audit(
+                spec=spec,
+                baseline=baseline,
+                adapter=CommandCompressionAdapter(spec),
+                run_dir=run_dir,
+            )
+        )
     return entries
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.run_id) or ".." in args.run_id:
+    if (
+        not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.run_id)
+        or ".." in args.run_id
+    ):
         print(json.dumps({"error": "invalid run_id"}))
         return 2
     try:
@@ -90,7 +107,9 @@ def main(argv: list[str] | None = None) -> int:
             entry = run_candidate_audit(
                 spec=spec,
                 baseline=FAKE_BASELINE,
-                adapter=FakeCompressionAdapter(output=FAKE_CANDIDATE, recovered=FAKE_BASELINE),
+                adapter=FakeCompressionAdapter(
+                    output=FAKE_CANDIDATE, recovered=FAKE_BASELINE
+                ),
                 run_dir=args.output.parent,
             )
             candidates = [entry]
@@ -101,7 +120,9 @@ def main(argv: list[str] | None = None) -> int:
                 FAKE_BASELINE as catalog_baseline,
             )
 
-            candidates = _catalog_entries(args.execute, args.output.parent, catalog_baseline)
+            candidates = _catalog_entries(
+                args.execute, args.output.parent, catalog_baseline
+            )
         report = build_report(args.run_id, candidates, args.mode)
         write_report(report, args.output)
         print(json.dumps(report, indent=2, ensure_ascii=False))

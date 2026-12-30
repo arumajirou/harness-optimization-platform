@@ -24,7 +24,9 @@ import pytest
 
 optuna = pytest.importorskip("optuna")
 
-assert optuna.__version__ == "5.1.0", f"pinned optuna required, found {optuna.__version__}"
+assert optuna.__version__ == "5.1.0", (
+    f"pinned optuna required, found {optuna.__version__}"
+)
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
@@ -187,12 +189,16 @@ store.close()
 """
 
 
-def _runtime_config(tmp_path: Path, *, low: int = 1, high: int = 8, base_url: str, storage_url: str) -> dict:
+def _runtime_config(
+    tmp_path: Path, *, low: int = 1, high: int = 8, base_url: str, storage_url: str
+) -> dict:
     verifier = [
         sys.executable,
         "-c",
-        ("import json; from pathlib import Path; data=json.loads(Path('response.txt').read_text()); "
-        "print(json.dumps({'score': data['score'], 'success': True}))"),
+        (
+            "import json; from pathlib import Path; data=json.loads(Path('response.txt').read_text()); "
+            "print(json.dumps({'score': data['score'], 'success': True}))"
+        ),
     ]
     tasks = [
         {
@@ -248,7 +254,9 @@ def _write(scripts: Path, name: str, template: str) -> Path:
     return script
 
 
-def _spawn(script: Path, db: Path, config: Path, experiment_id: str) -> subprocess.CompletedProcess:
+def _spawn(
+    script: Path, db: Path, config: Path, experiment_id: str
+) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC)
     env["NO_PROXY"] = "127.0.0.1,localhost"
@@ -279,7 +287,9 @@ def _settled_after(db: Path, experiment_id: str) -> int:
 
 
 def _study_snapshot(storage_url: str) -> dict:
-    names = sorted(str(name) for name in optuna.get_all_study_names(storage=storage_url))
+    names = sorted(
+        str(name) for name in optuna.get_all_study_names(storage=storage_url)
+    )
     counts = {}
     for name in names:
         study = optuna.load_study(study_name=name, storage=storage_url)
@@ -303,7 +313,11 @@ def env(tmp_path):
             body = json.dumps(
                 {
                     "choices": [{"message": {"content": json.dumps({"score": score})}}],
-                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                    "usage": {
+                        "prompt_tokens": 1,
+                        "completion_tokens": 1,
+                        "total_tokens": 2,
+                    },
                     "cost_micro_usd": cost,
                 }
             ).encode()

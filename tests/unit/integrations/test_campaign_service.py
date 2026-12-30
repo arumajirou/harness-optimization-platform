@@ -44,8 +44,10 @@ class FakeHandler(BaseHTTPRequestHandler):
         chunks = [
             {"choices": [{"delta": {"content": "4"}}]},
             {"choices": [{"delta": {"content": "2"}}]},
-            {"choices": [{"delta": {}, "finish_reason": "stop"}],
-             "usage": {"prompt_tokens": 10, "completion_tokens": 2}},
+            {
+                "choices": [{"delta": {}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+            },
         ]
         for c in chunks:
             self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
@@ -53,15 +55,36 @@ class FakeHandler(BaseHTTPRequestHandler):
 
 
 FAKE_METRICS = {
-    "engine": {"model": "fake", "max_context": 524288, "context": 524288,
-               "spec": 8, "kv": "int8", "commit": "abc123", "version": "0.12.0"},
+    "engine": {
+        "model": "fake",
+        "max_context": 524288,
+        "context": 524288,
+        "spec": 8,
+        "kv": "int8",
+        "commit": "abc123",
+        "version": "0.12.0",
+    },
     "requests": [
-        {"time": 100.0, "drafts_offered": 10, "drafts_accepted": 5,
-         "decode_tok_s": 200.0, "prompt_tokens": 1000, "prompt_ms": 500.0,
-         "duration_s": 2.0, "finish": "stop"},
-        {"time": 90.0, "drafts_offered": 99, "drafts_accepted": 99,
-         "decode_tok_s": 1.0, "prompt_tokens": 1, "prompt_ms": 1.0,
-         "duration_s": 9.0, "finish": "stop"},
+        {
+            "time": 100.0,
+            "drafts_offered": 10,
+            "drafts_accepted": 5,
+            "decode_tok_s": 200.0,
+            "prompt_tokens": 1000,
+            "prompt_ms": 500.0,
+            "duration_s": 2.0,
+            "finish": "stop",
+        },
+        {
+            "time": 90.0,
+            "drafts_offered": 99,
+            "drafts_accepted": 99,
+            "decode_tok_s": 1.0,
+            "prompt_tokens": 1,
+            "prompt_ms": 1.0,
+            "duration_s": 9.0,
+            "finish": "stop",
+        },
     ],
 }
 
@@ -76,8 +99,13 @@ def server():
 
 
 def test_measure_chat_tokens_come_from_usage_not_chunks(server):
-    sample = cs.measure_chat("127.0.0.1", server, "fake",
-                             [{"role": "user", "content": "17+25?"}], max_tokens=64)
+    sample = cs.measure_chat(
+        "127.0.0.1",
+        server,
+        "fake",
+        [{"role": "user", "content": "17+25?"}],
+        max_tokens=64,
+    )
     assert sample.error is None
     assert sample.final == "42"
     assert sample.finish == "stop"
@@ -87,8 +115,9 @@ def test_measure_chat_tokens_come_from_usage_not_chunks(server):
 
 
 def test_measure_chat_error_path(server):
-    sample = cs.measure_chat("127.0.0.1", server, "fake", [{"role": "user", "content": "x"}],
-                             limit_s=1.0)
+    sample = cs.measure_chat(
+        "127.0.0.1", server, "fake", [{"role": "user", "content": "x"}], limit_s=1.0
+    )
     assert sample.error is None or "4" in sample.final
     dead = cs.measure_chat("127.0.0.1", 1, "fake", [{"role": "user", "content": "x"}])
     assert dead.error is not None
@@ -106,8 +135,15 @@ def test_draft_evidence_filters_by_epoch():
 
 def test_engine_state():
     st = cs.engine_state(FAKE_METRICS)
-    assert st == {"model": "fake", "max_context": 524288, "context": 524288,
-                  "spec": 8, "kv": "int8", "commit": "abc123", "version": "0.12.0"}
+    assert st == {
+        "model": "fake",
+        "max_context": 524288,
+        "context": 524288,
+        "spec": 8,
+        "kv": "int8",
+        "commit": "abc123",
+        "version": "0.12.0",
+    }
 
 
 def test_energy_and_latency():
@@ -121,10 +157,12 @@ def test_energy_and_latency():
 def test_gpu_busy_fake_probe():
     class R:
         stdout = "1234, 1024\n"
+
     assert cs.gpu_busy(probe=lambda *a, **k: R()) == [(1234, 1024)]
 
     class Empty:
         stdout = ""
+
     assert cs.gpu_busy(probe=lambda *a, **k: Empty()) == []
 
 

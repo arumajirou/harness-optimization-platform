@@ -44,7 +44,9 @@ FIXTURE_DB_PATH = REPO_ROOT / "tests" / "fixtures" / "release_audit_db.json"
 SBOM_SCRIPT = REPO_ROOT / "scripts" / "sbom_report.py"
 
 # Lock digest recorded in docs/implementation/DEV_VERIFY.md (F04 gate value).
-RECORDED_LOCK_DIGEST = "2fa71029736fb0e4b6c4f7f7a8699de9dee0a25f86e2db04f0884892361c77fb"
+RECORDED_LOCK_DIGEST = (
+    "626518e49680d8326c11b54f5942f916037f9223109ebfb11c66b1e5ba98463e"
+)
 # Synthetic canary used to prove redaction; not a real credential.
 CANARY_SECRET = "SYNTH-CANARY-8f2a-not-a-real-credential"
 # Fixed clock so expiry behaviour never depends on wall time.
@@ -112,7 +114,9 @@ def test_sbom_covers_all_extras_from_same_lock() -> None:
         return {entry["name"]: entry["version"] for entry in extras[extra]}
 
     # Every reported package resolves inside the same lock (no fabrication).
-    all_reported = base_names | {n for e in extras.values() for n in (p["name"] for p in e)}
+    all_reported = base_names | {
+        n for e in extras.values() for n in (p["name"] for p in e)
+    }
     assert all_reported <= lock_names
     # Base requirement (pyyaml) and per-extra closures match the lock versions.
     assert "pyyaml" in base_names
@@ -124,12 +128,18 @@ def test_sbom_covers_all_extras_from_same_lock() -> None:
     assert "optuna" in versions("oss") and "opik" in versions("oss")
 
 
-def test_sbom_report_cli_is_deterministic_and_detects_lock_changes(tmp_path: Path) -> None:
+def test_sbom_report_cli_is_deterministic_and_detects_lock_changes(
+    tmp_path: Path,
+) -> None:
     env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")}
     command = [sys.executable, str(SBOM_SCRIPT), "--lock", str(LOCK_PATH)]
 
-    first = subprocess.run(command, capture_output=True, text=True, cwd=REPO_ROOT, env=env)  # noqa: PLW1510
-    second = subprocess.run(command, capture_output=True, text=True, cwd=REPO_ROOT, env=env)  # noqa: PLW1510
+    first = subprocess.run(
+        command, capture_output=True, text=True, cwd=REPO_ROOT, env=env
+    )  # noqa: PLW1510
+    second = subprocess.run(
+        command, capture_output=True, text=True, cwd=REPO_ROOT, env=env
+    )  # noqa: PLW1510
     assert first.returncode == 0, first.stderr
     assert second.returncode == 0, second.stderr
     assert first.stdout == second.stdout  # byte-identical, deterministic output
@@ -198,7 +208,9 @@ def test_license_audit_marks_unconfirmed_without_fabrication() -> None:
     determinations = _load_fixture_db()["license_determinations"]
     reported = sbom_package_names(sbom)
 
-    findings = {finding.package: finding for finding in license_audit(reported, determinations)}
+    findings = {
+        finding.package: finding for finding in license_audit(reported, determinations)
+    }
     assert findings["pytest"].status == "CONFIRMED"
     assert findings["pytest"].license == "MIT"
     # Packages without a recorded determination stay honestly unconfirmed.
@@ -215,7 +227,9 @@ def test_license_audit_marks_unconfirmed_without_fabrication() -> None:
 
 
 def test_adapter_license_fields_agree_with_determinations() -> None:
-    adapters = yaml.safe_load((REPO_ROOT / "catalog" / "oss_adapters.yaml").read_text("utf-8"))
+    adapters = yaml.safe_load(
+        (REPO_ROOT / "catalog" / "oss_adapters.yaml").read_text("utf-8")
+    )
     by_id = {candidate["id"]: candidate for candidate in adapters["candidates"]}
     determinations = _load_fixture_db()["license_determinations"]
     sbom = sbom_from_lock(_load_lock(), RECORDED_LOCK_DIGEST)
@@ -227,7 +241,13 @@ def test_adapter_license_fields_agree_with_determinations() -> None:
     assert "opik" in reported
     assert by_id["opik"]["license"] == determinations["opik"] == "Apache-2.0"
     # Adapters outside the lock are not claimed by the SBOM licence audit.
-    for candidate_id in ("strands", "harness2", "autoharness", "airbnb-aho", "cisco-fapo"):
+    for candidate_id in (
+        "strands",
+        "harness2",
+        "autoharness",
+        "airbnb-aho",
+        "cisco-fapo",
+    ):
         assert candidate_id not in reported
 
 
@@ -286,7 +306,9 @@ def test_unauthorized_destination_is_refused_with_zero_communications(
         client = RecordingClient()
         policy = TelemetryDestinationPolicy.local_only()
         sink = OpikEventSink(
-            client=client, host="https://telemetry.example.com", destination_policy=policy
+            client=client,
+            host="https://telemetry.example.com",
+            destination_policy=policy,
         )
         with pytest.raises(TelemetryError, match="refused"):
             sink.append(_event())

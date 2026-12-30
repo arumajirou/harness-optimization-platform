@@ -138,7 +138,9 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         if "commands" in value:
             _command_mapping(value["commands"], "supervisor_worker.commands")
             if value.get("enabled", False) and "supervisor" not in value["commands"]:
-                raise ValueError("supervisor_worker.commands requires a supervisor command")
+                raise ValueError(
+                    "supervisor_worker.commands requires a supervisor command"
+                )
         if "role_costs" in value:
             _cost_mapping(value["role_costs"], "supervisor_worker.role_costs")
         if "role_categories" in value:
@@ -164,7 +166,10 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("planning.enabled must be boolean")
         if "replan_on" in value:
             _string_list(value["replan_on"], "planning.replan_on")
-            if any(condition not in {"failed", "always"} for condition in value["replan_on"]):
+            if any(
+                condition not in {"failed", "always"}
+                for condition in value["replan_on"]
+            ):
                 raise ValueError("planning.replan_on only supports failed or always")
         if "commands" in value:
             _command_mapping(value["commands"], "planning.commands")
@@ -254,7 +259,9 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             save = _mapping(value["save"], "memory_policy.save")
             for child in ("key", "value"):
                 if not isinstance(save.get(child), str) or not save[child]:
-                    raise ValueError(f"memory_policy.save.{child} must be a non-empty string")
+                    raise ValueError(
+                        f"memory_policy.save.{child} must be a non-empty string"
+                    )
             if "split" in save and (
                 not isinstance(save["split"], str) or not save["split"]
             ):
@@ -306,7 +313,8 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
     }:
         raise ValueError("unsupported execution_mode")
     if "workspace_profile" in config and (
-        not isinstance(config["workspace_profile"], str) or not config["workspace_profile"]
+        not isinstance(config["workspace_profile"], str)
+        or not config["workspace_profile"]
     ):
         raise ValueError("workspace_profile must be a non-empty string")
 
@@ -317,7 +325,9 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         _string_list(paths, "diff_policy.allowed_paths")
         for path in paths:
             if path.startswith("/") or ".." in path.split("/"):
-                raise ValueError("diff_policy.allowed_paths must be relative safe paths")
+                raise ValueError(
+                    "diff_policy.allowed_paths must be relative safe paths"
+                )
         for child in ("auto_fix", "revert_on_failure"):
             if child in value and not isinstance(value[child], bool):
                 raise ValueError(f"diff_policy.{child} must be boolean")
@@ -358,9 +368,10 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         value = _mapping(audit, "audit_policy")
         if value.get("level", "standard") not in {"minimal", "standard", "detailed"}:
             raise ValueError("unsupported audit_policy.level")
-        if value.get("redaction", True) is not True or value.get(
-            "mandatory_evidence", True
-        ) is not True:
+        if (
+            value.get("redaction", True) is not True
+            or value.get("mandatory_evidence", True) is not True
+        ):
             raise ValueError("mandatory evidence and redaction cannot be disabled")
 
     controls = config.get("security_controls", [])

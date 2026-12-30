@@ -87,8 +87,10 @@ def _task_command(base_scores: dict, candidate_scores: dict) -> tuple:
 _VERIFIER_COMMAND = (
     sys.executable,
     "-c",
-    ("import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-    "print(json.dumps({'score': score, 'success': True}))"),
+    (
+        "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+        "print(json.dumps({'score': score, 'success': True}))"
+    ),
 )
 
 
@@ -119,7 +121,17 @@ def _registry(tasks: list) -> dict:
     }
 
 
-def _store(tmp_path, name: str, experiment_id: str, tasks: list, candidate: dict, *, min_samples: int = 2, optimizer_enabled: bool = False, optimizer_context: dict | None = None):
+def _store(
+    tmp_path,
+    name: str,
+    experiment_id: str,
+    tasks: list,
+    candidate: dict,
+    *,
+    min_samples: int = 2,
+    optimizer_enabled: bool = False,
+    optimizer_context: dict | None = None,
+):
     store = SqliteStore(tmp_path / name)
     details = {
         "execution_mode": "executable",
@@ -210,7 +222,9 @@ def test_validation_winner_is_blocked_by_holdout_confirmation(tmp_path) -> None:
         optimizer_context={"stage": "validation"},
     )
     optimizer = RecordingOptimizer(options=[{"model_ref": "candidate"}], feedback=[0.0])
-    application_v, _ = _application(tmp_path, store_v, validation_tasks, optimizer=optimizer)
+    application_v, _ = _application(
+        tmp_path, store_v, validation_tasks, optimizer=optimizer
+    )
     validation_run = application_v.run_executable("e-v")
 
     assert validation_run.gate_status == "PASS"
@@ -237,7 +251,9 @@ def test_validation_winner_is_blocked_by_holdout_confirmation(tmp_path) -> None:
 
 def test_holdout_is_not_reevaluated_on_resume(tmp_path) -> None:
     holdout_tasks = _tasks("h", _holdout_command(), "test")
-    store, _spec = _store(tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"})
+    store, _spec = _store(
+        tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"}
+    )
     application, runner = _application(tmp_path, store, holdout_tasks)
 
     first = application.run_executable("e-h")
@@ -258,9 +274,16 @@ def test_holdout_is_not_reevaluated_on_resume(tmp_path) -> None:
 
 
 def test_insufficient_holdout_samples_block_promotion(tmp_path) -> None:
-    holdout_tasks = _tasks("h", _task_command({0: 0.6, 1: 0.55}, {0: 0.9, 1: 0.8}), "test")
+    holdout_tasks = _tasks(
+        "h", _task_command({0: 0.6, 1: 0.55}, {0: 0.9, 1: 0.8}), "test"
+    )
     store, spec = _store(
-        tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"}, min_samples=3
+        tmp_path,
+        "holdout.sqlite",
+        "e-h",
+        holdout_tasks,
+        {"model_ref": "candidate"},
+        min_samples=3,
     )
     application, _ = _application(tmp_path, store, holdout_tasks)
 
@@ -273,8 +296,12 @@ def test_insufficient_holdout_samples_block_promotion(tmp_path) -> None:
 
 
 def test_zero_variance_holdout_is_not_auto_pass(tmp_path) -> None:
-    holdout_tasks = _tasks("h", _task_command({0: 0.7, 1: 0.7}, {0: 0.7, 1: 0.7}), "test")
-    store, spec = _store(tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"})
+    holdout_tasks = _tasks(
+        "h", _task_command({0: 0.7, 1: 0.7}, {0: 0.7, 1: 0.7}), "test"
+    )
+    store, spec = _store(
+        tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"}
+    )
     application, _ = _application(tmp_path, store, holdout_tasks)
 
     run = application.run_executable("e-h")
@@ -297,7 +324,9 @@ def test_optimizer_never_sees_final_holdout_results(tmp_path) -> None:
     # The proposal path rejects protected final-set context keys.
     optimizer = RecordingOptimizer(options=[{"model_ref": "candidate"}], feedback=[0.0])
     with pytest.raises(ValueError, match="protected evidence"):
-        optimizer.ask(CandidateVersion(config={"model_ref": "base"}), {"test_split": ["h1"]})
+        optimizer.ask(
+            CandidateVersion(config={"model_ref": "base"}), {"test_split": ["h1"]}
+        )
 
     # A validation run leaves no holdout identity in the ask context.
     validation_tasks = _tasks("v", _validation_command(), "validation")
@@ -311,7 +340,9 @@ def test_optimizer_never_sees_final_holdout_results(tmp_path) -> None:
         optimizer_context={"stage": "validation"},
     )
     recording = RecordingOptimizer(options=[{"model_ref": "candidate"}], feedback=[0.0])
-    application, _ = _application(tmp_path, store, validation_tasks, optimizer=recording)
+    application, _ = _application(
+        tmp_path, store, validation_tasks, optimizer=recording
+    )
     application.run_executable("e-v")
 
     assert recording.contexts, "ask was never called"
@@ -345,15 +376,21 @@ def test_duplicate_task_identity_is_rejected(tmp_path) -> None:
     )
     candidate = replace(baseline, config_hash="candidate", idempotency_key="evidence-2")
 
-    report = verifier.evaluate(baseline, candidate, GatePolicy(quality_floor=0.5, min_samples=2))
+    report = verifier.evaluate(
+        baseline, candidate, GatePolicy(quality_floor=0.5, min_samples=2)
+    )
 
     assert report.gate_status == "INCONCLUSIVE"
     assert "duplicate_task_identity" in report.reasons
 
     # Pair level: a duplicate paired identity is invalid evidence, never a PASS.
     pair = PairedTaskOutcome(
-        "t1", 1, 1, task_revision="r1",
-        baseline_verifier_success=True, candidate_verifier_success=True,
+        "t1",
+        1,
+        1,
+        task_revision="r1",
+        baseline_verifier_success=True,
+        candidate_verifier_success=True,
     )
     gate = evaluate_gate(
         GatePolicy(quality_floor=0.5, tolerance=0.0, min_samples=2),
@@ -366,9 +403,13 @@ def test_duplicate_task_identity_is_rejected(tmp_path) -> None:
     assert "invalid_quality_evidence" in gate.reasons
 
 
-def test_holdout_plan_is_fixed_before_confirmation_and_detects_later_change(tmp_path) -> None:
+def test_holdout_plan_is_fixed_before_confirmation_and_detects_later_change(
+    tmp_path,
+) -> None:
     holdout_tasks = _tasks("h", _holdout_command(), "test")
-    store, spec = _store(tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"})
+    store, spec = _store(
+        tmp_path, "holdout.sqlite", "e-h", holdout_tasks, {"model_ref": "candidate"}
+    )
     application, _ = _application(tmp_path, store, holdout_tasks)
 
     # The plan digest is fixed before the confirmation run (the first proposal

@@ -55,14 +55,24 @@ def router():
 
 def probe(srv=None, **kw):
     url = f"http://127.0.0.1:{srv.server_address[1]}" if srv else "http://127.0.0.1:9"
-    return hp.HostProbe(router_url=url, router_unit="none.service", lease_paths=(), **kw)
+    return hp.HostProbe(
+        router_url=url, router_unit="none.service", lease_paths=(), **kw
+    )
 
 
 # ------------------------------------------------ 8. capability detection
 
-@pytest.mark.parametrize("body, unload", [
-    ({"version": "v237"}, True), ({"version": "v400"}, True),
-    ({"version": "v12"}, False), ({"version": "dev"}, False), (None, False)])
+
+@pytest.mark.parametrize(
+    "body, unload",
+    [
+        ({"version": "v237"}, True),
+        ({"version": "v400"}, True),
+        ({"version": "v12"}, False),
+        ({"version": "dev"}, False),
+        (None, False),
+    ],
+)
 def test_capabilities_are_detected_without_side_effects(router, body, unload):
     srv, handler = router
     handler.version_body = body
@@ -94,6 +104,7 @@ def test_malformed_running_payload_is_an_error_not_an_empty_list(router):
 
 # ------------------------------------------------ 4. leases: observe, never acquire
 
+
 def test_lease_observation_names_the_real_holder_and_never_creates_or_locks(tmp_path):
     p = probe()
     missing, lock = tmp_path / "missing.lock", tmp_path / "gpu.lock"
@@ -101,10 +112,17 @@ def test_lease_observation_names_the_real_holder_and_never_creates_or_locks(tmp_
     lock.touch()
     assert p.lease(lock).state == "FREE"
     bystander = open(lock)  # open but not locked: must not be reported as a holder
-    child = subprocess.Popen([sys.executable, "-c",
-                              "import fcntl,sys;f=open(sys.argv[1],'a');fcntl.flock(f,2);"
-                              "print('x',flush=True);sys.stdin.read()", str(lock)],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import fcntl,sys;f=open(sys.argv[1],'a');fcntl.flock(f,2);"
+            "print('x',flush=True);sys.stdin.read()",
+            str(lock),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
     try:
         child.stdout.read(1)
         state = p.lease(lock)
@@ -120,13 +138,16 @@ def test_lease_observation_names_the_real_holder_and_never_creates_or_locks(tmp_
 
 # ------------------------------------------------ 2. identity-checked signalling
 
+
 def test_signal_requires_the_same_start_time():
     child = subprocess.Popen(["sleep", "60"])
     try:
         p = probe()
         ident = p.process(child.pid)
         assert ident.ppid == os.getpid()
-        reused = hp.ProcessIdentity(ident.pid, ident.ppid, ident.starttime + 1, ident.cgroup, ident.exe)
+        reused = hp.ProcessIdentity(
+            ident.pid, ident.ppid, ident.starttime + 1, ident.cgroup, ident.exe
+        )
         assert p.signal(reused, signal.SIGTERM) is False and child.poll() is None
         assert p.signal(ident, signal.SIGTERM) is True
         assert child.wait(5) == -signal.SIGTERM

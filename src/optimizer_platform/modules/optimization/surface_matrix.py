@@ -35,8 +35,22 @@ from optimizer_platform.modules.tasks.domain import select_tasks_for_config
 # --------------------------------------------------------------------------
 
 SURFACE_IDS: tuple[str, ...] = (
-    "H01", "H02", "H03", "H04", "H05", "H06", "H07", "H08",
-    "H09", "H10", "H11", "H12", "H13", "H14", "H15", "H16",
+    "H01",
+    "H02",
+    "H03",
+    "H04",
+    "H05",
+    "H06",
+    "H07",
+    "H08",
+    "H09",
+    "H10",
+    "H11",
+    "H12",
+    "H13",
+    "H14",
+    "H15",
+    "H16",
 )
 
 SURFACE_FIELD: dict[str, str] = {
@@ -85,8 +99,12 @@ MAIN_COMMAND = _cmd(
     "from pathlib import Path; "
     "Path('output.txt').write_text(Path('input.txt').read_text().upper())"
 )
-MAIN_ALT_COMMAND = _cmd("from pathlib import Path; Path('output.txt').write_text('HELLO')")
-SUPERVISOR_COMMAND = _cmd("from pathlib import Path; Path('supervisor.txt').write_text('ok')")
+MAIN_ALT_COMMAND = _cmd(
+    "from pathlib import Path; Path('output.txt').write_text('HELLO')"
+)
+SUPERVISOR_COMMAND = _cmd(
+    "from pathlib import Path; Path('supervisor.txt').write_text('ok')"
+)
 PLANNER_COMMAND = _cmd("from pathlib import Path; Path('plan.txt').write_text('plan')")
 SKILL_COMMAND = _cmd("from pathlib import Path; Path('skill.txt').write_text('skill')")
 FLAKY_COMMAND = _cmd(
@@ -139,12 +157,29 @@ BASELINE_CONFIG: dict[str, Any] = {"workspace_profile": "local"}
 # surface was actually applied.  ``applied_surfaces`` is intentionally excluded:
 # it changes for any added key and would mask a store-only row.
 _METADATA_KEYS: tuple[str, ...] = (
-    "attempts", "context_truncated", "context_compressed",
-    "context_chars_before", "context_chars_after",
-    "diff_violations", "diff_reverted", "selected_tool", "verification_order",
-    "timed_out", "planning", "delegations", "skills", "false_triggers",
-    "memory", "agents", "workspace_isolation", "max_concurrency",
-    "order", "steps", "conflicts", "events", "skipped",
+    "attempts",
+    "context_truncated",
+    "context_compressed",
+    "context_chars_before",
+    "context_chars_after",
+    "diff_violations",
+    "diff_reverted",
+    "selected_tool",
+    "verification_order",
+    "timed_out",
+    "planning",
+    "delegations",
+    "skills",
+    "false_triggers",
+    "memory",
+    "agents",
+    "workspace_isolation",
+    "max_concurrency",
+    "order",
+    "steps",
+    "conflicts",
+    "events",
+    "skipped",
 )
 
 
@@ -196,7 +231,9 @@ def _output_mapping(result: ExecutionResult) -> Mapping[str, Any]:
     return result.output if isinstance(result.output, Mapping) else {}
 
 
-def compare_executions(baseline: ExecutionResult, candidate: ExecutionResult) -> BehaviorDelta:
+def compare_executions(
+    baseline: ExecutionResult, candidate: ExecutionResult
+) -> BehaviorDelta:
     """Compare two execution results on observable, deterministic evidence."""
 
     base_out = _output_mapping(baseline)
@@ -246,7 +283,9 @@ def decide(
     return "ADOPT"
 
 
-def _request(config: Mapping[str, Any], task: Mapping[str, Any], key: str) -> ExecutionRequest:
+def _request(
+    config: Mapping[str, Any], task: Mapping[str, Any], key: str
+) -> ExecutionRequest:
     return ExecutionRequest(
         config_hash=canonical_hash(config),
         task_revision=REVISION,
@@ -322,9 +361,13 @@ def explore_surface(
         )
 
     candidate_config = {**baseline_config, field: change}
-    baseline_result = executor.run(_request(baseline_config, task, f"{surface_id}-baseline"))
+    baseline_result = executor.run(
+        _request(baseline_config, task, f"{surface_id}-baseline")
+    )
     try:
-        candidate_result = executor.run(_request(candidate_config, task, f"{surface_id}-candidate"))
+        candidate_result = executor.run(
+            _request(candidate_config, task, f"{surface_id}-candidate")
+        )
     except (UnsupportedCapability, ValueError) as exc:  # isolation/permission failure
         return SurfaceRow(
             surface_id=surface_id,
@@ -368,7 +411,10 @@ def _task_for(surface_id: str, base_task: Mapping[str, Any]) -> dict[str, Any]:
     task = dict(base_task)
     if surface_id == "H04":
         task["command"] = MAIN_COMMAND
-        task["tool_candidates"] = {"tool_a": list(MAIN_COMMAND), "tool_b": list(MAIN_ALT_COMMAND)}
+        task["tool_candidates"] = {
+            "tool_a": list(MAIN_COMMAND),
+            "tool_b": list(MAIN_ALT_COMMAND),
+        }
     elif surface_id == "H05":
         task["command"] = FLAKY_COMMAND
     elif surface_id == "H07":
@@ -386,19 +432,39 @@ def _task_for(surface_id: str, base_task: Mapping[str, Any]) -> dict[str, Any]:
 def _change_for(surface_id: str) -> Any:
     # Values are the raw per-field change; explore_surface keys them by SURFACE_FIELD.
     changes: dict[str, Any] = {
-        "H02": {"enabled": True, "commands": {"supervisor": list(SUPERVISOR_COMMAND), "worker": list(MAIN_COMMAND)}},
+        "H02": {
+            "enabled": True,
+            "commands": {
+                "supervisor": list(SUPERVISOR_COMMAND),
+                "worker": list(MAIN_COMMAND),
+            },
+        },
         "H03": {"enabled": True, "commands": {"planner": list(PLANNER_COMMAND)}},
         "H04": {"priority": ["tool_b"], "allowed_tools": ["tool_b"]},
-        "H05": {"max_attempts": 3, "retry_on_nonzero_exit": True, "backoff_seconds": 0.0},
+        "H05": {
+            "max_attempts": 3,
+            "retry_on_nonzero_exit": True,
+            "backoff_seconds": 0.0,
+        },
         "H06": ["score"],
         "H07": {"timeout_seconds": 0.05},
         "H08": {"max_chars": 3},
-        "H09": {"enabled": True, "allowed_splits": ["validation"], "save": {"key": "note", "value": "remembered"}, "search": "nomatch"},
+        "H09": {
+            "enabled": True,
+            "allowed_splits": ["validation"],
+            "save": {"key": "note", "value": "remembered"},
+            "search": "nomatch",
+        },
         "H10": 2,
         "H11": "parallel",
         "H12": "docker-unverified",
         "H13": {"allowed_paths": ["output.txt"], "revert_on_failure": True},
-        "H14": {"enabled": True, "skills": ["skill-1@v1.0.0"], "trigger_conditions": {"skill-1@v1.0.0": {"input_contains": "hello"}}, "commands": {"skill-1@v1.0.0": list(SKILL_COMMAND)}},
+        "H14": {
+            "enabled": True,
+            "skills": ["skill-1@v1.0.0"],
+            "trigger_conditions": {"skill-1@v1.0.0": {"input_contains": "hello"}},
+            "commands": {"skill-1@v1.0.0": list(SKILL_COMMAND)},
+        },
         "H15": {"redaction": False},
         "H16": ["no_sandbox"],
     }
@@ -415,7 +481,9 @@ def build_matrix(
     """Explore every H01–H16 surface once on the fixed task."""
 
     base_task = dict(task if task is not None else FIXED_TASK)
-    base_config = dict(baseline_config if baseline_config is not None else BASELINE_CONFIG)
+    base_config = dict(
+        baseline_config if baseline_config is not None else BASELINE_CONFIG
+    )
     rows: list[SurfaceRow] = []
     for surface_id in SURFACE_IDS:
         if surface_id == "H01":

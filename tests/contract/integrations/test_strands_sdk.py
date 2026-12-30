@@ -361,10 +361,12 @@ def _task_command():
     return (
         sys.executable,
         "-c",
-        ("from pathlib import Path; model=Path('model_ref.txt').read_text().strip(); "
-        "text=Path('input.txt').read_text(); "
-        "score=0.1 if model == 'base' else (0.9 if text == '10' else 0.8); "
-        "Path('score.txt').write_text(str(score))"),
+        (
+            "from pathlib import Path; model=Path('model_ref.txt').read_text().strip(); "
+            "text=Path('input.txt').read_text(); "
+            "score=0.1 if model == 'base' else (0.9 if text == '10' else 0.8); "
+            "Path('score.txt').write_text(str(score))"
+        ),
     )
 
 
@@ -415,8 +417,10 @@ def _make_app(tmp_path: Path, store: SqliteStore, session: StrandsStudySession):
     verifier_command = (
         sys.executable,
         "-c",
-        ("import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-        "print(json.dumps({'score': score, 'success': True}))"),
+        (
+            "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+            "print(json.dumps({'score': score, 'success': True}))"
+        ),
     )
     verifier = IndependentVerifier(
         verifiers={"score": verifier_command},

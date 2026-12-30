@@ -23,6 +23,16 @@ PYTHONPATH=src /mnt/e/huggingface/tmp/opencode/optuna-venv/bin/python examples/e
 
 昇格は paired task outcomes と費用の両方を満たす場合だけです。不明費用や証拠不足は `INCONCLUSIVE` になり、failed/uncertain の実行を PASS に換算しません。詳しい検証手順と残存制限は [VALIDATION.md](docs/implementation/VALIDATION.md) を参照してください。
 
+## 測定結果のレポート
+
+`results/` の記録から、図、グラフ、表、解説つきの HTML を作ります。
+
+```bash
+PYTHONPATH=src python3 -m optimizer_platform.interfaces.cli.study report results
+```
+
+使い方と記録の形は [STUDY_REPORTS.md](docs/operations/STUDY_REPORTS.md)、AI の考え方を比べる道具は [THINKING_MODES.md](docs/operations/THINKING_MODES.md) を参照してください。
+
 ## 資料の読む順番
 
 1. [確定事項](docs/requirements/DECISIONS.md)

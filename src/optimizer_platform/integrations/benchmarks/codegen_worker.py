@@ -14,19 +14,28 @@ def livecodebench(dataset: str, samples: str, output: str, source: str) -> None:
     from lcb_runner.evaluation.compute_code_generation_metrics import codegen_metrics
 
     raw = json.loads(Path(dataset).read_text())
-    generated = {str(r["question_id"]): r["code_list"] for r in json.loads(Path(samples).read_text())}
-    selected = [CodeGenerationProblem(**r) for r in raw if str(r["question_id"]) in generated]
+    generated = {
+        str(r["question_id"]): r["code_list"]
+        for r in json.loads(Path(samples).read_text())
+    }
+    selected = [
+        CodeGenerationProblem(**r) for r in raw if str(r["question_id"]) in generated
+    ]
     if len(selected) != len(generated):
         raise ValueError("prediction IDs do not match selected dataset")
     metric_samples = [p.get_evaluation_sample() for p in selected]
     code = [generated[str(p.question_id)] for p in selected]
-    metrics = codegen_metrics(metric_samples, code, k_list=[1], num_process_evaluate=1, timeout=6)
+    metrics = codegen_metrics(
+        metric_samples, code, k_list=[1], num_process_evaluate=1, timeout=6
+    )
     rows = []
     for index, problem in enumerate(selected):
         outcomes = metrics[1].get(index, metrics[1].get(str(index)))
         if outcomes is None:
             raise ValueError("native evaluator did not return every selected problem")
-        graded = [bool(tests) and all(value is True for value in tests) for tests in outcomes]
+        graded = [
+            bool(tests) and all(value is True for value in tests) for tests in outcomes
+        ]
         rows.append({"question_id": str(problem.question_id), "graded_list": graded})
     Path(output).write_text(json.dumps(rows))
 

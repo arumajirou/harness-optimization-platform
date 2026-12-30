@@ -47,7 +47,9 @@ _FAKE_ZERO_COST = _fake_cost(0)
 class FakeModelBackend:
     """A deterministic model backend with explicit, optionally unknown cost."""
 
-    def __init__(self, response_text: str = "ok", cost_micro_usd: int | None = None) -> None:
+    def __init__(
+        self, response_text: str = "ok", cost_micro_usd: int | None = None
+    ) -> None:
         if cost_micro_usd is not None and cost_micro_usd < 0:
             raise ValueError("model cost must be non-negative or unknown")
         self._response_text = response_text
@@ -59,7 +61,11 @@ class FakeModelBackend:
 
     def generate(self, prompt: str, model_ref: str) -> ModelResponse:
         self.calls.append((prompt, model_ref))
-        return ModelResponse(text=self._response_text, model_ref=model_ref, cost_micro_usd=self._cost_micro_usd)
+        return ModelResponse(
+            text=self._response_text,
+            model_ref=model_ref,
+            cost_micro_usd=self._cost_micro_usd,
+        )
 
 
 class _ControlledFakeOptimizer:
@@ -99,14 +105,26 @@ class _ControlledFakeOptimizer:
         return tuple(dict.fromkeys(key for option in self._options for key in option))
 
     def _validate_context(self, context: dict[str, Any]) -> None:
-        forbidden = {"hidden_tests", "test_split", "evaluator_revision", "quality_floor", "operator_policy"}
+        forbidden = {
+            "hidden_tests",
+            "test_split",
+            "evaluator_revision",
+            "quality_floor",
+            "operator_policy",
+        }
         exposed = forbidden & set(context)
         if exposed:
-            raise ValueError(f"optimizer context contains protected evidence: {sorted(exposed)}")
+            raise ValueError(
+                f"optimizer context contains protected evidence: {sorted(exposed)}"
+            )
 
-    def ask(self, parent: CandidateVersion, context: dict[str, Any]) -> CandidateProposal:
+    def ask(
+        self, parent: CandidateVersion, context: dict[str, Any]
+    ) -> CandidateProposal:
         self._validate_context(context)
-        available = [index for index in range(len(self._options)) if index not in self._tried]
+        available = [
+            index for index in range(len(self._options)) if index not in self._tried
+        ]
         if not available:
             raise RuntimeError("no untried fake optimizer options")
         # Stable tie breaking by original option order.

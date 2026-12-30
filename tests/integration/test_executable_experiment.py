@@ -43,9 +43,11 @@ def _setup(tmp_path, candidate_extra=None):
     command = (
         sys.executable,
         "-c",
-        ("from pathlib import Path; text=Path('input.txt').read_text(); "
-        "score={'1': 0.1, '10': 0.9, '11': 0.8}[text]; "
-        "Path('score.txt').write_text(str(score))"),
+        (
+            "from pathlib import Path; text=Path('input.txt').read_text(); "
+            "score={'1': 0.1, '10': 0.9, '11': 0.8}[text]; "
+            "Path('score.txt').write_text(str(score))"
+        ),
     )
     tasks: list[dict[str, Any]] = [
         {
@@ -71,8 +73,10 @@ def _setup(tmp_path, candidate_extra=None):
     verifier_command = (
         sys.executable,
         "-c",
-        ("import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-        "print(json.dumps({'score': score, 'success': True}))"),
+        (
+            "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+            "print(json.dumps({'score': score, 'success': True}))"
+        ),
     )
     workspace_root = tmp_path / "workspaces"
     runner = CostControlledRunner(
@@ -124,7 +128,9 @@ def _setup(tmp_path, candidate_extra=None):
     return store, application, runner
 
 
-def test_executable_experiment_runs_tasks_promotes_and_resumes_without_duplicate_calls(tmp_path) -> None:
+def test_executable_experiment_runs_tasks_promotes_and_resumes_without_duplicate_calls(
+    tmp_path,
+) -> None:
     store, application, runner = _setup(tmp_path)
 
     first = application.run_executable("e")
@@ -135,7 +141,10 @@ def test_executable_experiment_runs_tasks_promotes_and_resumes_without_duplicate
     assert len(store.list_trials("e")) == 1
     assert store.list_trials("e")[0]["status"] == "SUCCEEDED"
     assert runner.calls == 4
-    assert store.get_execution_intent(first.report.evidence_id).dispatch_state == "COMPLETED"
+    assert (
+        store.get_execution_intent(first.report.evidence_id).dispatch_state
+        == "COMPLETED"
+    )
     assert store.budget_snapshot("e")["settled_total"] == 1_100_000
 
     calls_after_first = runner.calls
@@ -183,7 +192,9 @@ def test_executable_persisted_config_does_not_reintroduce_credentials(
     store.close()
 
 
-def test_executable_experiment_promotes_and_recovers_without_duplicate_execution(tmp_path) -> None:
+def test_executable_experiment_promotes_and_recovers_without_duplicate_execution(
+    tmp_path,
+) -> None:
     command = (
         sys.executable,
         "-c",

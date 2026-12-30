@@ -114,7 +114,9 @@ def test_cli_adapter_export_config_roundtrips_complete_candidate(tmp_path) -> No
     script = (
         "import json,sys; request=json.load(sys.stdin); "
         "print(json.dumps({'parent_hash':request['parent_hash'],'changed_fields':['prompt_ref'],"
-        "'config_diff':{'prompt_ref':'p2'},'required_capabilities':[],'cost_breakdown':" + json.dumps(_cost()) + "}))"
+        "'config_diff':{'prompt_ref':'p2'},'required_capabilities':[],'cost_breakdown':"
+        + json.dumps(_cost())
+        + "}))"
     )
     adapter = CliOptimizerAdapter(
         adapter_id="fake-cli",

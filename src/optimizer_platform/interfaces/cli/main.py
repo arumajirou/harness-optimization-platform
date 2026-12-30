@@ -41,9 +41,13 @@ def _print(payload: dict[str, Any] | list[Any]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="optimizer-platform")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite database path")
+    parser.add_argument(
+        "--db", type=Path, default=DEFAULT_DB, help="SQLite database path"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
-    from optimizer_platform.interfaces.cli.benchmarks import add_parser as add_benchmark_parser
+    from optimizer_platform.interfaces.cli.benchmarks import (
+        add_parser as add_benchmark_parser,
+    )
 
     add_benchmark_parser(sub)
 
@@ -56,7 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     exp = sub.add_parser("experiment", help="experiment lifecycle")
     exp_sub = exp.add_subparsers(dest="exp_command", required=True)
-    create = exp_sub.add_parser("create", help="create an experiment and persist candidate versions")
+    create = exp_sub.add_parser(
+        "create", help="create an experiment and persist candidate versions"
+    )
     create.add_argument("--id", required=True)
     create.add_argument("--budget", type=int, default=10_000_000)
     create.add_argument("--floor", type=float, default=0.8)
@@ -73,7 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--confidence-level", type=float, default=0.95)
     create.add_argument("--reservation", type=int, default=1_000_000)
     create.add_argument("--optimizer", choices=("none", "a", "b"), default="none")
-    create.add_argument("--paired-outcomes", help="JSON list of {task_id, baseline, candidate}")
+    create.add_argument(
+        "--paired-outcomes", help="JSON list of {task_id, baseline, candidate}"
+    )
     create.add_argument("--baseline-model", default="baseline")
     create.add_argument("--candidate-model", default="candidate")
     create.add_argument("--prompt", default="p1")
@@ -81,7 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_p = exp_sub.add_parser("run", help="run or resume an experiment")
     run_p.add_argument("--id", required=True)
     run_p.add_argument(
-        "--model-server", type=Path, help="JSON config; start this local model server first if it is down"
+        "--model-server",
+        type=Path,
+        help="JSON config; start this local model server first if it is down",
     )
     run_p.add_argument(
         "--runtime-config",
@@ -93,22 +103,34 @@ def build_parser() -> argparse.ArgumentParser:
 
     server = sub.add_parser("model-server", help="local model server startup recovery")
     server_sub = server.add_subparsers(dest="server_command", required=True)
-    ensure = server_sub.add_parser("ensure", help="start the server if it is down and wait until healthy")
+    ensure = server_sub.add_parser(
+        "ensure", help="start the server if it is down and wait until healthy"
+    )
     ensure.add_argument("--config", type=Path, required=True)
 
-    watch = server_sub.add_parser("watch", help="supervise services: restart on abnormal exit only")
+    watch = server_sub.add_parser(
+        "watch", help="supervise services: restart on abnormal exit only"
+    )
     watch.add_argument("--config", type=Path, required=True)
     watch.add_argument("--once", action="store_true", help="run one pass and exit")
-    watch.add_argument("--interval", type=float, default=30.0, help="seconds between passes")
-    for name, text in (("watch-stop", "record an intentional stop; no restart follows"),
-                       ("watch-resume", "clear the intentional stop and the restart budget")):
+    watch.add_argument(
+        "--interval", type=float, default=30.0, help="seconds between passes"
+    )
+    for name, text in (
+        ("watch-stop", "record an intentional stop; no restart follows"),
+        ("watch-resume", "clear the intentional stop and the restart budget"),
+    ):
         item = server_sub.add_parser(name, help=text)
         item.add_argument("--config", type=Path, required=True)
         item.add_argument("--name", required=True)
 
-    dep = sub.add_parser("deployment", help="active/previous references and CAS promotion")
+    dep = sub.add_parser(
+        "deployment", help="active/previous references and CAS promotion"
+    )
     dep_sub = dep.add_subparsers(dest="dep_command", required=True)
-    promote = dep_sub.add_parser("promote", help="promote a registered, evaluated candidate")
+    promote = dep_sub.add_parser(
+        "promote", help="promote a registered, evaluated candidate"
+    )
     promote.add_argument("--hash", required=True)
     promote.add_argument("--evaluated", default=None)
     promote.add_argument("--generation", type=int, default=None)
@@ -117,19 +139,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     ev = sub.add_parser("evaluation", help="quality/cost comparison")
     ev_sub = ev.add_subparsers(dest="ev_command", required=True)
-    compare = ev_sub.add_parser("compare", help="compare persisted baseline and candidate evidence")
+    compare = ev_sub.add_parser(
+        "compare", help="compare persisted baseline and candidate evidence"
+    )
     compare.add_argument("--id", required=True)
 
     cand = sub.add_parser("candidate", help="immutable candidate versions")
     cand_sub = cand.add_subparsers(dest="cand_command", required=True)
     show = cand_sub.add_parser("show", help="show a candidate version payload")
     show.add_argument("--hash", required=True)
-    integrations = sub.add_parser("integrations", help="OSS adapter capability and verification status")
-    integrations_sub = integrations.add_subparsers(dest="integrations_command", required=True)
+    integrations = sub.add_parser(
+        "integrations", help="OSS adapter capability and verification status"
+    )
+    integrations_sub = integrations.add_subparsers(
+        dest="integrations_command", required=True
+    )
     integrations_sub.add_parser("status", help="show fixed-version adapter status")
-    acceptance = sub.add_parser("acceptance", help="acceptance ledger entries and category progress")
+    acceptance = sub.add_parser(
+        "acceptance", help="acceptance ledger entries and category progress"
+    )
     acceptance_sub = acceptance.add_subparsers(dest="acceptance_command", required=True)
-    acceptance_sub.add_parser("status", help="show ledger entries and per-category progress")
+    acceptance_sub.add_parser(
+        "status", help="show ledger entries and per-category progress"
+    )
     status_v2 = acceptance_sub.add_parser(
         "status-v2",
         help="v2 per-product aggregation (O01–O08 × C01–C10); display exit is separate from release eligibility",
@@ -178,7 +210,9 @@ def _details_from_args(args: argparse.Namespace) -> dict[str, Any]:
                 "baseline_verifier_success": pair.baseline_verifier_success,
                 "candidate_verifier_success": pair.candidate_verifier_success,
             }
-            for pair in _fake_pairs(args.baseline_quality, args.candidate_quality, args.sample_count)
+            for pair in _fake_pairs(
+                args.baseline_quality, args.candidate_quality, args.sample_count
+            )
         ]
     return {
         "paired_outcomes": pairs,
@@ -225,7 +259,9 @@ def _optimizer_for(spec: dict[str, Any]):
     if source == "a":
         return FakeOptimizerA(options=[{"prompt_ref": "p-optimized-a"}], feedback=[1.0])
     if source == "b":
-        return FakeOptimizerB(options=[{"reasoning_policy": {"budget": 2}}], feedback=[1.0])
+        return FakeOptimizerB(
+            options=[{"reasoning_policy": {"budget": 2}}], feedback=[1.0]
+        )
     return None
 
 
@@ -240,7 +276,9 @@ def _run(
         raise KeyError(f"unknown experiment {experiment_id}")
     if runtime_config is not None:
         if model_server is not None:
-            raise ValueError("--runtime-config and --model-server are mutually exclusive")
+            raise ValueError(
+                "--runtime-config and --model-server are mutually exclusive"
+            )
         application = build_executable_application(
             store, experiment_id, load_runtime_config(runtime_config)
         )
@@ -263,7 +301,13 @@ def _run(
     }
 
 
-def _demo_create(store: SqliteStore, experiment_id: str, optimizer: str, candidate_score: int, min_samples: int) -> None:
+def _demo_create(
+    store: SqliteStore,
+    experiment_id: str,
+    optimizer: str,
+    candidate_score: int,
+    min_samples: int,
+) -> None:
     if store.get_experiment(experiment_id) is not None:
         return
     pairs = _fake_pairs(1.0, float(candidate_score), 10)
@@ -317,8 +361,14 @@ def _fake_demo(db: Path) -> tuple[int, dict[str, Any]]:
         _demo_create(store, "hold", "none", 1, 20)
         if store.active() is None:
             spec = store.get_experiment("optimizer-a")
-            assert spec is not None  # freshly created above; keeps mypy narrowing honest
-            store.promote(spec["baseline_hash"], spec["baseline_hash"], store.load_deployment().generation)
+            assert (
+                spec is not None
+            )  # freshly created above; keeps mypy narrowing honest
+            store.promote(
+                spec["baseline_hash"],
+                spec["baseline_hash"],
+                store.load_deployment().generation,
+            )
 
         optimizer_a = _run(store, "optimizer-a")
         restart = _run(store, "optimizer-a")
@@ -332,7 +382,10 @@ def _fake_demo(db: Path) -> tuple[int, dict[str, Any]]:
             "rejected": rejected,
             "hold": hold,
             "restart": restart,
-            "rollback": {"active": deployment.active_hash, "generation": deployment.generation},
+            "rollback": {
+                "active": deployment.active_hash,
+                "generation": deployment.generation,
+            },
         }
         ok = (
             optimizer_a["gate"] == "PASS"
@@ -405,13 +458,15 @@ def main(argv: list[str] | None = None) -> int:
             baseline_quality=args.baseline_quality,
             candidate_quality=args.candidate_quality,
         )
-        _print({
-            "gate": result.gate.status.value,
-            "reasons": list(result.gate.reasons),
-            "promoted": result.promoted_hash,
-            "rolled_back_to": result.rolled_back_to,
-            "generation": result.deployment.generation,
-        })
+        _print(
+            {
+                "gate": result.gate.status.value,
+                "reasons": list(result.gate.reasons),
+                "promoted": result.promoted_hash,
+                "rolled_back_to": result.rolled_back_to,
+                "generation": result.deployment.generation,
+            }
+        )
         return 0 if result.gate.status.value == "PASS" else 1
     if args.command == "fake-demo":
         code, payload = _fake_demo(args.db)
@@ -475,31 +530,53 @@ def main(argv: list[str] | None = None) -> int:
                 if spec is None:
                     _print({"error": "unknown experiment"})
                     return 1
-                _print({
-                    "experiment": spec,
-                    "trials": store.list_trials(args.id),
-                    "budget": store.budget_snapshot(args.id),
-                })
+                _print(
+                    {
+                        "experiment": spec,
+                        "trials": store.list_trials(args.id),
+                        "budget": store.budget_snapshot(args.id),
+                    }
+                )
                 return 0
         if args.command == "deployment":
             if args.dep_command == "promote":
                 deployment = store.load_deployment()
-                generation = args.generation if args.generation is not None else deployment.generation
-                updated = store.promote(args.hash, args.evaluated or args.hash, generation)
-                _print({"active": updated.active_hash, "previous": updated.previous_hash, "generation": updated.generation})
+                generation = (
+                    args.generation
+                    if args.generation is not None
+                    else deployment.generation
+                )
+                updated = store.promote(
+                    args.hash, args.evaluated or args.hash, generation
+                )
+                _print(
+                    {
+                        "active": updated.active_hash,
+                        "previous": updated.previous_hash,
+                        "generation": updated.generation,
+                    }
+                )
                 return 0
             if args.dep_command == "rollback":
                 updated = store.rollback()
-                _print({"active": updated.active_hash, "previous": updated.previous_hash, "generation": updated.generation})
+                _print(
+                    {
+                        "active": updated.active_hash,
+                        "previous": updated.previous_hash,
+                        "generation": updated.generation,
+                    }
+                )
                 return 0
             if args.dep_command == "status":
                 deployment = store.load_deployment()
-                _print({
-                    "active": deployment.active_hash,
-                    "previous": deployment.previous_hash,
-                    "generation": deployment.generation,
-                    "history": store.list_promotions(),
-                })
+                _print(
+                    {
+                        "active": deployment.active_hash,
+                        "previous": deployment.previous_hash,
+                        "generation": deployment.generation,
+                        "history": store.list_promotions(),
+                    }
+                )
                 return 0
         if args.command == "evaluation" and args.ev_command == "compare":
             spec = store.get_experiment(args.id)
@@ -510,16 +587,18 @@ def main(argv: list[str] | None = None) -> int:
             side_baseline = runner._candidate(spec, "baseline")
             side_candidate = runner._candidate(spec, "candidate")
             report = runner._evaluate_without_call(spec, side_baseline, side_candidate)
-            _print({
-                "experiment_id": args.id,
-                "baseline_hash": spec["baseline_hash"],
-                "candidate_hash": spec["candidate_hash"],
-                "gate": report.gate_status,
-                "reasons": list(report.reasons),
-                "confidence_bound": report.confidence_bound,
-                "baseline_cost_per_success": report.baseline_cost_per_success,
-                "candidate_cost_per_success": report.candidate_cost_per_success,
-            })
+            _print(
+                {
+                    "experiment_id": args.id,
+                    "baseline_hash": spec["baseline_hash"],
+                    "candidate_hash": spec["candidate_hash"],
+                    "gate": report.gate_status,
+                    "reasons": list(report.reasons),
+                    "confidence_bound": report.confidence_bound,
+                    "baseline_cost_per_success": report.baseline_cost_per_success,
+                    "candidate_cost_per_success": report.candidate_cost_per_success,
+                }
+            )
             return 0
         if args.command == "candidate" and args.cand_command == "show":
             record = store.get_candidate(args.hash)

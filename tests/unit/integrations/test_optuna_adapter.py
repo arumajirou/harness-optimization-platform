@@ -51,7 +51,13 @@ def _cost() -> CostBreakdown:
 
 
 def _parent() -> CandidateVersion:
-    return CandidateVersion(config={"model_ref": "m", "prompt_ref": "p", "reasoning_policy": {"temperature": 0}})
+    return CandidateVersion(
+        config={
+            "model_ref": "m",
+            "prompt_ref": "p",
+            "reasoning_policy": {"temperature": 0},
+        }
+    )
 
 
 def test_optuna_ask_tell_maps_candidate_and_quality() -> None:

@@ -9,7 +9,9 @@ from optimizer_platform.modules.optimization.domain import compose_candidate
 
 
 def test_composed_candidate_has_new_full_config_hash_and_parent_lineage():
-    parent = CandidateVersion(config={"model_ref": "m", "prompt_ref": "p", "retry_policy": {"max": 1}})
+    parent = CandidateVersion(
+        config={"model_ref": "m", "prompt_ref": "p", "retry_policy": {"max": 1}}
+    )
     proposal = CandidateProposal(
         optimizer_source="fake",
         parent_hash=parent.hash,
@@ -19,7 +21,11 @@ def test_composed_candidate_has_new_full_config_hash_and_parent_lineage():
     composed = compose_candidate(parent, proposal)
     assert composed.parent_hash == parent.hash
     assert composed.hash != parent.hash
-    assert composed.to_payload() == {"model_ref": "m", "prompt_ref": "p2", "retry_policy": {"max": 1}}
+    assert composed.to_payload() == {
+        "model_ref": "m",
+        "prompt_ref": "p2",
+        "retry_policy": {"max": 1},
+    }
 
 
 def test_candidate_config_is_recursively_immutable():

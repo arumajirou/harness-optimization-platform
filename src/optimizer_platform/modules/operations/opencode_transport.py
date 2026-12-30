@@ -27,7 +27,9 @@ LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 class OpenCodeTransport:
-    def __init__(self, base_url: str, username: str = "opencode", timeout: float = 600.0) -> None:
+    def __init__(
+        self, base_url: str, username: str = "opencode", timeout: float = 600.0
+    ) -> None:
         parsed = urlparse(base_url)
         if parsed.scheme != "http" or parsed.hostname not in LOOPBACK_HOSTS:
             raise ValueError("OpenCode transport accepts only http on a loopback host")
@@ -52,7 +54,10 @@ class OpenCodeTransport:
             self._base + path,
             data=data,
             method=method,
-            headers={"Authorization": self._auth_header(), "Content-Type": "application/json"},
+            headers={
+                "Authorization": self._auth_header(),
+                "Content-Type": "application/json",
+            },
         )
         with urllib.request.urlopen(request, timeout=self._timeout) as response:
             return response.read()
@@ -68,7 +73,10 @@ class OpenCodeTransport:
         self._request("POST", f"/api/session/{session}/prompt", {"text": prompt})
         self._request("POST", f"/api/experimental/session/{session}/wait")
         record = json.loads(
-            self._request("GET", f"/api/session/{session}/message?limit=1&order=desc&type=assistant")
+            self._request(
+                "GET",
+                f"/api/session/{session}/message?limit=1&order=desc&type=assistant",
+            )
         )
         parts = [
             part.get("text", "")

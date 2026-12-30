@@ -45,10 +45,14 @@ class LocalMemory:
     """Save, search, and forget non-secret entries for allowed splits."""
 
     def __init__(
-        self, allowed_splits: set[str] | frozenset[str] | list[str], path: Path | None = None
+        self,
+        allowed_splits: set[str] | frozenset[str] | list[str],
+        path: Path | None = None,
     ) -> None:
         splits = frozenset(allowed_splits)
-        if not splits or any(not isinstance(split, str) or not split for split in splits):
+        if not splits or any(
+            not isinstance(split, str) or not split for split in splits
+        ):
             raise ValueError("memory allowed_splits must contain non-empty strings")
         if "test" in splits:
             raise ValueError("test split must never enter optimizer memory")
@@ -59,7 +63,11 @@ class LocalMemory:
         self._load()
 
     def _validate_split(self, split: str) -> None:
-        if not isinstance(split, str) or split not in self._allowed_splits or split == "test":
+        if (
+            not isinstance(split, str)
+            or split not in self._allowed_splits
+            or split == "test"
+        ):
             raise ValueError(f"memory split is not allowed: {split}")
 
     @staticmethod

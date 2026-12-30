@@ -114,8 +114,12 @@ class LiveCallPolicy:
         if not isinstance(self.approval_ref, str) or not self.approval_ref:
             raise ValueError("live opt-in requires an approval_ref")
         if self.allow_external and not self.credential_env:
-            raise ValueError("external live opt-in requires a credential environment name")
-        if self.credential_env is not None and not _ENV_NAME.fullmatch(self.credential_env):
+            raise ValueError(
+                "external live opt-in requires a credential environment name"
+            )
+        if self.credential_env is not None and not _ENV_NAME.fullmatch(
+            self.credential_env
+        ):
             raise ValueError("credential_env must be an environment variable name")
         return {
             "state": "contract_only",

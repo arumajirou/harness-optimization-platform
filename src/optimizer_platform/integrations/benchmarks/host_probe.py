@@ -37,6 +37,7 @@ class ProbeError(RuntimeError):
 
 # ------------------------------------------------------------------ /proc parsing
 
+
 def stat_fields(stat_text: str) -> list[str] | None:
     """Fields after ``pid (comm)``; rsplit keeps comms with spaces/parens intact."""
     parts = (stat_text or "").rsplit(") ", 1)
@@ -74,14 +75,23 @@ class ProcessIdentity:
     exe: str | None
 
     def same_process(self, other: ProcessIdentity | None) -> bool:
-        return other is not None and (self.pid, self.starttime) == (other.pid, other.starttime)
+        return other is not None and (self.pid, self.starttime) == (
+            other.pid,
+            other.starttime,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> ProcessIdentity:
-        return cls(int(d["pid"]), int(d["ppid"]), int(d["starttime"]), d.get("cgroup"), d.get("exe"))
+        return cls(
+            int(d["pid"]),
+            int(d["ppid"]),
+            int(d["starttime"]),
+            d.get("cgroup"),
+            d.get("exe"),
+        )
 
 
 def read_process(pid: int) -> ProcessIdentity | None:
@@ -95,7 +105,9 @@ def read_process(pid: int) -> ProcessIdentity | None:
     if not fields or fields[0] in "ZX" or ppid is None or start is None:
         return None
     try:
-        cgroup: str | None = Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit(":", 1)[-1]
+        cgroup: str | None = (
+            Path(f"/proc/{pid}/cgroup").read_text().strip().rsplit(":", 1)[-1]
+        )
     except OSError:
         cgroup = None
     try:
@@ -161,6 +173,7 @@ def signal_process(identity: ProcessIdentity, sig: int) -> bool:
 
 # ------------------------------------------------------------------ leases and GPU
 
+
 @dataclass(frozen=True)
 class LeaseState:
     path: str
@@ -197,7 +210,9 @@ def lease_state(path: str | Path, proc_locks: str = "/proc/locks") -> LeaseState
                 if (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
                     continue
                 # fdinfo lists a lock only for the open file description that owns it.
-                if re.search(r"^lock:.*FLOCK", Path(f"/proc/{pid}/fdinfo/{fd}").read_text(), re.M):
+                if re.search(
+                    r"^lock:.*FLOCK", Path(f"/proc/{pid}/fdinfo/{fd}").read_text(), re.M
+                ):
                     holders.append(pid)
                     break
             except OSError:
@@ -209,9 +224,16 @@ def gpu_busy(probe=subprocess.run) -> list[tuple[int, int]] | None:
     """Compute apps on the GPU. ``None`` means UNKNOWN (probe failed) and must
     never be treated as FREE; ``[]`` means genuinely free (rc==0, no rows)."""
     try:
-        r = probe(["nvidia-smi", "--query-compute-apps=pid,used_memory",
-                   "--format=csv,noheader,nounits"],
-                  capture_output=True, text=True, timeout=10)
+        r = probe(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,used_memory",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
     except Exception:
         return None
     if getattr(r, "returncode", 0) != 0:
@@ -236,6 +258,7 @@ def sha256_file(path: str | Path, chunk: int = 1 << 20) -> str:
 
 # ------------------------------------------------------------------ router
 
+
 @dataclass(frozen=True)
 class RouterCapabilities:
     version: str | None
@@ -247,7 +270,9 @@ class RouterCapabilities:
 class HostProbe:
     """Live implementation of the interface ``service_recovery`` works against."""
 
-    def __init__(self, *, router_url: str, router_unit: str, lease_paths, run=subprocess.run):
+    def __init__(
+        self, *, router_url: str, router_unit: str, lease_paths, run=subprocess.run
+    ):
         self.router_url = router_url.rstrip("/")
         self.router_unit = router_unit
         self.lease_paths = tuple(str(p) for p in lease_paths)
@@ -263,11 +288,22 @@ class HostProbe:
     def gpu_apps(self) -> list[tuple[int, int]] | None:
         return gpu_busy(self._run)
 
-    def _http(self, url: str, *, body: dict | None = None, method: str = "GET",
-              timeout: float = 10.0) -> bytes:
-        data = json.dumps(body).encode() if body is not None else (b"" if method == "POST" else None)
-        req = urllib.request.Request(url, data=data, method=method,
-                                     headers={"Content-Type": "application/json"})
+    def _http(
+        self,
+        url: str,
+        *,
+        body: dict | None = None,
+        method: str = "GET",
+        timeout: float = 10.0,
+    ) -> bytes:
+        data = (
+            json.dumps(body).encode()
+            if body is not None
+            else (b"" if method == "POST" else None)
+        )
+        req = urllib.request.Request(
+            url, data=data, method=method, headers={"Content-Type": "application/json"}
+        )
         with _OPENER.open(req, timeout=max(0.1, timeout)) as r:
             return r.read()
 
@@ -278,7 +314,9 @@ class HostProbe:
                 raise TypeError("running is not a list")
             return running
         except Exception as exc:
-            raise ProbeError("ROUTER_UNREACHABLE", f"GET /running: {exc!r}"[:300]) from exc
+            raise ProbeError(
+                "ROUTER_UNREACHABLE", f"GET /running: {exc!r}"[:300]
+            ) from exc
 
     def router_capabilities(self) -> RouterCapabilities:
         """Detected from read-only GETs. ``GET /unload`` has side effects and is never probed."""
@@ -290,7 +328,9 @@ class HostProbe:
         version = None
         reason = ""
         try:
-            version = str(json.loads(self._http(self.router_url + "/api/version"))["version"])
+            version = str(
+                json.loads(self._http(self.router_url + "/api/version"))["version"]
+            )
         except Exception as exc:
             reason = f"GET /api/version: {exc!r}"[:200]
         m = re.fullmatch(r"v(\d+)", version or "")
@@ -307,11 +347,26 @@ class HostProbe:
             raise ProbeError("UNLOAD_FAILED", f"POST {path}: {exc!r}"[:300]) from exc
 
     def chat(self, model: str, timeout: float) -> dict:
-        body = {"model": model, "max_tokens": 64, "temperature": 0,
-                "messages": [{"role": "user", "content": "What is 17+25? Reply with the number only."}]}
+        body = {
+            "model": model,
+            "max_tokens": 64,
+            "temperature": 0,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "What is 17+25? Reply with the number only.",
+                }
+            ],
+        }
         try:
-            return json.loads(self._http(self.router_url + "/v1/chat/completions", body=body,
-                                         method="POST", timeout=timeout))
+            return json.loads(
+                self._http(
+                    self.router_url + "/v1/chat/completions",
+                    body=body,
+                    method="POST",
+                    timeout=timeout,
+                )
+            )
         except Exception as exc:
             detail = repr(exc)
             if isinstance(exc, urllib.error.HTTPError):
@@ -325,21 +380,39 @@ class HostProbe:
                 raise TypeError("no engine section")
             return metrics
         except Exception as exc:
-            raise ProbeError("METRICS_UNAVAILABLE", f"{base_url}/metrics: {exc!r}"[:300]) from exc
+            raise ProbeError(
+                "METRICS_UNAVAILABLE", f"{base_url}/metrics: {exc!r}"[:300]
+            ) from exc
 
     def router_identity(self) -> ProcessIdentity | None:
         """The managed router from systemd's MainPID, not from a port guess."""
         try:
-            out = self._run(["systemctl", "--user", "show", self.router_unit, "-p", "MainPID", "--value"],
-                            capture_output=True, text=True, timeout=10).stdout.strip()
+            out = self._run(
+                [
+                    "systemctl",
+                    "--user",
+                    "show",
+                    self.router_unit,
+                    "-p",
+                    "MainPID",
+                    "--value",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            ).stdout.strip()
         except Exception:
             return None
         return read_process(int(out)) if out.isdigit() and int(out) > 0 else None
 
     def listener_pid(self, port: int) -> int | None:
         try:
-            out = self._run(["ss", "-H", "-lntp", f"sport = :{int(port)}"],
-                            capture_output=True, text=True, timeout=10).stdout
+            out = self._run(
+                ["ss", "-H", "-lntp", f"sport = :{int(port)}"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            ).stdout
         except Exception:
             return None
         m = re.search(r"pid=(\d+)", out)
