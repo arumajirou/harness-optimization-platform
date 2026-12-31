@@ -438,6 +438,16 @@ def _build_runtime(config_path: str):
     return supervisor, auditor, journal
 
 
+def _lifecycle_payload(payload: dict, auditor, journal) -> dict:
+    """J-04: surface audit evidence gaps on lifecycle commands (fail-open stays)."""
+    if auditor.write_failures or journal.write_failures:
+        payload["audit_gaps"] = {
+            "auditor": auditor.gaps_snapshot(),
+            "journal": journal.gaps_snapshot(),
+        }
+    return payload
+
+
 def _runtime(args) -> int:
     from optimizer_platform.modules.operations.model_residency import (
         DrainTimeout,
@@ -461,7 +471,7 @@ def _runtime(args) -> int:
             model = supervisor.ensure_model(args.model)
             auditor.emit("ensure_model", model=model, result="ok")
             journal.append("ModelStartRequested", model_id=model, result="ok")
-            _print({"model": model})
+            _print(_lifecycle_payload({"model": model}, auditor, journal))
             return 0
         if command == "stop":
             model = supervisor.stop_model(args.model)
@@ -476,14 +486,14 @@ def _runtime(args) -> int:
                 return 1
             auditor.emit("stop_model", model=model, result="ok")
             journal.append("ModelStopRequested", model_id=model, result="ok")
-            _print({"model": model})
+            _print(_lifecycle_payload({"model": model}, auditor, journal))
             return 0
         if command == "switch":
             model = supervisor.switch_model(args.to, request_id=args.request_id)
             auditor.emit("switch_model", model=model, result="ok")
             journal.append("ModelStopRequested", model_id=args.to, result="ok")
             journal.append("ModelStartRequested", model_id=model, result="ok")
-            _print({"model": model})
+            _print(_lifecycle_payload({"model": model}, auditor, journal))
             return 0
         if command == "recover":
             result = supervisor.recover()
@@ -498,17 +508,17 @@ def _runtime(args) -> int:
                 journal.append(
                     "RecoveryBlocked", model_id=result["quarantined"][0], result="quarantined"
                 )
-            _print(result)
+            _print(_lifecycle_payload(result, auditor, journal))
             return 0
         if command == "audit":
             events = auditor.events()
             if args.tail is not None:
                 events = events[-args.tail :]
-            _print({"events": events, "write_failures": auditor.write_failures})
+            _print({"events": events, **auditor.gaps_snapshot()})
             return 0
     except (SupervisorError, TransitionDenied, InvalidTransition, LeaseDenied, DrainTimeout) as exc:
         auditor.emit(f"{command}_denied", result="denied", error=str(exc))
-        _print({"error": str(exc)})
+        _print(_lifecycle_payload({"error": str(exc)}, auditor, journal))
         return 1
     return 2
 

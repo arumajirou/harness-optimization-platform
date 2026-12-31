@@ -17,3 +17,8 @@
 
 - 監査ログの書込み失敗は lifecycle 操作を fail-closed にしないが、supervisor status で未書込み数を報告する。
 - PR#56（LoRA台帳 draft）は参照候補として扱い、台帳の所有権は本 registry に一本化する（マージ順序は承認時に再判断）。
+
+## 追記（2026-12-31、J-04 明示ポリシー）
+
+- 調査結論（judge REPORT J-04）: 認可経路は auditor を参照しないため、監査書込失敗は unauthorized lifecycle operation を可能にしない。一方「証拠欠如の黙認」はポリシー違反となり得る。
+- 明示ポリシー: (1) 制御フローは fail-open のまま（認可独立）。(2) 重要 lifecycle kind（stop/switch/recover/RecoveryBlocked/ModelStart・StopRequested/`*_denied`）の書込失敗は bounded escalation（`gaps_snapshot()`、maxlen=128 + total）として記録し、CLI lifecycle 出力と `runtime audit` コマンドで必ず表面化。(3) `critical_gaps_total > 0` は RUNBOOK §9 の監視・エスカレーション要件の対象。実装: `runtime_audit.py`（CRITICAL_LIFECYCLE_KINDS、AuditJournal/RuntimeAuditor gaps）、`interfaces/cli/main.py`（_lifecycle_payload）、テスト: tests/unit/modules/test_audit_critical_policy.py、tests/e2e/test_audit_gap_escalation_cli.py。

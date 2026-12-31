@@ -187,3 +187,18 @@ ensure 失敗・quarantine・record_restart は既存 `CircuitBreaker`（Residen
 ### 8.5 Model registry / alias（J-06）
 
 `ModelEntry` は effective configuration（base model・quantization・context・KV・adapter hash/scale・speculative decoding・engine args）を持ち、`effective_fingerprint()`（SHA256）で同一性を判定する。`register_alias(alias, canonical)` は fingerprint 相違时 **RegistryError**（CLI config load は rc=2）。supervisor の ensure/dispatch は alias を canonical へ解決し、controller の fail-closed alias 経路へ fingerprint を同期する。legacy config（新フィールド欠落）は defaults で後方互換（非破壊マイグレーション）。
+
+## 9. J-04 監査 fail-open ポリシー（2026-12-31 第4セッション）
+
+### 9.1 明示ポリシー（ADR-RH-005 追記）
+
+- **認可は監査を参照しない**: lifecycle 認可経路（TransitionController.consume、状態遷移表、registry 検証、generation fencing）は auditor/journal を参照しない（grep 証拠、judge REPORT J-04）。したがって監査書込失敗は unauthorized operation を可能にしない。
+- **制御フローは fail-open を維持**: 監査書込失敗（OSError）は lifecycle 操作を中断しない。既存テスト `test_write_failure_counted_not_raised` が不変条件を固定。
+- **証拠欠如は黙認しない（escalation 必須）**: 重要 lifecycle kind（`CRITICAL_LIFECYCLE_KINDS`: stop_model / switch_model / recover / ModelStopRequested / ModelStartRequested / RecoveryBlocked、および `*_denied` セキュリティイベント）の書込失敗は、境界付き（maxlen=128、total カ운タは無制限）のインメモリ escalation（`gaps_snapshot()`）として記録し、CLI の lifecycle 出力（`audit_gaps` キー）と `runtime audit` コマンド（`critical_gaps` キー）で必ず表面化する。
+
+### 9.2 監視要件（運用）
+
+- `runtime audit` コマンドの `write_failures` / `critical_gaps_total` を定期チェック対象とする（§1 監視清单への追加）。
+- `critical_gaps_total > 0` は **即エスカレーション対象**: 該当 lifecycle 操作の証拠（永続監査レコード）が欠けている。オペレータは state_dir のディスク容量/権限を確認し、欠損期間の操作を外部記録（runbook 試行記録 §6  スタイル）で補完するまで、当該モデルの switch/recover を慎重に進める（quarantine 判定は supervisor の fail-closed 経路が保持する）。
+- journal 破損（`JournalCorruption`）は従来どおり読取 fail-closed（§7.2）。
+

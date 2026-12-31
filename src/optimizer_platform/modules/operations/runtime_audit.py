@@ -6,6 +6,15 @@ status). Provenance sidecars bind SHA256 + verification command. RT08 adds
 spec §5 metrics (no duplicate monitoring stack: port-shaped registry only) and
 a corrupt-on-read journal that fails closed while preserving evidence
 (spec test 20).
+
+J-04 explicit policy (ADR-RH-005 addendum): authorization never consults the
+auditor, so an audit write failure cannot authorize an unauthorized lifecycle
+operation. Evidence gaps must still never be silently tolerated: write
+failures on CRITICAL_LIFECYCLE_KINDS (stop/switch/recover/quarantine/release,
+domain events, and any ``*_denied`` security event) are recorded as bounded
+in-memory escalations (``gaps_snapshot()``) and surfaced through CLI lifecycle
+and audit output. Control flow remains fail-open; monitoring of
+write_failures/critical_gaps is mandatory (docs/operations/RUNBOOK.md).
 """
 
 from __future__ import annotations
@@ -17,10 +26,29 @@ import tempfile
 import threading
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 from typing import Any
 
 _SECRET = re.compile(r"password|token|secret|api_key", re.IGNORECASE)
+
+#: J-04: lifecycle kinds whose audit write failure must escalate (never silent).
+CRITICAL_LIFECYCLE_KINDS = frozenset(
+    {
+        "stop_model",
+        "switch_model",
+        "recover",
+        "ModelStopRequested",
+        "ModelStartRequested",
+        "RecoveryBlocked",
+    }
+)
+
+_CRITICAL_GAP_BOUND = 128
+
+
+def _is_critical(kind: str) -> bool:
+    return kind in CRITICAL_LIFECYCLE_KINDS or kind.endswith("_denied")
 
 SPEC_METRICS = frozenset(
     {
@@ -77,6 +105,8 @@ class AuditJournal:
         self.path = Path(path)
         self._clock = clock or time.time
         self.write_failures = 0
+        self._critical_gaps: deque = deque(maxlen=_CRITICAL_GAP_BOUND)
+        self._critical_gaps_total = 0
         self._lock = threading.Lock()
 
     def append(
@@ -104,9 +134,27 @@ class AuditJournal:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with open(self.path, "a", encoding="utf-8") as fh:
                     fh.write(line + "\n")
-            except OSError:
+            except OSError as exc:
                 self.write_failures += 1
+                if _is_critical(kind):
+                    self._critical_gaps_total += 1
+                    self._critical_gaps.append(
+                        {
+                            "ts": event["ts"],
+                            "kind": kind,
+                            "model_id": model_id,
+                            "error": str(exc),
+                        }
+                    )
         return event
+
+    def gaps_snapshot(self) -> dict:
+        """J-04: write_failures + bounded critical-kind escalations."""
+        return {
+            "write_failures": self.write_failures,
+            "critical_gaps_total": self._critical_gaps_total,
+            "critical_gaps": [dict(gap) for gap in self._critical_gaps],
+        }
 
     def load(self) -> list[dict]:
         if not self.path.exists():
@@ -129,6 +177,8 @@ class RuntimeAuditor:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.write_failures = 0
+        self._critical_gaps: deque = deque(maxlen=_CRITICAL_GAP_BOUND)
+        self._critical_gaps_total = 0
         self._lock = threading.Lock()
 
     def emit(
@@ -163,8 +213,26 @@ class RuntimeAuditor:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with open(self.path, "a", encoding="utf-8") as fh:
                     fh.write(line + "\n")
-            except OSError:
+            except OSError as exc:
                 self.write_failures += 1
+                if _is_critical(kind):
+                    self._critical_gaps_total += 1
+                    self._critical_gaps.append(
+                        {
+                            "ts": event["ts"],
+                            "kind": kind,
+                            "model": model,
+                            "error": str(exc),
+                        }
+                    )
+
+    def gaps_snapshot(self) -> dict:
+        """J-04: write_failures + bounded critical-kind escalations."""
+        return {
+            "write_failures": self.write_failures,
+            "critical_gaps_total": self._critical_gaps_total,
+            "critical_gaps": [dict(gap) for gap in self._critical_gaps],
+        }
 
     def events(self) -> list[dict]:
         if not self.path.exists():
