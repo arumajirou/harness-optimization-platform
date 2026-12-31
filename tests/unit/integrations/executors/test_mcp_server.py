@@ -62,31 +62,70 @@ def _spawn(telemetry_path: Path, server_args: list[str] | None = None):
 
 
 def _terminate(proc: subprocess.Popen[str]) -> None:
-    """Bounded cleanup: close stdin, wait, then SIGKILL; never hangs."""
+    """Bounded cleanup with a TOTAL deadline: close stdin, wait, SIGKILL,
+    wait again — the whole operation stays within CLEANUP_BUDGET_SECONDS
+    (plus a small kill grace), never 2x the budget."""
     if proc.poll() is not None:
         return
+    deadline = time.monotonic() + CLEANUP_BUDGET_SECONDS
     try:
         if proc.stdin:
             proc.stdin.close()
     except OSError:
         pass
+    first_wait = max(0.0, deadline - time.monotonic())
     try:
-        proc.wait(timeout=CLEANUP_BUDGET_SECONDS)
+        proc.wait(timeout=first_wait)
         return
     except subprocess.TimeoutExpired:
         pass
     proc.kill()
+    grace = max(0.5, deadline - time.monotonic() + 0.5)
     try:
-        proc.wait(timeout=CLEANUP_BUDGET_SECONDS)
+        proc.wait(timeout=grace)
     except subprocess.TimeoutExpired:  # pragma: no cover - kill is final
+        pass
+
+
+def _write_bounded(
+    proc: subprocess.Popen[str], payload: str, *, deadline: float
+) -> None:
+    """Write with a monotonic deadline (R01): a server that stops reading
+    must fail the test with McpTestTimeout, never block forever."""
+    assert proc.stdin is not None and proc.stdout is not None
+    fd = proc.stdin.fileno()
+    data = payload.encode("utf-8")
+    selector = selectors.DefaultSelector()
+    selector.register(fd, selectors.EVENT_WRITE)
+    try:
+        view = memoryview(data)
+        while view:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise McpTestTimeout("stdin write stalled past deadline")
+            events = selector.select(timeout=min(remaining, 0.1))
+            if not events:
+                if proc.poll() is not None:
+                    raise McpTestError("child exited while writing")
+                continue
+            written = os.write(fd, view[:4096])
+            view = view[written:]
+    finally:
+        selector.close()
+    # ensure the text-mode wrapper does not hold buffered bytes
+    try:
+        proc.stdin.flush()
+    except (OSError, ValueError):
         pass
 
 
 def _notify(proc: subprocess.Popen[str], message: dict) -> None:
     """Notifications: write-only.  Reading here would deadlock by design."""
     assert "id" not in message, "notification must not carry an id"
-    proc.stdin.write(json.dumps(message) + "\n")
-    proc.stdin.flush()
+    _write_bounded(
+        proc, json.dumps(message) + "\n",
+        deadline=time.monotonic() + READ_BUDGET_SECONDS,
+    )
 
 
 def _read_line_bounded(
@@ -100,10 +139,10 @@ def _read_line_bounded(
     selector.register(fd, selectors.EVENT_READ)
     try:
         while True:
-            if buffer and "\n" in buffer[0]:
-                line, _, rest = buffer[0].partition("\n")
+            if buffer and b"\n" in buffer[0]:
+                raw, _, rest = buffer[0].partition(b"\n")
                 buffer[0] = rest
-                return line
+                return raw.decode("utf-8", errors="replace")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise McpTestTimeout("no response within deadline")
@@ -115,7 +154,7 @@ def _read_line_bounded(
             chunk = os.read(fd, 4096)
             if not chunk:
                 raise McpTestError("child closed stdout (EOF)")
-            buffer[0] += chunk.decode("utf-8", errors="replace")
+            buffer[0] += chunk
     finally:
         selector.close()
 
@@ -125,13 +164,16 @@ def _request(
     message: dict,
     *,
     timeout: float = READ_BUDGET_SECONDS,
-    buffer: list[str] | None = None,
+    buffer: list[bytes] | None = None,
     expect_id: object = ...,
 ) -> dict:
-    proc.stdin.write(json.dumps(message) + "\n")
-    proc.stdin.flush()
+    _write_bounded(
+        proc,
+        json.dumps(message) + "\n",
+        deadline=time.monotonic() + timeout,
+    )
     deadline = time.monotonic() + timeout
-    line = _read_line_bounded(proc, deadline, buffer if buffer is not None else [""])
+    line = _read_line_bounded(proc, deadline, buffer if buffer is not None else [b""])
     try:
         response = json.loads(line)
     except json.JSONDecodeError as exc:
@@ -157,7 +199,7 @@ def _read_telemetry(path: Path) -> list[dict]:
 
 def test_initialize_and_tools_list(tmp_path: Path):
     proc = _spawn(tmp_path / "tel.jsonl")
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         init = _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
         assert init["result"]["protocolVersion"]
@@ -174,7 +216,7 @@ def test_initialize_and_tools_list(tmp_path: Path):
 def test_notification_gets_no_response(tmp_path: Path):
     """A notification must never produce a response line (deadlock guard)."""
     proc = _spawn(tmp_path / "tel.jsonl")
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
         _notify(proc, {"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -190,7 +232,7 @@ def test_notification_gets_no_response(tmp_path: Path):
 
 def test_execute_call_proves_path_with_correlation_and_telemetry(tmp_path: Path):
     proc = _spawn(tmp_path / "tel.jsonl")
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
         resp = _request(
@@ -222,7 +264,7 @@ def test_execute_call_proves_path_with_correlation_and_telemetry(tmp_path: Path)
 
 def test_batch_call_respects_dependencies(tmp_path: Path):
     proc = _spawn(tmp_path / "tel2.jsonl")
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
         resp = _request(
@@ -253,7 +295,7 @@ def test_batch_call_respects_dependencies(tmp_path: Path):
 
 def test_shell_string_rejected_server_survives(tmp_path: Path):
     proc = _spawn(tmp_path / "tel3.jsonl")
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
         resp = _request(
@@ -287,7 +329,7 @@ def test_shell_string_rejected_server_survives(tmp_path: Path):
 
 def test_unknown_tool_and_method_errors(tmp_path: Path):
     proc = _spawn(tmp_path / "tel4.jsonl")
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
         r1 = _request(
@@ -346,7 +388,7 @@ def _fake_server(code: str = _FAKE_ECHO_SERVER):
 def test_missing_response_times_out_bounded():
     """Server that swallows a request: client must time out, not hang."""
     proc = _spawn(Path("/dev/null"), server_args=_fake_server(_FAKE_SWALLOW_SERVER))
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         with pytest.raises(McpTestTimeout):
             _request(
@@ -361,7 +403,7 @@ def test_missing_response_times_out_bounded():
 
 def test_delayed_response_within_budget_and_timeout_without():
     proc = _spawn(Path("/dev/null"), server_args=_fake_server())
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         start = time.monotonic()
         resp = _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "slow"}, timeout=3.0, buffer=buffer)
@@ -372,7 +414,7 @@ def test_delayed_response_within_budget_and_timeout_without():
         _terminate(proc)
     # same server behaviour, tighter budget → bounded timeout detection
     proc = _spawn(Path("/dev/null"), server_args=_fake_server())
-    buffer = [""]
+    buffer = [b""]
     try:
         start = time.monotonic()
         with pytest.raises(McpTestTimeout):
@@ -385,7 +427,7 @@ def test_delayed_response_within_budget_and_timeout_without():
 
 def test_malformed_json_line_gets_parse_error_and_server_survives(tmp_path: Path):
     proc = _spawn(tmp_path / "tel5.jsonl")
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
         proc.stdin.write("{not json at all\n")
@@ -407,7 +449,7 @@ def test_malformed_json_line_gets_parse_error_and_server_survives(tmp_path: Path
 def test_wrong_response_id_detected():
     wrong_id = _FAKE_ECHO_SERVER.replace('"id": msg["id"]', '"id": 999')
     proc = _spawn(Path("/dev/null"), server_args=_fake_server(wrong_id))
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         with pytest.raises(McpTestError, match="id mismatch"):
             _request(proc, {"jsonrpc": "2.0", "id": 42, "method": "tools/list"}, timeout=2.0, buffer=buffer)
@@ -417,7 +459,7 @@ def test_wrong_response_id_detected():
 
 def test_child_crash_eof_is_reported_not_hung():
     proc = _spawn(Path("/dev/null"), server_args=_fake_server())
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "crash"}, timeout=2.0, buffer=buffer)
         pytest.fail("expected McpTestError for crashed child")
@@ -431,7 +473,7 @@ def test_child_crash_eof_is_reported_not_hung():
 def test_partial_message_buffering(tmp_path: Path):
     """Half a line, then the rest: server still answers exactly once."""
     proc = _spawn(tmp_path / "tel6.jsonl")
-    buffer: list[str] = [""]
+    buffer: list[bytes] = [b""]
     try:
         _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
         msg = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
@@ -460,3 +502,128 @@ def test_terminate_is_bounded_even_when_server_ignores_stdin_close():
     elapsed = time.monotonic() - start
     assert proc.poll() is not None
     assert elapsed < CLEANUP_BUDGET_SECONDS + 1.0
+
+# ---------------------------------------------------------------------------
+# finding-specific regressions (R01/R02/R04, cycle 2026-12-31f)
+# ---------------------------------------------------------------------------
+
+
+def test_stdin_write_stall_times_out_bounded():
+    """R01: a server that never reads must not wedge the client writer."""
+    nonreader = "import time\nwhile True:\n    time.sleep(0.2)\n"
+    proc = _spawn(Path("/dev/null"), server_args=_fake_server(nonreader))
+    try:
+        start = time.monotonic()
+        with pytest.raises((McpTestTimeout, McpTestError)):
+            _write_bounded(
+                proc,
+                "x" * (512 * 1024),  # far beyond any pipe buffer
+                deadline=time.monotonic() + 0.5,
+            )
+        assert time.monotonic() - start < 3.0
+    finally:
+        _terminate(proc)
+
+
+def test_cleanup_stays_within_total_budget():
+    """R02: stubborn server cleanup must not take 2x the budget."""
+    stubborn = "import time\nwhile True:\n    time.sleep(0.2)\n"
+    proc = _spawn(Path("/dev/null"), server_args=_fake_server(stubborn))
+    start = time.monotonic()
+    _terminate(proc)
+    elapsed = time.monotonic() - start
+    assert proc.poll() is not None
+    assert elapsed < CLEANUP_BUDGET_SECONDS + 1.0
+
+
+def test_utf8_multibyte_split_across_chunks(tmp_path: Path):
+    """R04: a multi-byte character split across reads must decode cleanly."""
+    splitter = r"""
+import json, sys, time
+msg = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"text": "héllo✓"}}, ensure_ascii=False)
+raw = msg.encode("utf-8")
+cut = raw.index("✓".encode("utf-8")) + 1  # split INSIDE the ✓ character
+sys.stdout.buffer.write(raw[:cut]); sys.stdout.buffer.flush()
+time.sleep(0.1)
+sys.stdout.buffer.write(raw[cut:] + b"\n"); sys.stdout.buffer.flush()
+time.sleep(0.05)
+"""
+    proc = _spawn(tmp_path / "tel-u8.jsonl", server_args=_fake_server(splitter))
+    buffer: list[bytes] = [b""]
+    try:
+        proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 9, "method": "x"}) + "\n")
+        proc.stdin.flush()
+        # read the split response directly through the bounded reader
+        deadline = time.monotonic() + 5.0
+        line = _read_line_bounded(proc, deadline, buffer)
+        parsed = json.loads(line)
+        assert parsed["result"]["text"] == "héllo✓"
+    finally:
+        _terminate(proc)
+
+
+# ---------------------------------------------------------------------------
+# R03 (cwd allowlist) and R09 (MCP lifecycle) regressions
+# ---------------------------------------------------------------------------
+
+
+def test_protocol_version_echo_and_unsupported_fallback(tmp_path: Path):
+    proc = _spawn(tmp_path / "tel-r09.jsonl")
+    buffer: list[bytes] = [b""]
+    try:
+        r = _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                            "params": {"protocolVersion": "2025-03-26"}}, buffer=buffer)
+        assert r["result"]["protocolVersion"] == "2025-03-26"
+        r2 = _request(proc, {"jsonrpc": "2.0", "id": 2, "method": "initialize",
+                             "params": {"protocolVersion": "1999-01-01"}}, buffer=buffer)
+        assert r2["result"]["protocolVersion"] == "2024-11-05"  # server default
+    finally:
+        _terminate(proc)
+
+
+def test_cancel_notification_gets_no_response(tmp_path: Path):
+    proc = _spawn(tmp_path / "tel-r09b.jsonl")
+    buffer: list[bytes] = [b""]
+    try:
+        _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
+        _notify(proc, {"jsonrpc": "2.0", "method": "notifications/cancelled",
+                       "params": {"requestId": 1, "reason": "test"}})
+        with pytest.raises(McpTestTimeout):
+            _read_line_bounded(proc, time.monotonic() + 0.4, buffer)
+        resp = _request(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, buffer=buffer)
+        assert "result" in resp
+    finally:
+        _terminate(proc)
+
+
+def test_cwd_allowlist_enforced(tmp_path: Path):
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    env_extra = {"ADAPTIVE_EXECUTOR_ALLOWED_ROOTS": str(allowed)}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "optimizer_platform.integrations.executors.mcp_server"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, cwd=str(REPO),
+        env=dict(os.environ, PYTHONPATH=str(SRC),
+                 ADAPTIVE_EXECUTOR_TELEMETRY=str(tmp_path / "tel-r03.jsonl"),
+                 **env_extra),
+    )
+    buffer: list[bytes] = [b""]
+    try:
+        _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
+        denied = _request(proc, {
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "adaptive_execute",
+                       "arguments": {"command": ["true"], "cwd": str(outside)}},
+        }, buffer=buffer)
+        assert "error" in denied  # PermissionError mapped to JSON-RPC error
+        ok = _request(proc, {
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "adaptive_execute",
+                       "arguments": {"command": ["true"], "cwd": str(allowed)}},
+        }, buffer=buffer)
+        assert "result" in ok and not ok["result"].get("isError", False)
+    finally:
+        _terminate(proc)

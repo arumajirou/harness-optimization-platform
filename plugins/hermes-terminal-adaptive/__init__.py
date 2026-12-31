@@ -25,9 +25,11 @@ from pathlib import Path
 from typing import Any
 
 # The hermes launcher unsets PYTHONPATH; find optimizer_platform explicitly.
+# Layouts handled: installed at ~/.hermes/plugins/<name>/ (no repo nearby →
+# env var or canonical checkout) and in-repo at <repo>/plugins/<name>/.
 _CANDIDATE_SRC = (
     os.environ.get("ADAPTIVE_EXECUTOR_SRC"),
-    str(Path(__file__).resolve().parents[4] / "src"),
+    str(Path(__file__).resolve().parents[2] / "src"),
     "/mnt/e/env/harness/harness-optimization-platform/src",
 )
 for _src in _CANDIDATE_SRC:

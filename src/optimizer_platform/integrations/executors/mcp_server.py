@@ -14,10 +14,12 @@ so a consumer transcript can be joined with the telemetry sink.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import uuid
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, TextIO
 
 from optimizer_platform.integrations.executors.adaptive_executor import (
@@ -28,9 +30,14 @@ from optimizer_platform.integrations.executors.adaptive_executor import (
 from optimizer_platform.integrations.executors.telemetry import (
     TelemetryRecord,
     TelemetrySink,
+    command_fingerprint,
+    new_trace_ids,
 )
 
 PROTOCOL_VERSION = "2024-11-05"
+SUPPORTED_PROTOCOL_VERSIONS = frozenset(
+    {"2024-11-05", "2025-03-26", "2025-06-18"}
+)
 SERVER_INFO = {"name": "adaptive-executor", "version": "0.1.0"}
 
 _TOOLS = (
@@ -85,6 +92,21 @@ _TOOLS = (
 )
 
 
+def _check_cwd(cwd: str) -> None:
+    """R03 mitigation: when ADAPTIVE_EXECUTOR_ALLOWED_ROOTS is set (os path
+    separator separated), every cwd must resolve inside one of those roots.
+    Unset keeps the local-harness default (permissive) — documented."""
+    roots_raw = os.environ.get("ADAPTIVE_EXECUTOR_ALLOWED_ROOTS", "")
+    if not roots_raw:
+        return
+    roots = [Path(part).resolve() for part in roots_raw.split(os.pathsep) if part]
+    resolved = Path(cwd).resolve()
+    if not any(resolved == root or root in resolved.parents for root in roots):
+        raise PermissionError(
+            f"cwd {cwd!r} is outside ADAPTIVE_EXECUTOR_ALLOWED_ROOTS"
+        )
+
+
 def _result_text(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]
 
@@ -97,18 +119,27 @@ def handle_message(
 ) -> dict[str, Any] | None:
     msg_id = message.get("id")
     method = message.get("method")
+    # R09: a JSON-RPC notification carries no id and must never receive a
+    # response — this covers notifications/initialized AND notifications/cancelled
+    if msg_id is None and method is not None and str(method).startswith("notifications/"):
+        return None
     if method == "initialize":
+        params = message.get("params") or {}
+        requested = params.get("protocolVersion")
+        negotiated = (
+            requested
+            if requested in SUPPORTED_PROTOCOL_VERSIONS
+            else PROTOCOL_VERSION
+        )
         return {
             "jsonrpc": "2.0",
             "id": msg_id,
             "result": {
-                "protocolVersion": PROTOCOL_VERSION,
+                "protocolVersion": negotiated,
                 "capabilities": {"tools": {}},
                 "serverInfo": SERVER_INFO,
             },
         }
-    if method == "notifications/initialized":
-        return None
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": list(_TOOLS)}}
     if method == "tools/call":
@@ -116,6 +147,8 @@ def handle_message(
         name = params.get("name")
         arguments = params.get("arguments") or {}
         correlation_id = uuid.uuid4().hex
+        trace_id, span_id = new_trace_ids()
+        started_at = time.time()
         started = time.monotonic()
         try:
             if name == "adaptive_execute":
@@ -128,13 +161,14 @@ def handle_message(
                     "id": msg_id,
                     "error": {"code": -32602, "message": f"unknown tool: {name}"},
                 }
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, PermissionError) as exc:
             return {
                 "jsonrpc": "2.0",
                 "id": msg_id,
                 "error": {"code": -32602, "message": str(exc)},
             }
         payload["correlation_id"] = correlation_id
+        payload["trace_id"] = trace_id
         sink.emit(
             TelemetryRecord(
                 correlation_id=correlation_id,
@@ -143,6 +177,14 @@ def handle_message(
                 wall_ms=round((time.monotonic() - started) * 1000, 3),
                 success=bool(payload.get("success")),
                 output_bytes=int(payload.get("output_bytes", 0)),
+                task_id=str(name),
+                command_sha256=command_fingerprint(arguments.get("command")),
+                exit_code=payload.get("returncode"),
+                started_at=started_at,
+                ended_at=time.time(),
+                event="execution" if name == "adaptive_execute" else "batch",
+                trace_id=trace_id,
+                span_id=span_id,
             )
         )
         return {
@@ -168,6 +210,8 @@ def _call_execute(
     task_timeout = (
         float(arguments["timeout_seconds"]) if "timeout_seconds" in arguments else None
     )
+    cwd = str(arguments["cwd"])
+    _check_cwd(cwd)
     report = executor.run(
         [
             AdaptiveTask(
@@ -176,7 +220,7 @@ def _call_execute(
                 timeout_seconds=task_timeout,
             )
         ],
-        cwd=str(arguments["cwd"]),
+        cwd=cwd,
     )
     outcome = report.outcomes.get(correlation_id, {})
     stdout = str(outcome.get("stdout", ""))
@@ -213,10 +257,12 @@ def _call_batch(
         )
     policy = executor.policy
     max_concurrency = int(arguments.get("max_concurrency", policy.max_concurrency))
+    cwd = str(arguments["cwd"])
+    _check_cwd(cwd)
     batch_executor = AdaptiveExecutor(
         policy=ExecutorPolicy(max_concurrency=max_concurrency), trace=executor.trace
     )
-    report = batch_executor.run(tasks, cwd=str(arguments["cwd"]))
+    report = batch_executor.run(tasks, cwd=cwd)
     return {
         "backend": "scheduler",
         "success": report.all_succeeded,
