@@ -1,0 +1,284 @@
+"""stdio MCP server exposing the adaptive executor (mission §3/§5).
+
+Official extension surfaces: ``codex mcp add <name> -- <cmd>`` and
+OpenCode ``mcp.servers`` both speak MCP over stdio.  This server offers:
+
+- ``adaptive_execute``: one structured argv command (never a raw shell
+  string) through the direct backend, with correlation ID + telemetry
+- ``adaptive_batch``: a dependency-ordered task list through the
+  scheduler (bounded concurrency, serialized writers)
+
+JSON-RPC 2.0, one message per line.  Responses embed ``correlation_id``
+so a consumer transcript can be joined with the telemetry sink.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+import uuid
+from collections.abc import Mapping, Sequence
+from typing import Any, TextIO
+
+from optimizer_platform.integrations.executors.adaptive_executor import (
+    AdaptiveExecutor,
+    AdaptiveTask,
+    ExecutorPolicy,
+)
+from optimizer_platform.integrations.executors.telemetry import (
+    TelemetryRecord,
+    TelemetrySink,
+)
+
+PROTOCOL_VERSION = "2024-11-05"
+SERVER_INFO = {"name": "adaptive-executor", "version": "0.1.0"}
+
+_TOOLS = (
+    {
+        "name": "adaptive_execute",
+        "description": (
+            "Run one structured argv command (no shell string) through the "
+            "adaptive executor; returns exit code, output and telemetry."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "argv vector; never reinterpreted as shell",
+                },
+                "cwd": {"type": "string"},
+                "timeout_seconds": {"type": "number"},
+            },
+            "required": ["command", "cwd"],
+        },
+    },
+    {
+        "name": "adaptive_batch",
+        "description": (
+            "Run a dependency-ordered batch of argv commands through the "
+            "bounded scheduler (CPU concurrency <= 8, writers serialized)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tasks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "command": {"type": "array", "items": {"type": "string"}},
+                            "depends_on": {"type": "array", "items": {"type": "string"}},
+                            "writer": {"type": "boolean"},
+                        },
+                        "required": ["id", "command"],
+                    },
+                },
+                "cwd": {"type": "string"},
+                "max_concurrency": {"type": "integer"},
+            },
+            "required": ["tasks", "cwd"],
+        },
+    },
+)
+
+
+def _result_text(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]
+
+
+def handle_message(
+    message: Mapping[str, Any],
+    *,
+    executor: AdaptiveExecutor,
+    sink: TelemetrySink,
+) -> dict[str, Any] | None:
+    msg_id = message.get("id")
+    method = message.get("method")
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {"tools": {}},
+                "serverInfo": SERVER_INFO,
+            },
+        }
+    if method == "notifications/initialized":
+        return None
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": list(_TOOLS)}}
+    if method == "tools/call":
+        params = message.get("params") or {}
+        name = params.get("name")
+        arguments = params.get("arguments") or {}
+        correlation_id = uuid.uuid4().hex
+        started = time.monotonic()
+        try:
+            if name == "adaptive_execute":
+                payload = _call_execute(executor, arguments, correlation_id)
+            elif name == "adaptive_batch":
+                payload = _call_batch(executor, arguments, correlation_id)
+            else:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": msg_id,
+                    "error": {"code": -32602, "message": f"unknown tool: {name}"},
+                }
+        except (ValueError, TypeError) as exc:
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "error": {"code": -32602, "message": str(exc)},
+            }
+        payload["correlation_id"] = correlation_id
+        sink.emit(
+            TelemetryRecord(
+                correlation_id=correlation_id,
+                consumer="mcp",
+                backend=payload.get("backend", "direct"),
+                wall_ms=round((time.monotonic() - started) * 1000, 3),
+                success=bool(payload.get("success")),
+                output_bytes=int(payload.get("output_bytes", 0)),
+            )
+        )
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {"content": _result_text(payload), "isError": False},
+        }
+    if msg_id is not None:
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": -32601, "message": f"method not found: {method}"},
+        }
+    return None
+
+
+def _call_execute(
+    executor: AdaptiveExecutor, arguments: Mapping[str, Any], correlation_id: str
+) -> dict[str, Any]:
+    command = arguments["command"]
+    if isinstance(command, str):
+        raise TypeError("adaptive_execute requires an argv array, not a shell string")
+    task_timeout = (
+        float(arguments["timeout_seconds"]) if "timeout_seconds" in arguments else None
+    )
+    report = executor.run(
+        [
+            AdaptiveTask(
+                id=correlation_id,
+                command=tuple(command),
+                timeout_seconds=task_timeout,
+            )
+        ],
+        cwd=str(arguments["cwd"]),
+    )
+    outcome = report.outcomes.get(correlation_id, {})
+    stdout = str(outcome.get("stdout", ""))
+    stderr = str(outcome.get("stderr", ""))
+    return {
+        "backend": "direct",
+        "success": outcome.get("returncode") == 0,
+        "returncode": outcome.get("returncode"),
+        "timed_out": bool(outcome.get("timed_out")),
+        "stdout": stdout,
+        "stderr": stderr,
+        "output_bytes": len(stdout.encode()) + len(stderr.encode()),
+        "status": report.statuses.get(correlation_id),
+    }
+
+
+def _call_batch(
+    executor: AdaptiveExecutor, arguments: Mapping[str, Any], correlation_id: str
+) -> dict[str, Any]:
+    raw_tasks = arguments["tasks"]
+    if not isinstance(raw_tasks, Sequence) or not raw_tasks:
+        raise ValueError("adaptive_batch requires a non-empty tasks array")
+    tasks = []
+    for raw in raw_tasks:
+        if isinstance(raw.get("command"), str):
+            raise TypeError("batch task commands must be argv arrays")
+        tasks.append(
+            AdaptiveTask(
+                id=str(raw["id"]),
+                command=tuple(raw["command"]),
+                depends_on=tuple(raw.get("depends_on", ())),
+                writer=bool(raw.get("writer", False)),
+            )
+        )
+    policy = executor.policy
+    max_concurrency = int(arguments.get("max_concurrency", policy.max_concurrency))
+    batch_executor = AdaptiveExecutor(
+        policy=ExecutorPolicy(max_concurrency=max_concurrency), trace=executor.trace
+    )
+    report = batch_executor.run(tasks, cwd=str(arguments["cwd"]))
+    return {
+        "backend": "scheduler",
+        "success": report.all_succeeded,
+        "statuses": report.statuses,
+        "order": report.order,
+        "output_bytes": sum(
+            len(str(o.get("stdout", ""))) + len(str(o.get("stderr", "")))
+            for o in report.outcomes.values()
+        ),
+    }
+
+
+def main(stdin: TextIO | None = None, stdout: TextIO | None = None) -> int:
+    inp = stdin or sys.stdin
+    out = stdout or sys.stdout
+    executor = AdaptiveExecutor(policy=ExecutorPolicy(max_concurrency=8), trace=True)
+    sink = TelemetrySink()
+    for line in inp:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            out.write(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32700, "message": "parse error"},
+                    }
+                )
+                + "\n"
+            )
+            out.flush()
+            continue
+        if not isinstance(message, dict):
+            out.write(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32600, "message": "invalid request"},
+                    }
+                )
+                + "\n"
+            )
+            out.flush()
+            continue
+        try:
+            response = handle_message(message, executor=executor, sink=sink)
+        except Exception as exc:  # noqa: BLE001 - one bad message must not kill the server
+            response = {
+                "jsonrpc": "2.0",
+                "id": message.get("id"),
+                "error": {"code": -32603, "message": f"internal error: {exc}"},
+            }
+        if response is not None:
+            out.write(json.dumps(response, ensure_ascii=False) + "\n")
+            out.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
