@@ -184,3 +184,186 @@ def test_pip_audit_allowlist_blocks_new_vulns():
     assert mod.unreviewed_new_vulns({"GHSA-aaa"}, allow) == []
     assert mod.unreviewed_new_vulns({"GHSA-bbb"}, allow) == ["GHSA-bbb"]
     assert mod.unreviewed_new_vulns(set(), allow) == []
+
+
+# ---------------------------------------------------------------------------
+# Phase 3.1 — fail-closed failure classification (RED before implementation)
+# ---------------------------------------------------------------------------
+import hashlib
+
+
+def _fp(test_id, filename, text):
+    return hashlib.sha256(f"{test_id}|{filename}|{text}".encode()).hexdigest()
+
+
+BASE = {"ruff_errors": 2, "mypy_errors": 62, "gitleaks_findings": 5,
+        "bandit_allow_fingerprints": [_fp("B101", "src/a.py", "assert x")],
+        "pip_audit_allow": [
+            {"id": "GHSA-old", "package": "mcp", "version": "1.29.0",
+             "path": "semgrep->mcp", "reviewed_at": "2027-01-01",
+             "reassess_by": "2027-04-01"}]}
+
+
+def _fixture(tmp_path, step, exit_code, write=None, result_override=None, log="x\n"):
+    ev = tmp_path / step
+    ev.mkdir()
+    log_path = ev / f"{step}.log"
+    log_path.write_text(log)
+    result = {"step": step, "exit_code": exit_code,
+              "classification": "timeout" if exit_code == 124 else
+              ("pass" if exit_code == 0 else "fail"),
+              "log_sha256": hashlib.sha256(log.encode()).hexdigest()}
+    if result_override is not None:
+        result.update(result_override)
+    (ev / f"{step}.result.json").write_text(json.dumps(result))
+    if write is not None:
+        fname, content = write
+        (ev / fname).write_text(content)
+    return ev
+
+
+def test_analyze_nonzero_without_json_fails(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "security", 1)
+    cls, fails, _ = mod.analyze_step("security", json.loads(
+        (ev / "security.result.json").read_text()), ev, BASE)
+    assert cls == "invalid_output" and fails
+
+
+def test_analyze_nonzero_with_valid_json_new_findings(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "security", 1,
+                  write=("gitleaks.json", json.dumps([{"a": 1}] * 6)))
+    cls, fails, _ = mod.analyze_step("security", json.loads(
+        (ev / "security.result.json").read_text()), ev, BASE)
+    assert cls == "valid_findings" and fails
+
+
+def test_analyze_zero_exit_missing_json_blocks_pass(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "security", 0)
+    cls, fails, _ = mod.analyze_step("security", json.loads(
+        (ev / "security.result.json").read_text()), ev, BASE)
+    assert cls == "invalid_output" and fails
+
+
+def test_analyze_invalid_json(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "security", 0, write=("gitleaks.json", "{broken"))
+    cls, fails, _ = mod.analyze_step("security", json.loads(
+        (ev / "security.result.json").read_text()), ev, BASE)
+    assert cls == "invalid_output" and fails
+
+
+def test_analyze_missing_result_metadata(tmp_path):
+    mod = _load_check()
+    ev = tmp_path / "security"
+    ev.mkdir()
+    cls, fails, _ = mod.analyze_step("security", {}, ev, BASE)
+    assert cls == "invalid_output" and fails
+
+
+def test_analyze_missing_sha256(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "security", 0, result_override={"log_sha256": None})
+    cls, fails, _ = mod.analyze_step("security", json.loads(
+        (ev / "security.result.json").read_text()), ev, BASE)
+    assert cls == "invalid_output" and fails
+
+
+def test_analyze_log_sha_mismatch(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "security", 0, result_override={"log_sha256": "deadbeef"})
+    cls, fails, _ = mod.analyze_step("security", json.loads(
+        (ev / "security.result.json").read_text()), ev, BASE)
+    assert cls == "invalid_output" and fails
+
+
+def test_analyze_timeout(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "lint", 124)
+    cls, fails, _ = mod.analyze_step("lint", json.loads(
+        (ev / "lint.result.json").read_text()), ev, BASE)
+    assert cls == "timeout" and fails
+
+
+def test_analyze_bandit_new_high(tmp_path):
+    mod = _load_check()
+    finding = {"test_id": "B101", "filename": "src/new.py",
+               "issue_text": "assert y", "issue_severity": "HIGH",
+               "issue_confidence": "HIGH"}
+    ev = _fixture(tmp_path, "bandit", 0,
+                  write=("bandit.json", json.dumps({"results": [finding]})))
+    cls, fails, _ = mod.analyze_step("bandit", json.loads(
+        (ev / "bandit.result.json").read_text()), ev, BASE)
+    assert cls == "valid_findings" and fails
+
+
+def test_analyze_bandit_new_medium(tmp_path):
+    mod = _load_check()
+    finding = {"test_id": "B101", "filename": "src/new.py",
+               "issue_text": "assert y", "issue_severity": "MEDIUM",
+               "issue_confidence": "MEDIUM"}
+    ev = _fixture(tmp_path, "bandit", 0,
+                  write=("bandit.json", json.dumps({"results": [finding]})))
+    cls, fails, _ = mod.analyze_step("bandit", json.loads(
+        (ev / "bandit.result.json").read_text()), ev, BASE)
+    assert cls == "valid_findings" and fails
+
+
+def test_analyze_bandit_existing_reviewed(tmp_path):
+    mod = _load_check()
+    finding = {"test_id": "B101", "filename": "src/a.py",
+               "issue_text": "assert x", "issue_severity": "LOW",
+               "issue_confidence": "HIGH"}
+    ev = _fixture(tmp_path, "bandit", 0,
+                  write=("bandit.json", json.dumps({"results": [finding]})))
+    cls, fails, _ = mod.analyze_step("bandit", json.loads(
+        (ev / "bandit.result.json").read_text()), ev, BASE)
+    assert cls == "reviewed_debt" and not fails
+
+
+def test_analyze_bandit_crash_nonzero(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "bandit", 2)
+    cls, fails, _ = mod.analyze_step("bandit", json.loads(
+        (ev / "bandit.result.json").read_text()), ev, BASE)
+    assert cls == "execution_failure" and fails
+
+
+def test_analyze_new_ghsa_other_package(tmp_path):
+    mod = _load_check()
+    data = {"dependencies": [{"name": "urllib3", "version": "2.0.0",
+                              "vulns": [{"id": "GHSA-newpkg"}]}]}
+    ev = _fixture(tmp_path, "pip_audit", 1,
+                  write=("pip_audit.json", json.dumps(data)))
+    cls, fails, _ = mod.analyze_step("pip_audit", json.loads(
+        (ev / "pip_audit.result.json").read_text()), ev, BASE)
+    assert cls == "valid_findings" and fails
+
+
+def test_analyze_invalid_allowlist_metadata(tmp_path):
+    mod = _load_check()
+    bad = {"pip_audit_allow": [{"id": "GHSA-old", "package": "mcp"}]}
+    data = {"dependencies": [{"name": "mcp", "version": "1.29.0",
+                              "vulns": [{"id": "GHSA-old"}]}]}
+    ev = _fixture(tmp_path, "pip_audit", 1, write=("pip_audit.json", json.dumps(data)))
+    _cls, fails, _ = mod.analyze_step("pip_audit", json.loads(
+        (ev / "pip_audit.result.json").read_text()), ev, bad)
+    assert fails and any("allowlist" in f for f in fails)
+
+
+def test_analyze_unexpected_nonzero_lint(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "lint", 2)
+    cls, fails, _ = mod.analyze_step("lint", json.loads(
+        (ev / "lint.result.json").read_text()), ev, BASE)
+    assert cls == "execution_failure" and fails
+
+
+def test_analyze_ruff_unparseable_after_nonzero(tmp_path):
+    mod = _load_check()
+    ev = _fixture(tmp_path, "lint", 1, log="crash trace\n")
+    cls, fails, _ = mod.analyze_step("lint", json.loads(
+        (ev / "lint.result.json").read_text()), ev, BASE)
+    assert cls == "invalid_output" and fails
