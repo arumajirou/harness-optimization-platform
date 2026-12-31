@@ -10,16 +10,22 @@ existing CircuitBreaker implementation.
 """
 
 import pytest
+from test_runtime_supervisor import FakeClock, FakeSystemd
 
-from optimizer_platform.modules.operations.model_registry import ModelEntry, ModelRegistry
+from optimizer_platform.modules.operations.model_registry import (
+    ModelEntry,
+    ModelRegistry,
+)
 from optimizer_platform.modules.operations.model_residency import CircuitOpen
-from optimizer_platform.modules.operations.runtime_state import LifecycleState, RuntimeStateStore
+from optimizer_platform.modules.operations.runtime_state import (
+    LifecycleState,
+    RuntimeStateStore,
+)
 from optimizer_platform.modules.operations.runtime_supervisor import (
     RuntimeSupervisor,
     SupervisorError,
     worker_unit,
 )
-from test_runtime_supervisor import FakeClock, FakeSystemd
 
 
 class TogglingHealth:
@@ -31,7 +37,9 @@ class TogglingHealth:
 
 
 def _supervisor(tmp_path, *, clock=None, workers=None, health=None, **ctrl_kw):
-    from optimizer_platform.modules.operations.model_residency import ResidencyController
+    from optimizer_platform.modules.operations.model_residency import (
+        ResidencyController,
+    )
 
     clock = clock or FakeClock()
     workers = workers or FakeSystemd()
@@ -87,7 +95,7 @@ def test_failure_threshold_opens_breaker(tmp_path):
 
 
 def test_backoff_suppressed_while_circuit_open(tmp_path):
-    sup, _, clock, _ = _fail_once(tmp_path)
+    sup, _, _clock, _ = _fail_once(tmp_path)
     assert sup.controller.breaker.state == "open"
     with pytest.raises(SupervisorError) as excinfo:
         sup.backoff("qwen4")  # budget NOT exhausted: suppression is the breaker
@@ -103,7 +111,7 @@ def test_retry_allowed_after_cooldown(tmp_path):
 
 
 def test_no_infinite_restart_loop(tmp_path):
-    sup, _, clock, _ = _fail_once(tmp_path)
+    sup, _, _clock, _ = _fail_once(tmp_path)
     # budget still caps retries even with the breaker in the path
     sup.controller.breaker.record_success()  # close for the budget test
     for _ in range(8):
@@ -116,7 +124,7 @@ def test_no_infinite_restart_loop(tmp_path):
 def test_duplicate_recover_does_not_double_consume_breaker(tmp_path):
     """Duplicate retry suppression: repeated recover() on an already
     quarantined unit must not record further breaker failures."""
-    sup, _, clock = _supervisor(
+    sup, _, _clock = _supervisor(
         tmp_path, breaker_threshold=2, breaker_cooldown_seconds=10.0
     )
     sup.ensure_model("qwen4")

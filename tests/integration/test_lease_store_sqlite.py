@@ -7,7 +7,10 @@ supervisor processes. CPU-only, deterministic (FakeClock, tmp SQLite).
 import pytest
 
 from optimizer_platform.infrastructure.persistence.lease_store import SqliteLeaseStore
-from optimizer_platform.modules.operations.gpu_lease_store import LeaseDenied, PersistentGpuLease
+from optimizer_platform.modules.operations.gpu_lease_store import (
+    LeaseDenied,
+    PersistentGpuLease,
+)
 
 
 class FakeClock:

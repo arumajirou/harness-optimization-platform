@@ -101,7 +101,7 @@ def test_restart_counts_persist(tmp_path):
 
 def test_transition_persists_immediately(tmp_path):
     store = _store(tmp_path)
-    state = store.transition(store.load(), LifecycleState.LEASE_PENDING)
+    store.transition(store.load(), LifecycleState.LEASE_PENDING)
     assert _store(tmp_path).load().phase == LifecycleState.LEASE_PENDING
 
 

@@ -8,7 +8,7 @@ no SDK dependency. Failure counts feed the residency core's CircuitBreaker.
 from __future__ import annotations
 
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from optimizer_platform.modules.operations.model_registry import ModelRegistry
 

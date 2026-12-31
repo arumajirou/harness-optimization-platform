@@ -12,15 +12,21 @@ CPU-only, deterministic fakes.
 """
 
 import pytest
+from test_runtime_supervisor import FakeClock, FakeSystemd
 
-from optimizer_platform.modules.operations.model_registry import ModelEntry, ModelRegistry
+from optimizer_platform.modules.operations.model_registry import (
+    ModelEntry,
+    ModelRegistry,
+)
 from optimizer_platform.modules.operations.runtime_state import (
     LifecycleState,
     RuntimeStateStore,
     WorkerIdentity,
 )
-from optimizer_platform.modules.operations.runtime_supervisor import RuntimeSupervisor, worker_unit
-from test_runtime_supervisor import FakeClock, FakeSystemd
+from optimizer_platform.modules.operations.runtime_supervisor import (
+    RuntimeSupervisor,
+    worker_unit,
+)
 
 CG = "/sys/fs/cgroup/system.slice/model-worker@qwen4.service"
 

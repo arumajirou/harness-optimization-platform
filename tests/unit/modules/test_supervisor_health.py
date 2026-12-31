@@ -8,16 +8,19 @@ import sqlite3
 import threading
 
 import pytest
+from test_runtime_supervisor import FakeClock, FakeSystemd, _registry
+from test_runtime_supervisor_recovery import PersistentGpuLease, SqliteLeaseStore
 
-from optimizer_platform.modules.operations.model_residency import DrainTimeout, RequestCancelled
+from optimizer_platform.modules.operations.model_residency import (
+    DrainTimeout,
+    RequestCancelled,
+)
+from optimizer_platform.modules.operations.runtime_state import RuntimeStateStore
 from optimizer_platform.modules.operations.runtime_supervisor import (
     RuntimeSupervisor,
     SupervisorError,
     worker_unit,
 )
-from test_runtime_supervisor import FakeClock, FakeSystemd, _registry
-from test_runtime_supervisor_recovery import SqliteLeaseStore, PersistentGpuLease
-from optimizer_platform.modules.operations.runtime_state import RuntimeStateStore
 
 
 def _setup(tmp_path, *, health=None, lease=True, drain_timeout=0.05, clock=None):
@@ -96,7 +99,7 @@ def test_drain_deadline_does_not_leak_lease(tmp_path):
     import time
 
     # real clock: the core drain deadline must actually elapse (FakeClock freezes)
-    sup, workers, _, store = _setup(tmp_path, clock=time.monotonic)
+    sup, _workers, _, store = _setup(tmp_path, clock=time.monotonic)
     sup.ensure_model("qwen4")
     release = threading.Event()
     result: list[str] = []

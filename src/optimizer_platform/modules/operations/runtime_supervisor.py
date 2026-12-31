@@ -9,10 +9,11 @@ supervisor starts/stops/switches model worker units (ADR-RH-003).
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import asdict
-from typing import Callable, Protocol
+from typing import Protocol
 
-from .model_registry import ModelRegistry
+from .model_registry import ModelEntry, ModelRegistry
 from .model_residency import CircuitOpen, ResidencyController, _monotonic
 from .runtime_ownership import ProcessObservation, verify_ownership
 from .runtime_state import (
@@ -91,9 +92,11 @@ class RuntimeSupervisor:
 
     # -- helpers --
 
-    def _require_model(self, name: str) -> None:
-        if self._registry.get(name) is None:
+    def _require_model(self, name: str) -> ModelEntry:
+        entry = self._registry.get(name)
+        if entry is None:
             raise SupervisorError(f"model {name} is not registered")
+        return entry
 
     def _mark_failed(self, error: str) -> None:
         with self._lock:
@@ -108,7 +111,7 @@ class RuntimeSupervisor:
             else:
                 try:
                     self._states.transition(state, LifecycleState.FAILED)
-                except Exception:
+                except Exception:  # noqa: BLE001 - any transition failure must still persist the forensic state
                     self._states.save(state)
 
     # -- lifecycle API (the only authorized entry points) --
@@ -116,8 +119,7 @@ class RuntimeSupervisor:
     def ensure_model(self, name: str) -> str:
         """Idempotent start: duplicate/concurrent requests never double-start."""
         name = self._registry.resolve_alias(name)
-        self._require_model(name)
-        entry = self._registry.get(name)
+        entry = self._require_model(name)
         # J-06: wire the registry identity fingerprint into the request-path
         # controller's fail-closed alias mechanism (register fingerprint first,
         # then aliases; both are idempotent).
@@ -154,7 +156,7 @@ class RuntimeSupervisor:
         lease = None
         try:
             if self._lease is not None:
-                entry = self._registry.get(name)
+                entry = self._require_model(name)
                 lease = self._lease.acquire(
                     name, entry.vram_mib, owner="supervisor", wait_seconds=self._drain_timeout
                 )
@@ -182,7 +184,7 @@ class RuntimeSupervisor:
             if lease is not None:
                 try:
                     self._lease.release(lease.token, owner="supervisor")
-                except Exception:
+                except Exception:  # noqa: BLE001,S110 - best-effort cleanup; original error re-raised; recover() sweeps stale leases
                     pass
             # J-05: lifecycle failures feed the existing CircuitBreaker.
             self.controller.breaker.record_failure()
@@ -348,8 +350,8 @@ class RuntimeSupervisor:
         if self._lease is not None and state.lease_token is not None:
             try:
                 self._lease.release(state.lease_token, owner="supervisor")
-            except Exception:
-                pass  # stale/expired leases are swept by recover(); never block stop
+            except Exception:  # noqa: BLE001,S110 - stale leases swept by recover(); never block stop
+                pass
             state.lease_token = None
             # lease_epoch (generation) is monotonic: never reset on release
 

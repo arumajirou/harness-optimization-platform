@@ -1,7 +1,10 @@
 """CPU-only unit tests for the health & recovery controller (runtime hardening Task 7)."""
 
 from optimizer_platform.integrations.models.health import HealthChecker
-from optimizer_platform.modules.operations.model_registry import ModelEntry, ModelRegistry
+from optimizer_platform.modules.operations.model_registry import (
+    ModelEntry,
+    ModelRegistry,
+)
 
 
 class FakeClock:

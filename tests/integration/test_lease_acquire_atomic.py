@@ -12,7 +12,6 @@ connections (never process-local locks).
 """
 
 import multiprocessing
-import queue as queue_module
 import sqlite3
 import threading
 import time
@@ -22,6 +21,7 @@ import pytest
 from optimizer_platform.infrastructure.persistence.lease_store import SqliteLeaseStore
 from optimizer_platform.modules.operations.gpu_lease_store import (
     LeaseDenied,
+    LeaseWaitTimeout,
     PersistentGpuLease,
 )
 
@@ -37,7 +37,7 @@ def _storm_worker(db_path: str, barrier, result_queue, idx: int) -> None:
     try:
         fenced = lease.acquire("qwen4", 8192, owner=f"proc-{idx}", wait_seconds=8.0)
         result_queue.put(("ok", idx, fenced.token, fenced.epoch))
-    except Exception as exc:  # LeaseDenied / LeaseWaitTimeout are the expected losers
+    except (LeaseDenied, LeaseWaitTimeout) as exc:  # the expected losers under contention
         result_queue.put(("denied", idx, type(exc).__name__, ""))
 
 
@@ -93,7 +93,7 @@ def test_100_independent_processes_yield_exactly_one_active_owner(tmp_path):
     lease = PersistentGpuLease(store, budget_mib=16384, ttl_seconds=60.0)
     lease.release(records[0].token, owner=records[0].owner)
     assert store.load() == []
-    nxt = lease.acquire("qwen4", 8192, owner="proc-next", wait_seconds=0)
+    lease.acquire("qwen4", 8192, owner="proc-next", wait_seconds=0)
     assert store.load()[0].epoch > records[0].epoch
 
 
@@ -114,7 +114,7 @@ def test_two_instances_separate_connections_barrier_race(tmp_path):
         try:
             fenced = lease.acquire(model, 8192, owner=model, wait_seconds=0.5)
             item = ("ok", fenced.token)
-        except (LeaseDenied, Exception) as exc:
+        except (LeaseDenied, LeaseWaitTimeout) as exc:
             item = ("denied", type(exc).__name__)
         with lock:
             results.append(item)

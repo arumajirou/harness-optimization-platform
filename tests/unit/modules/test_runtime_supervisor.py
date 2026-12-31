@@ -7,9 +7,16 @@ import threading
 
 import pytest
 
-from optimizer_platform.modules.operations.model_registry import AdapterEntry, ModelEntry, ModelRegistry
+from optimizer_platform.modules.operations.model_registry import (
+    AdapterEntry,
+    ModelEntry,
+    ModelRegistry,
+)
 from optimizer_platform.modules.operations.model_residency import TransitionDenied
-from optimizer_platform.modules.operations.runtime_state import LifecycleState, RuntimeStateStore
+from optimizer_platform.modules.operations.runtime_state import (
+    LifecycleState,
+    RuntimeStateStore,
+)
 from optimizer_platform.modules.operations.runtime_supervisor import (
     RuntimeSupervisor,
     SupervisorError,
@@ -201,7 +208,7 @@ def test_concurrent_requests_two_workloads(tmp_path):
 
 def test_dispatch_unknown_model_rejected(tmp_path):
     sup, _, _ = _supervisor(tmp_path)
-    with pytest.raises(Exception):
+    with pytest.raises(SupervisorError):
         sup.dispatch(
             request_id="r9", session_id="s", workload="w", model="ghost", execute=lambda: "x"
         )

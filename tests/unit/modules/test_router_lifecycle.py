@@ -5,16 +5,15 @@ re-registers READY endpoints without reload) and 16 (SIGQUIT to router does
 not propagate to independent worker).
 """
 
-import pytest
+
+from test_runtime_supervisor import FakeClock, FakeSystemd
 
 from optimizer_platform.modules.operations.router_lifecycle import (
-    InvalidRouterTransition,
+    VALID_ROUTER_TRANSITIONS,
     RouterCoordinator,
     RouterState,
-    VALID_ROUTER_TRANSITIONS,
 )
 from optimizer_platform.modules.operations.runtime_state import EventJournal
-from test_runtime_supervisor import FakeClock, FakeSystemd
 
 
 class SupervisorStub:
@@ -74,9 +73,12 @@ def test_real_supervisor_inventory_no_lifecycle():
     import tempfile
     from pathlib import Path
 
-    from optimizer_platform.modules.operations.runtime_state import RuntimeStateStore
-    from optimizer_platform.modules.operations.runtime_supervisor import RuntimeSupervisor
     from test_runtime_supervisor import _registry
+
+    from optimizer_platform.modules.operations.runtime_state import RuntimeStateStore
+    from optimizer_platform.modules.operations.runtime_supervisor import (
+        RuntimeSupervisor,
+    )
 
     with tempfile.TemporaryDirectory() as td:
         workers = FakeSystemd()
@@ -97,10 +99,14 @@ def test_real_supervisor_inventory_no_lifecycle():
 def test_sigquit_to_router_does_not_touch_worker():
     workers = FakeSystemd()
     clock = FakeClock()
-    from optimizer_platform.modules.operations.runtime_supervisor import RuntimeSupervisor
-    from test_runtime_supervisor import _registry
-    from optimizer_platform.modules.operations.runtime_state import RuntimeStateStore
     import tempfile
+
+    from test_runtime_supervisor import _registry
+
+    from optimizer_platform.modules.operations.runtime_state import RuntimeStateStore
+    from optimizer_platform.modules.operations.runtime_supervisor import (
+        RuntimeSupervisor,
+    )
 
     with tempfile.TemporaryDirectory() as td:
         sup = RuntimeSupervisor(

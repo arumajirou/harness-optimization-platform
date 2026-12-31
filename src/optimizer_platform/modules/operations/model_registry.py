@@ -14,6 +14,7 @@ feeds the ResidencyController's alias/fingerprint path.
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import json
 from dataclasses import dataclass
@@ -152,7 +153,7 @@ class ModelRegistry:
     def aliases_for(self, canonical: str) -> tuple[str, ...]:
         return tuple(alias for alias, target in self._alias_map.items() if target == canonical)
 
-    def adapter_conflicts(self) -> list[tuple[str, str, str]]:
+    def adapter_conflicts(self) -> builtins.list[tuple[str, str, str]]:
         """Same adapter name registered under different sha256 by two models."""
         by_adapter: dict[str, dict[str, str]] = {}
         for entry in self._entries.values():

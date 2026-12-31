@@ -160,7 +160,7 @@ class WorkerIdentity:
         if self.pid <= 0 or self.process_start_ticks < 0:
             raise ValueError("WorkerIdentity requires positive pid and non-negative start ticks")
 
-    def matches(self, other: "WorkerIdentity") -> bool:
+    def matches(self, other: WorkerIdentity) -> bool:
         return (
             self.unit_name == other.unit_name
             and self.pid == other.pid

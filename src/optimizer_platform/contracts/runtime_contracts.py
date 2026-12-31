@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -65,7 +64,7 @@ class GpuLease(BaseModel):
     gpu_uuid: str = Field(min_length=1)
     owner: str = Field(min_length=1)
     model_id: str = Field(min_length=1)
-    request_id: Optional[str] = None
+    request_id: str | None = None
     generation: int = Field(ge=0)
     boot_id: str = Field(min_length=1)
     issued_at: float
@@ -81,14 +80,14 @@ class LifecycleCommand(BaseModel):
     actor: str = Field(min_length=1)
     reason: str = Field(min_length=1)
     deadline: float = Field(gt=0)
-    approval_ref: Optional[str] = None
+    approval_ref: str | None = None
 
 
 class LifecycleEvent(BaseModel):
     event_id: str = Field(min_length=1)
     correlation_id: str = Field(min_length=1)
-    causation_id: Optional[str] = None
-    previous_state: Optional[str] = None
+    causation_id: str | None = None
+    previous_state: str | None = None
     new_state: str = Field(min_length=1)
     evidence_refs: list[str] = Field(default_factory=list)
 
@@ -97,7 +96,7 @@ class InferenceRequest(BaseModel):
     request_id: str = Field(min_length=1)
     model_id: str = Field(min_length=1)
     deadline: float = Field(gt=0)
-    cancel_token_ref: Optional[str] = None
+    cancel_token_ref: str | None = None
     idempotency_key: str = Field(min_length=1)
 
 
@@ -105,9 +104,9 @@ class HealthReport(BaseModel):
     liveness: bool
     readiness: bool
     inference: bool
-    model_fingerprint: Optional[str] = Field(default=None, pattern=_SHA)
-    worker_identity: Optional[WorkerIdentity] = None
-    lease_generation: Optional[int] = Field(default=None, ge=0)
+    model_fingerprint: str | None = Field(default=None, pattern=_SHA)
+    worker_identity: WorkerIdentity | None = None
+    lease_generation: int | None = Field(default=None, ge=0)
     observed_at: float
 
 

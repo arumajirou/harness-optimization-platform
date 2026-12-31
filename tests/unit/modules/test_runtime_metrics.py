@@ -4,7 +4,6 @@ Spec §5 metric names, structured events with correlation ids, and spec test 20
 (corrupt/truncated journal fails closed and preserves forensic evidence).
 """
 
-import json
 
 import pytest
 

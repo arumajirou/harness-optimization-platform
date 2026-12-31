@@ -15,10 +15,15 @@ CPU-only, deterministic fakes; no real processes.
 """
 
 import pytest
+from test_runtime_supervisor import FakeClock, FakeSystemd
 
 from optimizer_platform.infrastructure.persistence.lease_store import SqliteLeaseStore
 from optimizer_platform.modules.operations.gpu_lease_store import PersistentGpuLease
-from optimizer_platform.modules.operations.model_registry import AdapterEntry, ModelEntry, ModelRegistry
+from optimizer_platform.modules.operations.model_registry import (
+    AdapterEntry,
+    ModelEntry,
+    ModelRegistry,
+)
 from optimizer_platform.modules.operations.runtime_state import (
     LifecycleState,
     RuntimeStateStore,
@@ -26,12 +31,12 @@ from optimizer_platform.modules.operations.runtime_state import (
 )
 from optimizer_platform.modules.operations.runtime_supervisor import (
     RuntimeSupervisor,
+    SupervisorError,
     worker_unit,
 )
 from optimizer_platform.modules.operations.runtime_verification import (
     VerificationResult,
 )
-from test_runtime_supervisor import FakeClock, FakeSystemd
 
 
 class StubbornWorkers(FakeSystemd):
@@ -107,7 +112,7 @@ def _identity():
 
 
 def test_stop_with_recorded_identity_stubborn_worker_does_not_crash(tmp_path):
-    sup, workers, _ = _supervisor(tmp_path, workers=StubbornWorkers())
+    sup, _workers, _ = _supervisor(tmp_path, workers=StubbornWorkers())
     sup.ensure_model("qwen4")
     sup.record_worker_identity("qwen4", _identity())
     sup.stop_model("qwen4")
@@ -124,7 +129,7 @@ def test_stop_with_recorded_identity_and_proc_table_verifies(tmp_path):
         "cgroup": "/sys/fs/cgroup/system.slice/model-worker@qwen4.service",
         "cmd_fingerprint": "a" * 64,
     }
-    sup, workers, _ = _supervisor(tmp_path, proc_table=lambda u: obs)
+    sup, _workers, _ = _supervisor(tmp_path, proc_table=lambda u: obs)
     sup.ensure_model("qwen4")
     sup.record_worker_identity("qwen4", _identity())
     sup.stop_model("qwen4")  # FakeSystemd stops the unit; identity verifies
@@ -134,7 +139,7 @@ def test_stop_with_recorded_identity_and_proc_table_verifies(tmp_path):
 def test_stop_with_recorded_identity_without_observation_fails_closed(tmp_path):
     """Identity recorded but no observation available: the identity checks
     cannot pass — fail closed instead of assuming release."""
-    sup, workers, _ = _supervisor(tmp_path)
+    sup, _workers, _ = _supervisor(tmp_path)
     sup.ensure_model("qwen4")
     sup.record_worker_identity("qwen4", _identity())
     sup.stop_model("qwen4")
@@ -164,7 +169,7 @@ def test_stubborn_worker_never_reports_stopped(tmp_path):
 
 
 def test_verified_stop_releases_lease_and_reaches_stopped(tmp_path):
-    sup, workers, lease_mgr = _supervisor(tmp_path)
+    sup, _workers, lease_mgr = _supervisor(tmp_path)
     sup.ensure_model("qwen4")
     token = sup.status()["lease_token"]
     sup.stop_model("qwen4")
@@ -176,7 +181,7 @@ def test_verified_stop_releases_lease_and_reaches_stopped(tmp_path):
 
 
 def test_gpu_release_verification_failure_blocks_stopped(tmp_path):
-    sup, workers, lease_mgr = _supervisor(tmp_path, gpu_release_verifier=FailingGpuVerifier())
+    sup, _workers, _lease_mgr = _supervisor(tmp_path, gpu_release_verifier=FailingGpuVerifier())
     sup.ensure_model("qwen4")
     sup.stop_model("qwen4")
     status = sup.status()
@@ -191,7 +196,7 @@ def test_switch_model_verifies_old_worker_stop(tmp_path):
     sup, workers, _ = _supervisor(tmp_path, workers=workers)
     sup.ensure_model("qwen4")
     sup.transitions.authorize(frm="qwen4", to="qwen4-v2", approver="op", reason="r", request_id=None)
-    with pytest.raises(Exception):
+    with pytest.raises(SupervisorError):
         sup.switch_model("qwen4-v2")
     status = sup.status()
     assert status["phase"] == LifecycleState.FAILED.value

@@ -3,13 +3,23 @@
 """
 
 import pytest
+from test_runtime_supervisor import FakeClock, FakeSystemd
 
 from optimizer_platform.infrastructure.persistence.lease_store import SqliteLeaseStore
 from optimizer_platform.modules.operations.gpu_lease_store import PersistentGpuLease
-from optimizer_platform.modules.operations.model_registry import ModelEntry, ModelRegistry
-from optimizer_platform.modules.operations.runtime_state import LifecycleState, RuntimeStateStore
-from optimizer_platform.modules.operations.runtime_supervisor import RuntimeSupervisor, SupervisorError, worker_unit
-from test_runtime_supervisor import FakeClock, FakeSystemd
+from optimizer_platform.modules.operations.model_registry import (
+    ModelEntry,
+    ModelRegistry,
+)
+from optimizer_platform.modules.operations.runtime_state import (
+    LifecycleState,
+    RuntimeStateStore,
+)
+from optimizer_platform.modules.operations.runtime_supervisor import (
+    RuntimeSupervisor,
+    SupervisorError,
+    worker_unit,
+)
 
 
 class FakeCrashSystemd(FakeSystemd):
@@ -46,7 +56,7 @@ def test_recover_sweeps_stale_lease(tmp_path):
     sup, _, clock, _ = _setup(tmp_path)
     sup.ensure_model("qwen4")
     lease = sup.lease
-    rec = next(iter(lease.active().values()))
+    assert lease.active()  # precondition: a lease record exists to be swept
     clock.advance(120.0)  # lease TTL passed
     result = sup.recover()
     assert result["recovered_leases"] == 1
@@ -121,7 +131,7 @@ def test_vram_reconciliation_without_resident(tmp_path):
 
 def test_unknown_ownership_quarantined(tmp_path):
     """Spec test 15: unknown process ownership enters QUARANTINED, never FREE."""
-    sup, workers, _, _ = _setup(tmp_path)
+    sup, _workers, _, _ = _setup(tmp_path)
     sup.ensure_model("qwen4")
     unit = worker_unit("qwen4")
     result = sup.recover(proc_table=lambda u: None)  # unknown observation
@@ -145,9 +155,9 @@ def test_worker_crash_flag_distinguishes_failure_source(tmp_path):
 
 def test_quarantine_recovery_path(tmp_path):
     """QUARANTINED → RECOVERING → STOPPED only via verified recovery."""
-    sup, workers, _, _ = _setup(tmp_path)
+    sup, _workers, _, _ = _setup(tmp_path)
     sup.ensure_model("qwen4")
     sup.recover(proc_table=lambda u: None)
     assert sup.status()["phase"] == "quarantined"
-    result = sup.recover(proc_table=lambda u: u and {"pid": 1})  # observation now known
+    sup.recover(proc_table=lambda u: u and {"pid": 1})  # observation now known
     assert sup.status()["phase"] in ("stopped", "quarantined")

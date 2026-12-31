@@ -5,12 +5,21 @@ idempotent) and 14 (supervisor restart does not duplicate workers).
 """
 
 import pytest
+from test_runtime_supervisor import FakeClock, FakeSystemd, worker_unit
 
 from optimizer_platform.contracts.runtime_contracts import LifecycleCommand
-from optimizer_platform.modules.operations.model_registry import ModelEntry, ModelRegistry
-from optimizer_platform.modules.operations.runtime_state import RuntimeState, RuntimeStateStore
-from optimizer_platform.modules.operations.runtime_supervisor import RuntimeSupervisor, SupervisorError
-from test_runtime_supervisor import FakeClock, FakeSystemd, worker_unit
+from optimizer_platform.modules.operations.model_registry import (
+    ModelEntry,
+    ModelRegistry,
+)
+from optimizer_platform.modules.operations.runtime_state import (
+    RuntimeState,
+    RuntimeStateStore,
+)
+from optimizer_platform.modules.operations.runtime_supervisor import (
+    RuntimeSupervisor,
+    SupervisorError,
+)
 
 
 def _registry() -> ModelRegistry:

@@ -31,7 +31,6 @@ from optimizer_platform.contracts.runtime_contracts import (
 )
 
 
-
 def _sha(ch: str) -> str:
     return ch * 64
 

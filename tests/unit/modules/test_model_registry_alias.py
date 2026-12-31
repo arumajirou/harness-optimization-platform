@@ -11,6 +11,7 @@ destructive. CPU-only.
 """
 
 import pytest
+from test_runtime_supervisor import FakeClock, FakeSystemd
 
 from optimizer_platform.modules.operations.model_registry import (
     AdapterEntry,
@@ -19,9 +20,11 @@ from optimizer_platform.modules.operations.model_registry import (
     RegistryError,
 )
 from optimizer_platform.modules.operations.model_residency import AliasMismatch
-from optimizer_platform.modules.operations.runtime_state import LifecycleState, RuntimeStateStore
+from optimizer_platform.modules.operations.runtime_state import (
+    LifecycleState,
+    RuntimeStateStore,
+)
 from optimizer_platform.modules.operations.runtime_supervisor import RuntimeSupervisor
-from test_runtime_supervisor import FakeClock, FakeSystemd
 
 BASE = {"name": "qwen4", "sha256": "a" * 64, "vram_mib": 8192, "startup_timeout_seconds": 60.0}
 
@@ -166,7 +169,9 @@ def test_supervisor_ensure_via_alias_starts_canonical_and_syncs_controller(tmp_p
 def test_controller_alias_without_fingerprint_still_rejected():
     """The pre-existing controller fail-closed rule is untouched: an alias
     whose canonical has no verified fingerprint is rejected."""
-    from optimizer_platform.modules.operations.model_residency import ResidencyController
+    from optimizer_platform.modules.operations.model_residency import (
+        ResidencyController,
+    )
 
     controller = ResidencyController(budget_mib=16384, ttl_seconds=60.0, queue_maxsize=8)
     with pytest.raises(AliasMismatch):

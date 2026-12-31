@@ -3,7 +3,10 @@
 import json
 import threading
 
-from optimizer_platform.modules.operations.runtime_audit import ProvenanceSidecar, RuntimeAuditor
+from optimizer_platform.modules.operations.runtime_audit import (
+    ProvenanceSidecar,
+    RuntimeAuditor,
+)
 
 
 def test_event_persisted_jsonl(tmp_path):

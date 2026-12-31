@@ -17,8 +17,11 @@ from optimizer_platform.bootstrap.runtime import (
     build_executable_application,
     load_runtime_config,
 )
-from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionNotStarted
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionNotStarted,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.local_server import (
@@ -359,7 +362,10 @@ def _ensure_model_server(config_path: Path) -> int:
 def _watch(args: argparse.Namespace) -> int:
     import time
 
-    from optimizer_platform.integrations.models.service_watchdog import ServiceWatchdog, load_watch_config
+    from optimizer_platform.integrations.models.service_watchdog import (
+        ServiceWatchdog,
+        load_watch_config,
+    )
 
     state_dir, targets = load_watch_config(args.config)
     dog = ServiceWatchdog(state_dir, targets)
@@ -388,12 +394,23 @@ def _build_runtime(config_path: str):
     import json
     from pathlib import Path
 
-    from optimizer_platform.infrastructure.persistence.lease_store import SqliteLeaseStore
+    from optimizer_platform.infrastructure.persistence.lease_store import (
+        SqliteLeaseStore,
+    )
     from optimizer_platform.modules.operations.gpu_lease_store import PersistentGpuLease
-    from optimizer_platform.modules.operations.model_registry import AdapterEntry, ModelEntry, ModelRegistry
-    from optimizer_platform.modules.operations.runtime_audit import AuditJournal, RuntimeAuditor
+    from optimizer_platform.modules.operations.model_registry import (
+        AdapterEntry,
+        ModelEntry,
+        ModelRegistry,
+    )
+    from optimizer_platform.modules.operations.runtime_audit import (
+        AuditJournal,
+        RuntimeAuditor,
+    )
     from optimizer_platform.modules.operations.runtime_state import RuntimeStateStore
-    from optimizer_platform.modules.operations.runtime_supervisor import RuntimeSupervisor
+    from optimizer_platform.modules.operations.runtime_supervisor import (
+        RuntimeSupervisor,
+    )
 
     cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
     state_dir = Path(cfg["state_dir"])
@@ -561,7 +578,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "acceptance":
-        from optimizer_platform.interfaces.cli.acceptance_status import acceptance_status
+        from optimizer_platform.interfaces.cli.acceptance_status import (
+            acceptance_status,
+        )
 
         try:
             _print(acceptance_status())

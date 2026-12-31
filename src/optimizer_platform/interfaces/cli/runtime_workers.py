@@ -26,6 +26,9 @@ class SystemdWorkerControl:
 
     def is_active(self, unit: str) -> bool:
         proc = subprocess.run(
-            self._prefix + ["is-active", "--quiet", unit], capture_output=True, timeout=30
+            self._prefix + ["is-active", "--quiet", unit],
+            capture_output=True,
+            timeout=30,
+            check=False,  # non-zero is the expected "not active" answer
         )
         return proc.returncode == 0
