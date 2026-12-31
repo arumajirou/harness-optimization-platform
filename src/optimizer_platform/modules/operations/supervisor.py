@@ -1,14 +1,20 @@
-"""Persistent external supervisor (v6.0 §3): task DAG over the existing GoalRun.
+"""Persistent external supervisor v6.2 — real asynchronous execution path.
 
-Independent of any LLM session: state lives in an atomic JSON checkpoint.
-Foundation reused: :mod:`goal_run` (budget/stagnation/recovery) and
-:mod:`recovery_goalrun` (evidence criteria, checkpoint semantics). No
-duplicate orchestration framework; no recursive agent launch — task executors
-are plain callables (CPU-only in preparation mode).
+P0 fixes: GoalRun actively drives budgets/stagnation (defect 1); asyncio
+scheduling over bounded CPU concurrency with the existing thread pool (2);
+code-bound executor allowlist (3); empty criteria rejected (4); acceptance =
+executor success AND independently validated evidence (5); cooperative stop
+with ownership validation (6); strictly non-mutating dry-run (7); per-task
+deadlines with bounded cancellation (8); failed tasks isolated from global
+stagnation (9); identity-bearing checkpoints validated on restore (10);
+explicit success-status allowlist for evidence (11); sidecars written only by
+real validators after checks pass (12).
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import os
 import time
@@ -16,9 +22,15 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from optimizer_platform.modules.operations.goal_run import GoalRun
+from optimizer_platform.modules.operations.goal_run import Criterion, GoalRun
 
-Executor = Callable[["Task"], bool]
+OK_STATUS = {"verified", "passed", "ok", "success", "observed", "complete", "completed"}
+EXECUTOR_ALLOWLIST = ("evidence", "validate_provider_candidates")
+MAX_CPU = 8
+
+
+class SupervisorError(ValueError):
+    pass
 
 
 @dataclass
@@ -26,166 +38,305 @@ class Task:
     task_id: str
     deps: tuple[str, ...] = ()
     criteria: tuple[Callable[[], bool], ...] = ()
-    executor: Executor | None = None
-    approval: str | None = None  # task-local blocker; blocks only dependents
+    executor: str = "evidence"
+    command: str | None = None
+    approval: str | None = None
     retries: int = 0
     max_retries: int = 2
+    deadline_s: float = 300.0
+    failed_isolated: bool = False
 
-    def state(self) -> str:
-        if self.retries > self.max_retries:
-            return "FAILED"
-        if self.approval:
-            return "BLOCKED"
-        if not self.deps_ready:
-            return "WAITING"
-        return "READY"
 
-    deps_ready: bool = True
+def _graph_hash(tasks: dict[str, Task]) -> str:
+    spec = sorted((t.task_id, list(t.deps), t.executor, t.command, t.approval) for t in tasks.values())
+    return hashlib.sha256(json.dumps(spec).encode()).hexdigest()
+
+
+def _pid_alive(pid: object) -> bool:
+    if not isinstance(pid, int):
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True  # EPERM: process exists, just not ours
+    except (TypeError, ValueError, ProcessLookupError, OSError):
+        return False
 
 
 @dataclass
 class Supervisor:
-    """Persistent, dependency-aware scheduler with atomic checkpoints (§3/§6)."""
-
     checkpoint_path: Path
-    max_turns: int = 200
-    max_no_progress: int = 2
-    max_recoveries: int = 3
-    max_wall_time_s: int = 14400
+    run_dir: Path
+    repo_root: Path
+    max_wall_time_s: float = 14400.0
     tasks: dict[str, Task] = field(default_factory=dict)
     completed: set[str] = field(default_factory=set)
     blocked: dict[str, str] = field(default_factory=dict)
+    manifest_sha256: str = ""
+    graph_sha256: str = ""
+    repo_sha: str = ""
     started_at: float = field(default_factory=time.time)
-    turns: int = 0
-    no_progress: int = 0
-    recoveries: int = 0
-    _goal: GoalRun | None = None
+    _idle_sweeps: int = 0
+    goal: GoalRun = field(default_factory=lambda: GoalRun(
+        goal="supervisor", max_turns=200, max_no_progress=2, max_recoveries=3,
+        criteria=(Criterion(name="_budget_sentinel", passed=lambda: False),)))
+    _sem: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(MAX_CPU))
 
-    # ---- checkpoint (§6: atomic, full-state, invalid rejected) ----
+    @property
+    def stop_flag(self) -> Path:
+        return self.checkpoint_path.with_suffix(".stop")
+
     def save(self) -> None:
-        payload = {
-            "version": 1, "pid": os.getpid(), "started_at": self.started_at,
-            "turns": self.turns, "no_progress": self.no_progress, "recoveries": self.recoveries,
-            "completed": sorted(self.completed), "blocked": self.blocked,
-            "tasks": {tid: {"deps": list(t.deps), "retries": t.retries, "approval": t.approval}
-                      for tid, t in self.tasks.items()},
-        }
+        payload = {"version": 2, "pid": os.getpid(), "started_at": self.started_at,
+                   "manifest_sha256": self.manifest_sha256, "graph_sha256": self.graph_sha256,
+                   "repo_sha": self.repo_sha, "completed": sorted(self.completed),
+                   "blocked": self.blocked, "idle_sweeps": self._idle_sweeps,
+                   "max_wall_time_s": self.max_wall_time_s,
+                   "goal": {"turns": self.goal.turns, "no_progress": self.goal.no_progress,
+                            "recoveries": self.goal.recoveries},
+                   "tasks": {tid: {"deps": list(t.deps), "retries": t.retries, "approval": t.approval,
+                                   "executor": t.executor, "command": t.command, "max_retries": t.max_retries}
+                             for tid, t in self.tasks.items()}}
         tmp = self.checkpoint_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         os.replace(tmp, self.checkpoint_path)  # atomic
 
     @classmethod
-    def load(cls, path: Path, task_defs: dict[str, Task] | None = None) -> Supervisor:
-        data = json.loads(path.read_text(encoding="utf-8"))  # invalid -> raises (rejected)
-        if not isinstance(data, dict) or data.get("version") != 1 or "tasks" not in data:
-            raise ValueError("incompatible supervisor checkpoint")
-        sup = cls(checkpoint_path=path, turns=int(data["turns"]), no_progress=int(data["no_progress"]),
-                  recoveries=int(data["recoveries"]), started_at=float(data["started_at"]),
-                  completed=set(data["completed"]), blocked=dict(data["blocked"]))
+    def load(cls, path: Path, run_dir: Path, repo_root: Path,
+             tasks: dict[str, Task] | None = None, manifest_sha256: str | None = None,
+             allow_foreign_pid: bool = False) -> Supervisor:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("version") != 2 or "tasks" not in data:
+            raise SupervisorError("incompatible supervisor checkpoint")
+        if not allow_foreign_pid and _pid_alive(data.get("pid")) and data.get("pid") != os.getpid():
+            raise SupervisorError(f"checkpoint owned by live pid {data.get('pid')}")
+        sup = cls(checkpoint_path=path, run_dir=run_dir, repo_root=repo_root,
+                  started_at=float(data["started_at"]), completed=set(data["completed"]),
+                  blocked=dict(data["blocked"]), _idle_sweeps=int(data.get("idle_sweeps", 0)),
+                  max_wall_time_s=float(data.get("max_wall_time_s", 14400.0)))
+        sup.manifest_sha256, sup.graph_sha256, sup.repo_sha = (str(data.get(k, "")) for k in
+                                                               ("manifest_sha256", "graph_sha256", "repo_sha"))
+        g = data.get("goal", {})
+        sup.goal.turns, sup.goal.no_progress = int(g.get("turns", 0)), int(g.get("no_progress", 0))
+        sup.goal.recoveries = int(g.get("recoveries", 0))
         for tid, td in data["tasks"].items():
-            t = (task_defs or {}).get(tid) or Task(task_id=tid)
-            t.deps = tuple(td.get("deps", ()))
-            t.retries = int(td.get("retries", 0))
-            t.approval = td.get("approval")
+            t = (tasks or {}).get(tid) or Task(task_id=tid, executor=td.get("executor", "evidence"),
+                                               command=td.get("command"), approval=td.get("approval"))
+            t.deps, t.retries = tuple(td.get("deps", ())), int(td.get("retries", 0))
+            t.approval, t.max_retries = td.get("approval"), int(td.get("max_retries", 2))
             sup.tasks[tid] = t
+        if tasks is not None:  # §10 identity validation on restore
+            if manifest_sha256 and manifest_sha256 != sup.manifest_sha256:
+                raise SupervisorError("manifest changed since checkpoint")
+            unknown = set(sup.completed) - set(tasks)
+            if unknown:
+                raise SupervisorError(f"completed ids absent from task graph: {sorted(unknown)}")
+            if _graph_hash(tasks) != sup.graph_sha256:
+                raise SupervisorError("task graph differs from checkpoint")
         return sup
 
-    # ---- scheduling ----
     def ready_tasks(self) -> list[Task]:
-        for t in self.tasks.values():
-            t.deps_ready = all(d in self.completed for d in t.deps)
         return [t for t in self.tasks.values()
-                if t.task_id not in self.completed and t.state() == "READY"]
-
-    def run_once(self) -> str | None:
-        """Execute one ready task; returns its id, or a stop reason. Task-local blockers (§6)."""
-        if time.time() - self.started_at > self.max_wall_time_s:
-            return "STOP_WALL_TIME"
-        if self.no_progress >= self.max_no_progress:
-            return "STOP_STAGNATION"
-        ready = self.ready_tasks()
-        if not ready:
-            pending = [t.task_id for t in self.tasks.values() if t.task_id not in self.completed]
-            return "STOP_WAITING" if pending else "STOP_COMPLETE"
-        task = ready[0]
-        self.turns += 1
-        if self.turns > self.max_turns:
-            return "STOP_BUDGET"
-        try:
-            ok = bool(task.executor(task)) if task.executor else all(c() for c in task.criteria)
-        except Exception:  # noqa: BLE001 - failure accounting, never crash the supervisor
-            ok = False
-        if ok:
-            self.completed.add(task.task_id)
-            self.no_progress = 0
-        else:
-            task.retries += 1
-            self.no_progress += 1
-        self.save()
-        return task.task_id if ok else None
-
-    def run_to_completion(self) -> str:
-        while True:
-            result = self.run_once()
-            if result is not None and result.startswith("STOP_"):
-                return result
+                if t.task_id not in self.completed and not t.approval
+                and all(d in self.completed for d in t.deps)]
 
     def status(self) -> dict:
-        return {"turns": self.turns, "no_progress": self.no_progress, "recoveries": self.recoveries,
-                "completed": sorted(self.completed),
+        return {"turns": self.goal.turns, "no_progress": self.goal.no_progress,
+                "recoveries": self.goal.recoveries, "completed": sorted(self.completed),
                 "blocked": {tid: t.approval for tid, t in self.tasks.items() if t.approval},
+                "isolated_failures": sorted(tid for tid, t in self.tasks.items() if t.failed_isolated),
                 "ready": [t.task_id for t in self.ready_tasks()],
                 "remaining": [tid for tid in self.tasks if tid not in self.completed]}
 
 
-def _task_from_manifest(entry: dict, run_dir: Path, repo_root: Path) -> Task:
-    """Manifest -> Task: criteria are evidence-file checks (§10, no invented executors)."""
-    from optimizer_platform.modules.operations.recovery_goalrun import json_criterion
-    criteria = tuple(json_criterion(f, run_dir, entry.get("required", ["status"]))
-                     for f in entry.get("evidence", []))
-    return Task(task_id=entry["task_id"], deps=tuple(entry.get("deps", ())), criteria=criteria,
-                approval=entry.get("approval"))
+def bind_tasks(manifest: dict, run_dir: Path) -> dict[str, Task]:
+    """§3/§4: allowlisted executors only; missing acceptance criteria rejected."""
+    tasks: dict[str, Task] = {}
+    for e in manifest["tasks"]:
+        tid = e["task_id"]
+        if tid in tasks:
+            raise SupervisorError(f"duplicate task id {tid}")
+        ex = e.get("executor", "evidence")
+        if ex not in EXECUTOR_ALLOWLIST:
+            raise SupervisorError(f"executor {ex!r} not in allowlist")
+        criteria = tuple(_evidence_criterion(f, run_dir, tuple(e.get("required", ())))
+                         for f in e.get("evidence", ()))
+        if not criteria and ex == "evidence" and not e.get("approval"):
+            raise SupervisorError(f"task {tid} has no acceptance criteria")
+        tasks[tid] = Task(task_id=tid, deps=tuple(e.get("deps", ())), criteria=criteria, executor=ex,
+                          command=e.get("command"), approval=e.get("approval"),
+                          max_retries=int(e.get("max_retries", 2)))
+    return tasks
+
+
+def _evidence_criterion(fname: str, run_dir: Path, required: tuple[str, ...]) -> Callable[[], bool]:
+    """§11: explicit success allowlist + semantic field validation (no blacklist)."""
+    def check() -> bool:
+        p = run_dir / fname
+        if p.suffix != ".json":
+            return False
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, dict) or any(data.get(k) in (None, "", []) for k in required):
+            return False
+        return str(data.get("status", "")).lower() in OK_STATUS or data.get("verified") is True
+    return check
+
+
+def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str) -> bool:
+    """§12: real read-only validator; writes the sidecar only after checks pass."""
+    import urllib.request
+    src = run_dir / f"{provider}-provider-candidates.json"
+    try:
+        cand = json.loads(src.read_text(encoding="utf-8"))
+        with urllib.request.urlopen("http://127.0.0.1:19091/v1/models", timeout=5) as r:
+            live = {m["id"] for m in json.load(r)["data"]}
+    except (OSError, ValueError, KeyError):
+        return False
+    if cand.get("status") != "prepared_not_active" or not cand.get("candidates"):
+        return False
+    specs = cand.get("providers") or {}
+    if isinstance(specs, list) or not specs:
+        specs = {str(i): {} for i in cand.get("candidates", [])} if isinstance(cand.get("candidates"), list) else specs
+    for spec in specs.values():
+        if not isinstance(spec, dict):
+            return False
+        ids = spec.get("models") or spec.get("verify_ids") or []
+        if not ids or not set(ids) <= live:
+            return False
+    out = dict(cand)
+    out.update(status="verified", verified=True, validated_against="router /v1/models",
+               validation={"validated_at": time.time(), "providers": list(specs)})
+    (run_dir / sidecar).write_text(json.dumps(out, indent=1) + "\n")
+    return True
+
+
+def _bounded_subprocess(command: str, timeout: float) -> bool:
+    import subprocess
+    try:
+        return subprocess.run(command, shell=True, timeout=timeout, capture_output=True, check=False).returncode == 0
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+
+
+async def _run_task(sup: Supervisor, task: Task) -> bool:
+    """§5/§8: executor success AND evidence; bounded deadline, cancellation on timeout."""
+    async def body() -> bool:
+        if task.executor == "validate_provider_candidates":
+            provider = "hermes" if "hermes" in task.task_id else "opencode"
+            ok = await asyncio.to_thread(validate_provider_candidates,
+                                         f"{provider}-provider-candidates-verified.json", sup.run_dir, provider)
+        elif task.command:
+            ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s)
+        else:
+            ok = True
+        return ok and all(c() for c in task.criteria)
+    try:
+        async with sup._sem:
+            return await asyncio.wait_for(body(), timeout=task.deadline_s)
+    except (TimeoutError, OSError, ValueError, RuntimeError, AttributeError, KeyError, TypeError):
+        return False  # §9: a broken task is isolated, never fatal to the supervisor
+
+
+async def run_async(sup: Supervisor) -> str:
+    """Dependency-aware async loop; failed tasks isolated; cooperative stop."""
+    while True:
+        if sup.stop_flag.exists():
+            sup.stop_flag.unlink()
+            return "STOP_REQUESTED"
+        if time.time() - sup.started_at > sup.max_wall_time_s:
+            return "STOP_WALL_TIME"
+        if sup.goal.turns >= sup.goal.max_turns:
+            return "STOP_BUDGET"
+        ready = [t for t in sup.ready_tasks() if t.retries < t.max_retries]
+        if not ready:
+            if not [tid for tid in sup.tasks if tid not in sup.completed]:
+                return "STOP_COMPLETE"
+            sup._idle_sweeps += 1
+            if sup._idle_sweeps >= sup.goal.max_no_progress:
+                return "STOP_STAGNATION"
+            await asyncio.sleep(0.2)
+            continue
+        sup._idle_sweeps = 0
+        results = await asyncio.gather(*(_run_task(sup, t) for t in ready))
+        for task, ok in zip(ready, results, strict=True):
+            sup.goal.turns += 1
+            if ok:
+                sup.completed.add(task.task_id)
+                sup.goal.no_progress = 0
+            else:
+                task.retries += 1
+                task.failed_isolated = True  # §9 isolated, never global stagnation
+        sup.save()
+
+
+def request_stop(sup: Supervisor) -> bool:
+    """§6: cooperative stop; refuses when the checkpoint is owned by another live process."""
+    if sup.checkpoint_path.exists():
+        data = json.loads(sup.checkpoint_path.read_text(encoding="utf-8"))
+        pid = data.get("pid")
+        if pid not in (None, os.getpid()) and _pid_alive(pid):
+            return False
+    sup.stop_flag.write_text(json.dumps({"requested_by_pid": os.getpid(), "at": time.time()}) + "\n", encoding="utf-8")
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Single-command entrypoint (§10): status | resume | dry-run | stop | approval-report."""
     import argparse
-
     parser = argparse.ArgumentParser(prog="python -m optimizer_platform.modules.operations.supervisor")
     parser.add_argument("command", choices=("status", "resume", "dry-run", "stop", "approval-report"))
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--run-dir", type=Path, default=Path("."))
     parser.add_argument("--repo-root", type=Path, default=Path("."))
+    parser.add_argument("--allow-foreign-pid", action="store_true")
     args = parser.parse_args(argv)
 
+    def load(tasks: dict[str, Task] | None, msha: str | None) -> Supervisor:
+        return Supervisor.load(args.checkpoint, args.run_dir, args.repo_root, tasks=tasks,
+                               manifest_sha256=msha, allow_foreign_pid=args.allow_foreign_pid)
+
     if args.command in ("status", "approval-report"):
-        sup = Supervisor.load(args.checkpoint)
+        sup = load(None, None)
         out = sup.status() if args.command == "status" else {"approvals_required": sup.status()["blocked"]}
         print(json.dumps(out, indent=1))
         return 0
     if args.command == "stop":
-        sup = Supervisor.load(args.checkpoint)
-        sup.save()  # idempotent: state already persisted; stop = no further turns
-        print(json.dumps({"stopped": True, "checkpoint": str(args.checkpoint)}))
-        return 0
+        return 0 if request_stop(load(None, None)) else 1
     if args.manifest is None:
         parser.error("--manifest is required for resume/dry-run")
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    defs = {e["task_id"]: _task_from_manifest(e, args.run_dir, args.repo_root) for e in manifest["tasks"]}
-    if args.checkpoint.exists():
-        sup = Supervisor.load(args.checkpoint, task_defs=defs)
-    else:
-        sup = Supervisor(checkpoint_path=args.checkpoint)
-        sup.tasks = defs
-        sup.save()
-    if args.command == "dry-run":
-        print(json.dumps({"ready": sup.status()["ready"], "remaining": sup.status()["remaining"],
-                          "executed": 0}, indent=1))
+    raw = args.manifest.read_bytes()
+    msha = hashlib.sha256(raw).hexdigest()
+    tasks = bind_tasks(json.loads(raw), args.run_dir)
+    if args.command == "dry-run":  # §7: strictly non-mutating — never saves
+        have = args.checkpoint.exists()
+        dry = load(tasks, msha) if have else None
+        pool = dry.tasks.values() if dry else tasks.values()
+        ready = [t.task_id for t in pool
+                 if (dry is None or t.task_id not in dry.completed) and not t.approval
+                 and (dry is None or all(d in dry.completed for d in t.deps))]
+        remaining = [tid for tid in tasks if dry is None or tid not in dry.completed]
+        print(json.dumps({"ready": ready, "remaining": remaining, "executed": 0}, indent=1))
         return 0
-    result = sup.run_to_completion()
+    if args.checkpoint.exists():
+        sup = load(tasks, msha)
+    else:
+        import subprocess
+        sup = Supervisor(checkpoint_path=args.checkpoint, run_dir=args.run_dir, repo_root=args.repo_root)
+        sup.tasks = tasks
+        sup.manifest_sha256, sup.graph_sha256 = msha, _graph_hash(tasks)
+        try:
+            sup.repo_sha = subprocess.run(["git", "-C", str(args.repo_root), "rev-parse", "HEAD"],
+                                          capture_output=True, text=True, timeout=10, check=False).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            sup.repo_sha = "unknown"
+        sup.save()
+    result = asyncio.run(run_async(sup))
     print(json.dumps({"result": result, **sup.status()}, indent=1))
-    return 0
+    return 0 if result in ("STOP_COMPLETE", "STOP_REQUESTED") else 2
 
 
 if __name__ == "__main__":

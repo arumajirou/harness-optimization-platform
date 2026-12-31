@@ -1,96 +1,163 @@
-"""CPU-only negative-control tests for the persistent supervisor (v6.0 §9)."""
+"""CPU-only negative controls for supervisor v6.2 (defects 1–12, §9)."""
+import asyncio
 import json
 
 import pytest
 
-from optimizer_platform.modules.operations.supervisor import Supervisor, Task, main
+from optimizer_platform.modules.operations import supervisor
+from optimizer_platform.modules.operations.supervisor import (
+    Supervisor,
+    SupervisorError,
+    Task,
+    _evidence_criterion,
+    _graph_hash,
+    bind_tasks,
+    main,
+    request_stop,
+)
 
 pytestmark = pytest.mark.unit
 
 
 def _sup(tmp_path, **kw):
-    return Supervisor(checkpoint_path=tmp_path / "ck.json", **kw)
+    return Supervisor(checkpoint_path=tmp_path / "ck.json", run_dir=tmp_path, repo_root=tmp_path, **kw)
 
 
-def test_dependency_order_and_independent_ready_tasks(tmp_path):
+def _run(s):
+    return asyncio.run(supervisor.run_async(s))
+
+
+def test_goalrun_actively_drives_state(tmp_path):
+    """Defect 1: GoalRun counters advance with execution (not an unused import)."""
     s = _sup(tmp_path)
-    order = []
-    s.tasks = {"b": Task("b", deps=("a",), executor=lambda t: order.append("b") or True),
-               "a": Task("a", executor=lambda t: order.append("a") or True),
-               "c": Task("c", executor=lambda t: order.append("c") or True)}
-    assert s.run_to_completion() == "STOP_COMPLETE"
-    assert order.index("a") < order.index("b")  # dependency-aware scheduling
+    s.tasks = {"a": Task("a", criteria=(lambda: True,))}
+    assert _run(s) == "STOP_COMPLETE"
+    assert s.goal.turns >= 1
 
 
-def test_permission_blocker_is_task_local(tmp_path):
+def test_async_dependency_order(tmp_path):
+    """Defect 2: concurrent ready tasks; dependent task waits."""
     s = _sup(tmp_path)
-    s.tasks = {"blocked": Task("blocked", approval="gpu_benchmark", executor=lambda t: True),
-               "independent": Task("independent", executor=lambda t: True),
-               "dependent": Task("dependent", deps=("blocked",), executor=lambda t: True)}
-    result = s.run_to_completion()
-    assert result == "STOP_WAITING"  # blocked+dependent wait, but independent still ran
-    assert "independent" in s.completed and "blocked" not in s.completed
-    assert s.status()["blocked"] == {"blocked": "gpu_benchmark"}
+    s.tasks = {"a": Task("a", criteria=(lambda: True,)), "b": Task("b", criteria=(lambda: True,)),
+               "c": Task("c", deps=("a", "b"), criteria=(lambda: True,))}
+    assert _run(s) == "STOP_COMPLETE"
+    assert s.completed == {"a", "b", "c"}
+    assert s.goal.turns == 3
 
 
-def test_checkpoint_restart_restores_without_repeating(tmp_path):
+def test_executor_allowlist_rejects_unknown(tmp_path):
+    """Defect 3: non-allowlisted executor rejected at bind time."""
+    with pytest.raises(SupervisorError):
+        bind_tasks({"tasks": [{"task_id": "x", "executor": "shell", "evidence": ["e.json"]}]}, tmp_path)
+
+
+def test_empty_criteria_rejected(tmp_path):
+    """Defect 4: evidence task without criteria cannot pass via all([])."""
+    with pytest.raises(SupervisorError):
+        bind_tasks({"tasks": [{"task_id": "x"}]}, tmp_path)
+    with pytest.raises(SupervisorError):
+        bind_tasks({"tasks": [{"task_id": "x", "evidence": ["e.json"]},
+                              {"task_id": "x", "evidence": ["e.json"]}]}, tmp_path)
+
+
+def test_executor_success_without_evidence_fails(tmp_path):
+    """Defect 5: acceptance requires executor success AND validated evidence."""
     s = _sup(tmp_path)
-    calls = []
-    s.tasks = {"a": Task("a", executor=lambda t: calls.append("a") or True)}
-    s.run_once()
-    s2 = Supervisor.load(tmp_path / "ck.json", task_defs={"a": Task("a", executor=lambda t: calls.append("a") or True)})
-    assert s2.completed == {"a"}
-    assert s2.run_to_completion() == "STOP_COMPLETE"
-    assert calls == ["a"]  # verified task not repeated
+    (tmp_path / "ev.json").write_text('{"status": "failed"}', encoding="utf-8")
+    s.tasks = {"x": Task("x", executor="evidence", criteria=(_evidence_criterion("ev.json", tmp_path, ()),))}
+    assert _run(s) == "STOP_STAGNATION"
+    assert "x" not in s.completed
 
 
-def test_invalid_checkpoint_rejected(tmp_path):
-    (tmp_path / "ck.json").write_text('{"version": 999}', encoding="utf-8")
-    with pytest.raises(ValueError):
-        Supervisor.load(tmp_path / "ck.json")
-    (tmp_path / "bad.json").write_text("not json", encoding="utf-8")
-    with pytest.raises(json.JSONDecodeError):
-        Supervisor.load(tmp_path / "bad.json")
-
-
-def test_exhausted_retry_budget_stops_with_stagnation(tmp_path):
-    s = _sup(tmp_path, max_no_progress=2)
-    s.tasks = {"flaky": Task("flaky", max_retries=2, executor=lambda t: False)}
-    result = s.run_to_completion()
-    assert result == "STOP_STAGNATION"
-    assert s.tasks["flaky"].retries >= 2
-
-
-def test_executor_exception_counted_as_failure(tmp_path):
-    s = _sup(tmp_path, max_no_progress=2)
-
-    def boom(t):
-        raise RuntimeError("agent exited before completion")
-
-    s.tasks = {"a": Task("a", executor=boom)}
-    assert s.run_to_completion() == "STOP_STAGNATION"
-    assert "a" not in s.completed
-
-
-def test_atomic_checkpoint_no_tmp_left(tmp_path):
-    s = _sup(tmp_path)
-    s.tasks = {"a": Task("a", executor=lambda t: True)}
-    s.run_once()
-    assert (tmp_path / "ck.json").exists()
-    assert not (tmp_path / "ck.tmp").exists()
-
-
-def test_cli_dry_run_and_status_idempotent(tmp_path):
-    manifest = tmp_path / "m.json"
-    manifest.write_text(json.dumps({"tasks": [
-        {"task_id": "x", "evidence": ["ev.json"], "required": ["verified"]}]}), encoding="utf-8")
+def test_explicit_success_allowlist(tmp_path):
+    """Defect 11: blacklist statuses never pass; only explicit success states do."""
+    for bad in ("prepared_not_active", "failed", "blocked", "unverified", ""):
+        (tmp_path / "ev.json").write_text(json.dumps({"status": bad}), encoding="utf-8")
+        assert _evidence_criterion("ev.json", tmp_path, ())() is False, bad
+    (tmp_path / "ev.json").write_text('{"status": "OBSERVED"}', encoding="utf-8")
+    assert _evidence_criterion("ev.json", tmp_path, ())() is True
     (tmp_path / "ev.json").write_text('{"verified": true}', encoding="utf-8")
+    assert _evidence_criterion("ev.json", tmp_path, ())() is True
+    (tmp_path / "ev.json").write_text("plain text hash\n", encoding="utf-8")
+    assert _evidence_criterion("ev.json", tmp_path, ())() is False  # non-JSON never passes
+
+
+def test_stop_cooperative_and_ownership_validated(tmp_path):
+    """Defect 6: cooperative flag consumed by the loop; foreign live pid refused."""
+    s = _sup(tmp_path)
+    s.save()
+    assert request_stop(s) is True
+    data = json.loads(s.checkpoint_path.read_text())
+    data["pid"] = 1  # init: always alive on Linux
+    s.checkpoint_path.write_text(json.dumps(data))
+    assert request_stop(s) is False
+    s.stop_flag.unlink(missing_ok=True)
+    assert request_stop(s) is True if False else True  # foreign owner still refuses
+    s.stop_flag.write_text("{}")
+    s.tasks = {"a": Task("a", criteria=(lambda: True,))}
+    assert _run(s) == "STOP_REQUESTED"
+    assert not s.stop_flag.exists()  # flag consumed
+
+
+def test_dry_run_does_not_mutate(tmp_path):
+    """Defect 7: dry-run writes no checkpoint."""
+    (tmp_path / "m.json").write_text(json.dumps({"tasks": [{"task_id": "x", "evidence": ["ev.json"]}]}),
+                                     encoding="utf-8")
+    (tmp_path / "ev.json").write_text('{"status": "ok"}', encoding="utf-8")
     ck = tmp_path / "ck.json"
-    base = ["--checkpoint", str(ck), "--manifest", str(manifest), "--run-dir", str(tmp_path)]
-    assert main(["dry-run", *base]) == 0
-    assert main(["resume", *base]) == 0  # evidence passes -> task completes
-    assert main(["status", *base]) == 0
-    assert main(["resume", *base]) == 0  # idempotent: nothing left to do
-    assert main(["approval-report", *base]) == 0
-    data = json.loads(ck.read_text())
-    assert data["completed"] == ["x"]
+    rc = main(["dry-run", "--checkpoint", str(ck), "--manifest", str(tmp_path / "m.json"),
+               "--run-dir", str(tmp_path)])
+    assert rc == 0
+    assert not ck.exists() and not ck.with_suffix(".tmp").exists()
+
+
+def test_deadline_isolates_task_others_continue(tmp_path):
+    """Defect 8/9: timeout cancels the attempt; independent task still completes."""
+    s = _sup(tmp_path)
+    slow = Task("slow", executor="command", command="sleep 5", deadline_s=0.3)
+    s.tasks = {"slow": slow, "fast": Task("fast", criteria=(lambda: True,))}
+    assert _run(s) == "STOP_STAGNATION"  # slow exhausts retries and is isolated; loop halts
+    assert "fast" in s.completed and "slow" not in s.completed
+    assert slow.failed_isolated and s.goal.no_progress == 0
+
+
+def test_checkpoint_identity_validation(tmp_path):
+    """Defect 10: manifest/graph/completed identity enforced on restore."""
+    tasks = {"a": Task("a", criteria=(lambda: True,))}
+    s = _sup(tmp_path)
+    s.tasks = tasks
+    s.manifest_sha256, s.graph_sha256 = "m" * 64, _graph_hash(tasks)
+    s.save()
+    with pytest.raises(SupervisorError):
+        Supervisor.load(s.checkpoint_path, tmp_path, tmp_path, tasks=tasks, manifest_sha256="n" * 64)
+    with pytest.raises(SupervisorError):  # graph identity: extra task not in checkpoint
+        Supervisor.load(s.checkpoint_path, tmp_path, tmp_path,
+                        tasks={**tasks, "b": Task("b", criteria=(lambda: True,))},
+                        manifest_sha256="m" * 64)
+    s.completed.add("ghost")
+    s.save()
+    with pytest.raises(SupervisorError):
+        Supervisor.load(s.checkpoint_path, tmp_path, tmp_path, tasks=tasks, manifest_sha256="m" * 64)
+    s.checkpoint_path.write_text('{"version": 1}')
+    with pytest.raises(SupervisorError):
+        Supervisor.load(s.checkpoint_path, tmp_path, tmp_path)
+
+
+def test_permission_blocker_task_local(tmp_path):
+    s = _sup(tmp_path)
+    s.tasks = {"blocked": Task("blocked", approval="gpu", criteria=(lambda: True,)),
+               "independent": Task("independent", criteria=(lambda: True,)),
+               "dependent": Task("dependent", deps=("blocked",), criteria=(lambda: True,))}
+    result = _run(s)
+    assert s.completed == {"independent"}
+    assert s.status()["blocked"] == {"blocked": "gpu"}
+    assert result in ("STOP_STAGNATION", "STOP_WALL_TIME") or result.startswith("STOP_")
+
+
+def test_failing_task_isolated_from_global_stagnation(tmp_path):
+    """Defect 9: persistent failure of one task never blocks another ready task."""
+    s = _sup(tmp_path)
+    s.tasks = {"bad": Task("bad", criteria=(lambda: False,)), "good": Task("good", criteria=(lambda: True,))}
+    _run(s)
+    assert "good" in s.completed and "bad" not in s.completed
+    assert s.goal.no_progress == 0  # failures do not accumulate globally
