@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import random
 import statistics
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from itertools import product
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 from optimizer_platform.integrations.executors.backends import ExecutionBackend
 
@@ -77,7 +77,7 @@ def choose_concurrency(
         if medians[level] <= best_median * (1 + tolerance)
     ]
     if not eligible:
-        eligible = [min(survivors, key=lambda level: medians[level])]
+        return min(survivors, key=lambda level: medians[level])
     return min(eligible)
 
 
@@ -89,9 +89,7 @@ class CorrectnessGate:
         for key in ("returncode", "stdout", "stderr"):
             if baseline.get(key) != candidate.get(key):
                 return False
-        if bool(baseline.get("cancelled")) != bool(candidate.get("cancelled")):
-            return False
-        return True
+        return bool(baseline.get("cancelled")) == bool(candidate.get("cancelled"))
 
 
 @dataclass(frozen=True)

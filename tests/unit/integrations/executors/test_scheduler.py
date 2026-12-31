@@ -17,15 +17,14 @@ from __future__ import annotations
 
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
 from optimizer_platform.integrations.executors.scheduler import (
     FailureClass,
-    ScheduleTask,
     Scheduler,
     SchedulerPolicy,
+    ScheduleTask,
 )
 
 

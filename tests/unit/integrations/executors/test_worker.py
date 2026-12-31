@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 import threading
 import time
 
@@ -101,14 +100,12 @@ def test_deterministic_cleanup_no_orphans():
         pytest.fail("worker process survived close()")
     # zombie check: process must be fully reaped (not defunct)
     status = subprocess.run(
-        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
     )
     assert status.returncode != 0 or not status.stdout.strip().startswith("Z")
 
 
 def test_single_writer_serialization():
-    active = {"now": 0, "peak": 0}
-    lock = threading.Lock()
     # code that reports concurrency inside the worker is impossible with one
     # worker; instead verify submit() calls are serialized by timing: two
     # 0.3s tasks take >= 0.6s total when serialized

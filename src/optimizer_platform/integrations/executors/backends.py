@@ -21,9 +21,9 @@ import shlex
 import signal
 import subprocess
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping, Sequence
 
 _BATCH_MARKER = "__ADAPTIVE_BATCH_RC_"
 

@@ -17,8 +17,8 @@ from __future__ import annotations
 import resource
 import time
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Mapping, Sequence
 
 from optimizer_platform.integrations.executors.backends import (
     ExecOutcome,

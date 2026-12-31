@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 Resolver = Callable[[str], "tuple[str | None, str | None]"]
 

@@ -27,7 +27,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
 
 _RUNNER = """
 import json, sys
@@ -114,7 +114,7 @@ class WorkerPool:
         with self._lock:
             self._shutdown_locked()
 
-    def __enter__(self) -> "WorkerPool":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -122,10 +122,11 @@ class WorkerPool:
 
     def _shutdown_locked(self) -> None:
         if self._process is not None:
-            try:
-                self._process.stdin.close()
-            except OSError:
-                pass
+            if self._process.stdin is not None:
+                try:
+                    self._process.stdin.close()
+                except OSError:
+                    pass
             _kill_group(self._process)
             self._process = None
             self._tasks_since_start = 0

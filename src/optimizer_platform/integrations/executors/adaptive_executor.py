@@ -10,8 +10,8 @@ One entry point for consumers of the adaptive execution subsystem:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 from optimizer_platform.integrations.executors.adaptive import choose_backend
 from optimizer_platform.integrations.executors.backends import (
@@ -26,10 +26,10 @@ from optimizer_platform.integrations.executors.profiling import (
 from optimizer_platform.integrations.executors.scheduler import (
     MAX_CPU_CONCURRENCY,
     FailureClass,
-    ScheduleReport,
-    ScheduleTask,
     Scheduler,
+    ScheduleReport,
     SchedulerPolicy,
+    ScheduleTask,
 )
 
 
