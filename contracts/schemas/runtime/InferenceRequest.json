@@ -1,0 +1,44 @@
+{
+  "properties": {
+    "cancel_token_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cancel Token Ref"
+    },
+    "deadline": {
+      "exclusiveMinimum": 0,
+      "title": "Deadline",
+      "type": "number"
+    },
+    "idempotency_key": {
+      "minLength": 1,
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "model_id": {
+      "minLength": 1,
+      "title": "Model Id",
+      "type": "string"
+    },
+    "request_id": {
+      "minLength": 1,
+      "title": "Request Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "request_id",
+    "model_id",
+    "deadline",
+    "idempotency_key"
+  ],
+  "title": "InferenceRequest",
+  "type": "object"
+}
