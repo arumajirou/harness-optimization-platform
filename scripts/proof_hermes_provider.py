@@ -46,30 +46,35 @@ def main() -> int:
     spec.loader.exec_module(module)
 
     provider = module.AdaptiveTerminalProvider()
-    previous = terminal_env_registry.snapshot_registration(provider.name)
-    terminal_env_registry.register(provider)
+    registry = terminal_env_registry._registry
+    previous = registry.snapshot_registration(provider.name)
+    registry.register(provider)
     try:
         env = _create_environment(provider.name, "", str(repo), 15)
         result = env.execute("echo hermes-live-proof-ok")
+        names_include_plugin = provider.name in terminal_env_registry.plugin_backend_names()
         cleanup = getattr(env, "cleanup", None)
         if callable(cleanup):
             cleanup()
     finally:
-        terminal_env_registry.restore_registration(provider.name, provider, previous)
+        registry.restore_registration(provider.name, provider, previous)
 
     proof = {
         "backend_name": provider.name,
         "returncode": result.get("returncode"),
         "output_contains": "hermes-live-proof-ok" in str(result.get("output", "")),
-        "registry_names_include_plugin": provider.name
-        in terminal_env_registry.plugin_backend_names(),
+        "registry_names_include_plugin": names_include_plugin,
         "timestamp": time.time(),
     }
     (evidence / "hermes-provider-proof.json").write_text(
         json.dumps(proof, indent=2) + "\n"
     )
     print(json.dumps(proof, indent=2))
-    return 0 if proof["returncode"] == 0 and proof["output_contains"] else 1
+    return 0 if (
+        proof["returncode"] == 0
+        and proof["output_contains"]
+        and proof["registry_names_include_plugin"]
+    ) else 1
 
 
 if __name__ == "__main__":

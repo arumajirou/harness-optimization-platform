@@ -107,7 +107,15 @@ class AdaptiveEnvironment:
         shutil.rmtree(self._scratch, ignore_errors=True)
 
 
-class AdaptiveTerminalProvider:
+try:  # inside Hermes the registry isinstance-checks the official ABC
+    from agent.terminal_env_provider import (  # type: ignore[import-not-found]
+        TerminalEnvironmentProvider as _ProviderBase,
+    )
+except Exception:  # standalone (repo tests, proof scripts outside hermes)
+    _ProviderBase = object  # type: ignore[assignment,misc]
+
+
+class AdaptiveTerminalProvider(_ProviderBase):
     name = "adaptive_executor"
 
     def is_available(self) -> bool:
