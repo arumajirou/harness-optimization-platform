@@ -1,0 +1,1 @@
+"""Adaptive command execution subsystem (mission: Autonomous Shell/Agent Execution)."""
