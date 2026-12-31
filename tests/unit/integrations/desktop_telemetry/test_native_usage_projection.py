@@ -21,6 +21,9 @@ _ROOT = Path(os.environ.get("HERMES_AGENT_ROOT", str(Path.home() / ".hermes/herm
 _SPEC_PATH = _ROOT / "gateway/session_usage.py"
 
 pytestmark = pytest.mark.skipif(not _SPEC_PATH.exists(), reason=f"no hermes-agent root at {_ROOT}")
+if not _SPEC_PATH.exists():
+    # skip at collection time: module-level loader must not run without the installed root
+    pytest.skip(f"no hermes-agent root at {_ROOT}", allow_module_level=True)
 
 
 def _load_usage_module():
