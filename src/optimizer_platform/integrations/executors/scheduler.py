@@ -75,6 +75,9 @@ def _validate_graph(tasks: Sequence[ScheduleTask]) -> None:
     ids = {task.id for task in tasks}
     if len(ids) != len(tasks):
         raise ValueError("duplicate task ids")
+    unknown = {d for task in tasks for d in task.depends_on if d not in ids}
+    if unknown:
+        raise ValueError(f"unknown dependencies: {sorted(unknown)}")
     resolved: set[str] = set()
     remaining = list(tasks)
     while remaining:
@@ -84,9 +87,6 @@ def _validate_graph(tasks: Sequence[ScheduleTask]) -> None:
         for task in ready:
             resolved.add(task.id)
             remaining.remove(task)
-    unknown = {d for task in tasks for d in task.depends_on if d not in ids}
-    if unknown:
-        raise ValueError(f"unknown dependencies: {sorted(unknown)}")
 
 
 def _classify(outcome: Mapping[str, Any]) -> FailureClass:

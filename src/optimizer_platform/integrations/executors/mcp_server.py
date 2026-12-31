@@ -14,6 +14,7 @@ so a consumer transcript can be joined with the telemetry sink.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
@@ -97,6 +98,8 @@ def _check_cwd(cwd: str) -> None:
     separator separated), every cwd must resolve inside one of those roots.
     Unset keeps the local-harness default (permissive) — documented."""
     roots_raw = os.environ.get("ADAPTIVE_EXECUTOR_ALLOWED_ROOTS", "")
+    if not Path(cwd).is_dir():
+        raise ValueError("cwd must be an existing directory")
     if not roots_raw:
         return
     roots = [Path(part).resolve() for part in roots_raw.split(os.pathsep) if part]
@@ -209,9 +212,20 @@ def _call_execute(
     command = arguments["command"]
     if isinstance(command, str):
         raise TypeError("adaptive_execute requires an argv array, not a shell string")
-    task_timeout = (
-        float(arguments["timeout_seconds"]) if "timeout_seconds" in arguments else None
-    )
+    task_timeout = None
+    if "timeout_seconds" in arguments:
+        raw_timeout = arguments["timeout_seconds"]
+        if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)):
+            # Fixed message: the raw value must never be echoed into the error.
+            raise ValueError("adaptive_execute 'timeout_seconds' must be a positive finite number")
+        try:
+            task_timeout = float(raw_timeout)
+        except OverflowError:
+            raise ValueError("adaptive_execute 'timeout_seconds' must be a positive finite number") from None
+        if not math.isfinite(task_timeout) or task_timeout <= 0 or task_timeout > 86400:
+            # Upper bound 24h: CPython subprocess poll timeouts overflow in ms on
+            # some runtimes; agent tasks should not need longer.
+            raise ValueError("adaptive_execute 'timeout_seconds' must be in (0, 86400]")
     if "cwd" not in arguments:
         raise ValueError("adaptive_execute requires 'cwd'")
     cwd = str(arguments["cwd"])
@@ -250,19 +264,37 @@ def _call_batch(
     if not isinstance(raw_tasks, Sequence) or not raw_tasks:
         raise ValueError("adaptive_batch requires a non-empty tasks array")
     tasks = []
-    for raw in raw_tasks:
-        if isinstance(raw.get("command"), str):
-            raise TypeError("batch task commands must be argv arrays")
+    for index, raw in enumerate(raw_tasks):
+        if not isinstance(raw, Mapping):
+            raise TypeError(f"adaptive_batch tasks[{index}] must be an object")
+        for field in ("id", "command"):
+            if field not in raw:
+                raise ValueError(f"adaptive_batch tasks[{index}] requires '{field}'")
+        if isinstance(raw["command"], str) or not isinstance(raw["command"], (list, tuple)) or not raw["command"]:
+            raise TypeError("batch task commands must be non-empty argv arrays")
+        if not all(isinstance(part, str) for part in raw["command"]):
+            raise TypeError("batch task commands must contain only string argv elements")
+        if not isinstance(raw["id"], str) or not raw["id"]:
+            raise ValueError(f"adaptive_batch tasks[{index}] requires a non-empty string 'id'")
+        if not isinstance(raw.get("depends_on", ()), (list, tuple)):
+            raise TypeError(f"adaptive_batch tasks[{index}] 'depends_on' must be an array of strings")
+        if not all(isinstance(dep, str) for dep in raw.get("depends_on", ())):
+            raise TypeError(f"adaptive_batch tasks[{index}] 'depends_on' must be an array of strings")
+        writer_flag = raw.get("writer", False)
+        if not isinstance(writer_flag, bool):
+            raise TypeError(f"adaptive_batch tasks[{index}] 'writer' must be a boolean")
         tasks.append(
             AdaptiveTask(
-                id=str(raw["id"]),
+                id=raw["id"],
                 command=tuple(raw["command"]),
                 depends_on=tuple(raw.get("depends_on", ())),
-                writer=bool(raw.get("writer", False)),
+                writer=writer_flag,
             )
         )
     policy = executor.policy
-    max_concurrency = int(arguments.get("max_concurrency", policy.max_concurrency))
+    max_concurrency = arguments.get("max_concurrency", policy.max_concurrency)
+    if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or max_concurrency < 1:
+        raise ValueError("'max_concurrency' must be an integer >= 1")
     if "cwd" not in arguments:
         raise ValueError("adaptive_batch requires 'cwd'")
     cwd = str(arguments["cwd"])

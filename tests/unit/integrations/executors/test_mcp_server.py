@@ -379,6 +379,59 @@ def test_missing_required_params_report_invalid_params(tmp_path: Path):
         _terminate(proc)
 
 
+def test_nested_task_and_timeout_validation_no_secret_echo(tmp_path: Path):
+    """Independent-review regressions (cycle K, codex read-only review):
+    nested task fields must map to -32602 naming the field, and invalid
+    timeout_seconds must never echo the supplied value."""
+    sentinel = "SENTINEL-SECRET-DO-NOT-ECHO"
+    proc = _spawn(tmp_path / "tel-k.jsonl")
+    buffer: list[bytes] = [b""]
+    try:
+        _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
+        cases = [
+            (2, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"command": ["true"]}]}, "'id'"),
+            (3, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"id": "a"}]}, "'command'"),
+            (4, "adaptive_batch", {"cwd": str(tmp_path), "tasks": ["not-an-object"]}, "must be an object"),
+            (5, "adaptive_execute", {"command": ["true"], "cwd": str(tmp_path), "timeout_seconds": sentinel}, "timeout_seconds"),
+        ]
+        for req_id, tool, args, expect in cases:
+            r = _request(proc, {"jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+                                "params": {"name": tool, "arguments": args}}, buffer=buffer)
+            assert "error" in r, f"{tool}: expected -32602, got {r}"
+            assert r["error"]["code"] == -32602, f"{tool}: got {r['error']}"
+            assert expect in r["error"]["message"], f"{tool}: message lacks {expect!r}: {r['error']}"
+            if sentinel in args.values():
+                assert sentinel not in r["error"]["message"]
+        # L09 round-2 boundaries: invalid types/values map to -32602 without echoing secrets
+        boundary = [
+            (6, "adaptive_execute", {"command": ["true"], "cwd": str(tmp_path), "timeout_seconds": True}, "timeout_seconds"),
+            (7, "adaptive_execute", {"command": ["true"], "cwd": str(tmp_path), "timeout_seconds": 0}, "timeout_seconds"),
+            (8, "adaptive_execute", {"command": ["true"], "cwd": str(tmp_path / "missing-dir")}, "cwd"),
+            (9, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"id": "a", "command": {"x": 1}}]}, "argv"),
+            (10, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"id": None, "command": ["true"]}]}, "'id'"),
+            (11, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"id": "a", "command": ["true"], "writer": "yes"}]}, "writer"),
+            (12, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"id": "a", "command": ["true"]}], "max_concurrency": sentinel}, "max_concurrency"),
+            (13, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"id": "a", "command": ["true"]}], "max_concurrency": 2.5}, "max_concurrency"),
+            (14, "adaptive_execute", {"command": ["true"], "cwd": str(tmp_path), "timeout_seconds": 10 ** 400}, "timeout_seconds"),
+            (15, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"id": "a", "command": ["true", 1]}]}, "argv"),
+            (16, "adaptive_batch", {"cwd": str(tmp_path), "tasks": [{"id": "a", "command": ["true"], "depends_on": "ab"}]}, "depends_on"),
+            (17, "adaptive_execute", {"command": ["true"], "cwd": str(tmp_path), "timeout_seconds": 1e308}, "timeout_seconds"),
+            (18, "adaptive_execute", {"command": ["true"], "cwd": str(tmp_path), "timeout_seconds": 3_000_000}, "timeout_seconds"),
+        ]
+        for req_id, tool, args, expect in boundary:
+            r = _request(proc, {"jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+                                "params": {"name": tool, "arguments": args}}, buffer=buffer)
+            assert "error" in r, f"{tool}: expected -32602, got {r}"
+            assert r["error"]["code"] == -32602, f"{tool}: got {r['error']}"
+            assert expect in r["error"]["message"], f"{tool}: message lacks {expect!r}"
+            if sentinel in args.values():
+                assert sentinel not in r["error"]["message"]
+        r = _request(proc, {"jsonrpc": "2.0", "id": 9, "method": "tools/list"}, buffer=buffer)
+        assert "result" in r
+    finally:
+        _terminate(proc)
+
+
 # ---------------------------------------------------------------------------
 # deadlock-regression suite (incident 2026-12-31): bounded reads, EOF,
 # partial messages, wrong IDs, delayed responses, child crashes
