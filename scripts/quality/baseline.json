@@ -1,0 +1,12 @@
+{
+  "recorded_utc": "2026-12-31T14:50:00Z",
+  "head": "9ce8d8f4ba4185e52b102d9a6f1fe76d48c7ea69",
+  "ruff_errors": 2,
+  "mypy_errors": 62,
+  "gitleaks_findings": 5,
+  "pytest_failures_allowed": 0,
+  "flaky_tests": [
+    "tests/unit/integrations/experience_memory/test_experience_memory.py::test_the_database_is_private"
+  ],
+  "note": "Existing debt at HEAD 9ce8d8f incl. phase6 ruff repairs (9->2). TRY004 x2 deferred in dirty local_harness.py. gitleaks: 5 historical generic-api-key findings (likely fixtures, unverified). See ~/Downloads/git-asset-inventory/phase6/QUALITY_REPAIR.md and SECURITY_SCAN.md."
+}

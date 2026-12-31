@@ -1,0 +1,631 @@
+{
+ "generated_at": "2026-12-31T22:50:06Z",
+ "gitleaks": [
+  {
+   "file_path": "tests/unit/modules/test_model_gateway_syncplan.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "",
+   "normalized_fingerprint": "gitleaks|tests/unit/modules/test_model_gateway_syncplan.py|generic-api-key|detected-a-generic-api-key-potentially-exposing-access-to-various-services-and-sensitive-operations",
+   "rule_id": "generic-api-key",
+   "status": "baseline",
+   "tool": "gitleaks"
+  },
+  {
+   "file_path": "tests/unit/modules/test_model_gateway_domain.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "",
+   "normalized_fingerprint": "gitleaks|tests/unit/modules/test_model_gateway_domain.py|generic-api-key|detected-a-generic-api-key-potentially-exposing-access-to-various-services-and-sensitive-operations",
+   "rule_id": "generic-api-key",
+   "status": "baseline",
+   "tool": "gitleaks"
+  },
+  {
+   "file_path": "tests/unit/modules/test_model_gateway_domain.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "",
+   "normalized_fingerprint": "gitleaks|tests/unit/modules/test_model_gateway_domain.py|generic-api-key|detected-a-generic-api-key-potentially-exposing-access-to-various-services-and-sensitive-operations",
+   "rule_id": "generic-api-key",
+   "status": "baseline",
+   "tool": "gitleaks"
+  },
+  {
+   "file_path": "tests/unit/modules/test_model_gateway_syncplan.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "",
+   "normalized_fingerprint": "gitleaks|tests/unit/modules/test_model_gateway_syncplan.py|generic-api-key|detected-a-generic-api-key-potentially-exposing-access-to-various-services-and-sensitive-operations",
+   "rule_id": "generic-api-key",
+   "status": "baseline",
+   "tool": "gitleaks"
+  },
+  {
+   "file_path": "catalog/oss_adapters.yaml",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "",
+   "normalized_fingerprint": "gitleaks|catalog/oss_adapters.yaml|generic-api-key|detected-a-generic-api-key-potentially-exposing-access-to-various-services-and-sensitive-operations",
+   "rule_id": "generic-api-key",
+   "status": "baseline",
+   "tool": "gitleaks"
+  }
+ ],
+ "mode": "baseline",
+ "mypy": [
+  {
+   "file_path": "src/optimizer_platform/contracts/harness.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "2d0f7f59210e",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/contracts/harness.py|assignment|incompatible-types-in-assignment-expression-has-type-any-|-none-variable-has-type-str",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/sandboxes/local.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "df174dcaf04f",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/sandboxes/local.py|union-attr|item-none-of-completedprocessbytes-|-none-has-no-attribute-stdout",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/sandboxes/local.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "df174dcaf04f",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/sandboxes/local.py|union-attr|item-none-of-completedprocessbytes-|-none-has-no-attribute-stderr",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/sandboxes/local.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "df174dcaf04f",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/sandboxes/local.py|union-attr|item-none-of-mappingstr-any-|-none-has-no-attribute-get",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/sandboxes/local.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "df174dcaf04f",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/sandboxes/local.py|arg-type|argument-1-to-sorted-has-incompatible-type-mappingstr-any-|-none-expected-iterableany",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/sandboxes/local.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/sandboxes/local.py|assignment|incompatible-types-in-assignment-expression-has-type-tuplestr--|-none-variable-has-type-tupleany-",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/context_compression/audit.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "6482c91a7ffe",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/context_compression/audit.py|attr-defined|object-has-no-attribute-iter-maybe-dir-or-str-not-iterable",
+   "rule_id": "attr-defined",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/modules/evaluation/domain.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/modules/evaluation/domain.py|arg-type|argument-taskid-to-taskscore-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/modules/evaluation/domain.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/modules/evaluation/domain.py|return-value|incompatible-return-value-type-got-tuplestr--expected-liststr",
+   "rule_id": "return-value",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/modules/evaluation/domain.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/modules/evaluation/domain.py|return-value|incompatible-return-value-type-got-tuplelistpairedtaskoutcome-liststr-expected-tuplelistpairedtaskoutcome-tuplestr-",
+   "rule_id": "return-value",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/modules/evaluation/domain.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/modules/evaluation/domain.py|return-value|incompatible-return-value-type-got-tuplelistpairedtaskoutcome-liststr-expected-tuplelistpairedtaskoutcome-tuplestr-",
+   "rule_id": "return-value",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/optimizers/optuna.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "36baac5672e8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/optimizers/optuna.py|operator|unsupported-left-operand-type-for--none",
+   "rule_id": "operator",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/evaluators/independent.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/evaluators/independent.py|misc|generator-has-incompatible-item-type-float-|-none-expected-bool",
+   "rule_id": "misc",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/evaluators/independent.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/evaluators/independent.py|misc|generator-has-incompatible-item-type-float-|-none-expected-bool",
+   "rule_id": "misc",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/evaluators/independent.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/evaluators/independent.py|assignment|incompatible-types-in-assignment-expression-has-type-gateresult-variable-has-type-executionresult",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/evaluators/independent.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/evaluators/independent.py|attr-defined|executionresult-has-no-attribute-toreport",
+   "rule_id": "attr-defined",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/fakes.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/integrations/fakes.py|assignment|incompatible-types-in-assignment-expression-has-type-executionresult-|-none-variable-has-type-executionresult",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-candidateregistry-|-experimentstore-has-no-attribute-get",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-candidateregistry-|-experimentstore-has-no-attribute-register",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-eventstore-|-experimentstore-has-no-attribute-append",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-holdunknown",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-candidateregistry-of-candidateregistry-|-experimentstore-has-no-attribute-promote",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-candidateregistry-|-experimentstore-has-no-attribute-promote",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-snapshot",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-settle",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|arg-type|argument-1-to-settle-of-budgetaccounting-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-holdunknown",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|arg-type|argument-1-to-holdunknown-of-budgetaccounting-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-settle",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-holdunknown",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-holdunknown",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-candidateregistry-|-experimentstore-has-no-attribute-get",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|assignment|incompatible-types-in-assignment-expression-has-type-candidateversion-|-any-|-none-variable-has-type-candidateversion",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-candidateregistry-|-experimentstore-has-no-attribute-register",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-snapshot",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-settle",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|arg-type|argument-1-to-settle-of-budgetaccounting-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "06532529cd93",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-settle",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-candidateregistry-|-experimentstore-has-no-attribute-get",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|assignment|incompatible-types-in-assignment-expression-has-type-candidateversion-|-any-|-none-variable-has-type-candidateversion",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-candidateregistry-|-experimentstore-has-no-attribute-register",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-snapshot",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-settle",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|arg-type|argument-1-to-settle-of-budgetaccounting-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "743aca5219f0",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|index|value-of-type-dictstr-any-|-none-is-not-indexable",
+   "rule_id": "index",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-reserve",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-settle",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-budgetaccounting-|-experimentstore-has-no-attribute-settle",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-candidateregistry-of-candidateregistry-|-experimentstore-has-no-attribute-rollback",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/experiment_runner.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/experiment_runner.py|union-attr|item-experimentstore-of-candidateregistry-|-experimentstore-has-no-attribute-rollback",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/interfaces/cli/context_compression_audit.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "bbdfa8265345",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/interfaces/cli/context_compression_audit.py|attr-defined|object-has-no-attribute-get",
+   "rule_id": "attr-defined",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/fake_experiment.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/fake_experiment.py|arg-type|argument-1-to-promote-of-deployment-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/fake_experiment.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/fake_experiment.py|arg-type|argument-evaluatedhash-to-promote-of-deployment-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/fake_experiment.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/fake_experiment.py|arg-type|argument-candidatehash-to-trial-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/fake_experiment.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/fake_experiment.py|arg-type|argument-1-to-promote-of-deployment-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/fake_experiment.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/fake_experiment.py|arg-type|argument-2-to-promote-of-deployment-has-incompatible-type-str-|-none-expected-str",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/modules/operations/supervisor.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "9ce8d8f4ba41",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/modules/operations/supervisor.py|union-attr|item-listany-of-dictany-any-|-listany-|-any-has-no-attribute-values",
+   "rule_id": "union-attr",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/bootstrap/runtime.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "e204a7afec1e",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/bootstrap/runtime.py|assignment|incompatible-types-in-assignment-expression-has-type-modelbackendrunner-variable-has-type-localharnessexecutor",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/interfaces/cli/main.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/interfaces/cli/main.py|index|value-of-type-dictstr-any-|-none-is-not-indexable",
+   "rule_id": "index",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/interfaces/cli/main.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "7c16a991fad4",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/interfaces/cli/main.py|arg-type|argument-1-to-print-has-incompatible-type-listdictstr-any-expected-dictstr-any",
+   "rule_id": "arg-type",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/interfaces/cli/main.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/interfaces/cli/main.py|assignment|incompatible-types-in-assignment-expression-has-type-candidateversion-variable-has-type-harnessversion",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  },
+  {
+   "file_path": "src/optimizer_platform/interfaces/cli/main.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "a454a5f2d2f8",
+   "normalized_fingerprint": "mypy|src/optimizer_platform/interfaces/cli/main.py|assignment|incompatible-types-in-assignment-expression-has-type-candidateversion-variable-has-type-harnessversion",
+   "rule_id": "assignment",
+   "status": "baseline",
+   "tool": "mypy"
+  }
+ ],
+ "ruff": [
+  {
+   "file_path": "src/optimizer_platform/integrations/sandboxes/local_harness.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "uncommitted",
+   "normalized_fingerprint": "ruff|src/optimizer_platform/integrations/sandboxes/local_harness.py|TRY004|prefer-typeerror-exception-for-invalid-type",
+   "rule_id": "TRY004",
+   "status": "baseline",
+   "tool": "ruff"
+  },
+  {
+   "file_path": "src/optimizer_platform/integrations/sandboxes/local_harness.py",
+   "first_seen": "2026-12-31T22:50:06Z",
+   "introduced_sha": "uncommitted",
+   "normalized_fingerprint": "ruff|src/optimizer_platform/integrations/sandboxes/local_harness.py|TRY004|prefer-typeerror-exception-for-invalid-type",
+   "rule_id": "TRY004",
+   "status": "baseline",
+   "tool": "ruff"
+  }
+ ]
+}

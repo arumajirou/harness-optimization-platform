@@ -1,0 +1,23 @@
+# CI Quality V2 — proposal (prepared, NOT applied to .github/workflows).
+# Apply only on a feature branch after approval. Keeps existing permissions,
+# pinned SHA actions, timeout-minutes, concurrency; never dispatches itself.
+proposal: |
+  name: quality-v2-proposal
+  on: workflow_dispatch   # manual only; never auto-triggered
+  permissions:
+    contents: read
+  jobs:
+    parity:
+      runs-on: ubuntu-latest
+      timeout-minutes: 10
+      steps:
+        - uses: actions/checkout@v4  # pin per repo convention at apply time
+        - uses: astral-sh/setup-uv@v5  # pin per repo convention at apply time
+        - run: uv sync --extra dev
+        - run: make lint typecheck    # same commands as local Makefile
+        - run: PYTHONPATH=src uv run --extra dev python -m pytest tests -o addopts='' -q
+          # gitleaks/semgrep/trivy intentionally absent in CI until installed+reviewed
+parity_invariants:
+  - "tests/unit/scripts/test_quality_orchestration_v2.py::test_ci_parity_proposal_exists_and_matches_makefile asserts the proposal reuses the exact local pytest invocation and keeps a permissions block"
+  - "no new workflow file exists under .github until approval"
+  - "applying = copy proposal into ci.yml on a feature branch; local make test and CI then run byte-identical pytest commands"
