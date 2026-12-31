@@ -31,6 +31,7 @@ from optimizer_platform.integrations.executors.scheduler import (
     SchedulerPolicy,
     ScheduleTask,
 )
+from optimizer_platform.integrations.executors.security import SecurityPolicy
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,9 @@ class AdaptiveExecutor:
         self.cache = cache
         self.trace = trace
         self.recorder = LatencyRecorder()
+        # fail closed at construction when isolation is demanded but
+        # unavailable; permissive default keeps existing behaviour
+        self.security = SecurityPolicy.from_env()
 
     # -- cache keys -------------------------------------------------------
     def _cache_key(self, task: AdaptiveTask, cwd: str) -> CacheKey:
@@ -106,6 +110,9 @@ class AdaptiveExecutor:
                 hit = cache.get(key)
                 if hit is not None:
                     return dict(hit)
+            self.security.check_cwd(cwd)
+            if isinstance(task.command, (list, tuple)) and task.command:
+                self.security.check_executable(str(task.command[0]))
             outcome: ExecOutcome = execute_traced(
                 choose_backend(
                     structured=isinstance(task.command, (list, tuple)),
@@ -116,6 +123,7 @@ class AdaptiveExecutor:
                 timeout_seconds=task.timeout_seconds
                 or self.policy.default_timeout_seconds,
                 recorder=self.recorder if self.trace else None,
+                env=self.security.filter_env(None),
             )
             result: dict[str, object] = {
                 "returncode": outcome.returncode,

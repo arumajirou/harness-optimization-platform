@@ -184,13 +184,18 @@ def _run_argv(
         )
     except subprocess.TimeoutExpired:
         timed_out = True
+        _mark("timeout_detected", time.monotonic_ns())
+        termination_start = time.monotonic_ns()
         _kill_group(process)
-        start = _mono_ns()
+        _mark("termination", termination_start)
         # Bounded drain (audit 2026-12-31g): after SIGKILL of the process
         # group, a grandchild that escaped via setsid may still hold the
-        # pipe write ends.  Never block forever: one TOTAL deadline covers
-        # the post-kill communicate and the non-blocking drain alike.
+        # pipe write ends.  Never block forever: one TOTAL monotonic
+        # deadline covers the post-kill communicate and the non-blocking
+        # drain alike.  command_exec keeps spanning the ORIGINAL start —
+        # resetting it here would misreport the execution window.
         drain_deadline = time.monotonic() + DRAIN_TIMEOUT_SECONDS
+        drain_start = time.monotonic_ns()
         try:
             stdout, stderr = process.communicate(
                 timeout=max(0.1, drain_deadline - time.monotonic())
@@ -199,16 +204,21 @@ def _run_argv(
             stdout, stderr = _drain_bounded(
                 process, max(0.0, drain_deadline - time.monotonic())
             )
-        # reap the killed child so returncode is set and no zombie remains
+        _mark("drain", drain_start)
+        # separately bounded cleanup budget: reap so returncode is set
+        # and no zombie remains
+        cleanup_start = time.monotonic_ns()
         try:
-            process.wait(timeout=0.5)
+            process.wait(timeout=REAP_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:  # pragma: no cover - SIGKILL is final
             pass
+        _mark("cleanup", cleanup_start)
     _mark("command_exec", start)
     return process.returncode, stdout or b"", stderr or b"", timed_out
 
 
 DRAIN_TIMEOUT_SECONDS = 5.0
+REAP_TIMEOUT_SECONDS = 0.5
 
 
 def _drain_bounded(
