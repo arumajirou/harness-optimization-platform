@@ -1,0 +1,15 @@
+[Unit]
+Description=Local LLM model worker (%i) - lifecycle owned by Runtime Supervisor only
+# ADR-RH-003: routers must not depend on this unit. Direct lifecycle calls
+# (systemctl start/stop) are restricted to the Runtime Supervisor CLI.
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/model-worker --model %i
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=120
+# Owned PID sidecar follows the local_server pattern (<log_path>.pid).
+
+[Install]
+WantedBy=multi-user.target
