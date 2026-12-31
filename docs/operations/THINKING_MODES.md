@@ -112,11 +112,18 @@ python -m optimizer_platform.integrations.thinking.steer --model Swift-Qwen4-35B
   --threads 8 --records var/runs/thinking/RUN --mode r00 --out reflection.gguf
 ```
 
-3. Basalt 0.12.0 以降の設定に、別名を足す。
+3. Basalt 0.12.0 以降の設定に、別名を2つ足す(`s05` と、2倍の強さの `s06`)。`basalt config check FILE` で確かめてから起動する。
 
 ```json
-{ "alias": "qwen4-steered", "base": "今の別名",
-  "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true } }
+{ "version": 2,
+  "engine": { "max-context": 524288, "kv": "int8" },
+  "server": { "host": "127.0.0.1", "port": 19095 },
+  "models": [
+    { "alias": "qwen4", "model": "/PATH/Swift-Qwen4-35B-A3B-NVFP4.basalt" },
+    { "alias": "qwen4-steered", "base": "qwen4",
+      "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true } },
+    { "alias": "qwen4-steered-strong", "base": "qwen4",
+      "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true, "scale": 2 } } ] }
 ```
 
 小型モデルでは、Transformers だけで作って比べられる。

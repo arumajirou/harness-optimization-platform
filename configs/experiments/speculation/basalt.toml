@@ -93,3 +93,11 @@ title = "新しい Basalt"
 description = "Basalt 0.12.0 を、今の版とは別の場所に入れて使います。"
 group = "engine"
 home = "${SPEED_BASALT_NEW}"
+
+[[variants]]
+id = "engine-agent"
+title = "新しい Basalt と開発向け先読み"
+description = "Basalt 0.12.0 と、開発作業向けの先読みモデルを一緒に使います。"
+group = "engine"
+home = "${SPEED_BASALT_NEW}"
+pack = "${SPEED_PACK_AGENT}"

@@ -17,8 +17,11 @@ from optimizer_platform.bootstrap.runtime import (
     build_executable_application,
     load_runtime_config,
 )
-from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionNotStarted
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionNotStarted,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.local_server import (
@@ -124,6 +127,22 @@ def build_parser() -> argparse.ArgumentParser:
     acceptance = sub.add_parser("acceptance", help="acceptance ledger entries and category progress")
     acceptance_sub = acceptance.add_subparsers(dest="acceptance_command", required=True)
     acceptance_sub.add_parser("status", help="show ledger entries and per-category progress")
+
+    runtime = sub.add_parser("runtime", help="model runtime lifecycle (supervisor-owned units)")
+    rt_sub = runtime.add_subparsers(dest="runtime_command", required=True)
+    rt_sub.add_parser("status", help="show runtime state")
+    rt_ens = rt_sub.add_parser("ensure", help="idempotently ensure a model worker is running")
+    rt_ens.add_argument("--model", required=True)
+    rt_stop = rt_sub.add_parser("stop", help="graceful stop: drain then stop the owned unit")
+    rt_stop.add_argument("--model", required=True)
+    rt_switch = rt_sub.add_parser("switch", help="switch resident model (one-time approval required)")
+    rt_switch.add_argument("--to", required=True)
+    rt_switch.add_argument("--request-id", default=None)
+    rt_sub.add_parser("recover", help="crash recovery: sweep stale leases, reclaim orphan workers")
+    rt_audit = rt_sub.add_parser("audit", help="show runtime audit events")
+    rt_audit.add_argument("--tail", type=int, default=None)
+    for _rt_parser in rt_sub.choices.values():
+        _rt_parser.add_argument("--config", required=True, help="runtime JSON config path")
     return parser
 
 
@@ -343,7 +362,10 @@ def _ensure_model_server(config_path: Path) -> int:
 def _watch(args: argparse.Namespace) -> int:
     import time
 
-    from optimizer_platform.integrations.models.service_watchdog import ServiceWatchdog, load_watch_config
+    from optimizer_platform.integrations.models.service_watchdog import (
+        ServiceWatchdog,
+        load_watch_config,
+    )
 
     state_dir, targets = load_watch_config(args.config)
     dog = ServiceWatchdog(state_dir, targets)
@@ -359,6 +381,163 @@ def _watch(args: argparse.Namespace) -> int:
         if args.once:
             return 0
         time.sleep(args.interval)
+
+
+def _build_workers(config: dict):
+    """Worker control factory; e2e tests monkeypatch this hook (never systemd in tests)."""
+    from optimizer_platform.interfaces.cli.runtime_workers import SystemdWorkerControl
+
+    return SystemdWorkerControl(prefix=tuple(config.get("systemctl_prefix", ["systemctl", "--user"])))
+
+
+def _build_runtime(config_path: str):
+    import json
+    from pathlib import Path
+
+    from optimizer_platform.infrastructure.persistence.lease_store import (
+        SqliteLeaseStore,
+    )
+    from optimizer_platform.modules.operations.gpu_lease_store import PersistentGpuLease
+    from optimizer_platform.modules.operations.model_registry import (
+        AdapterEntry,
+        ModelEntry,
+        ModelRegistry,
+    )
+    from optimizer_platform.modules.operations.runtime_audit import (
+        AuditJournal,
+        RuntimeAuditor,
+    )
+    from optimizer_platform.modules.operations.runtime_state import RuntimeStateStore
+    from optimizer_platform.modules.operations.runtime_supervisor import (
+        RuntimeSupervisor,
+    )
+
+    cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    state_dir = Path(cfg["state_dir"])
+    state_dir.mkdir(parents=True, exist_ok=True)
+    registry = ModelRegistry()
+    for m in cfg["models"]:
+        registry.register(
+            ModelEntry(
+                name=m["name"],
+                sha256=m["sha256"],
+                vram_mib=m["vram_mib"],
+                startup_timeout_seconds=m["startup_timeout_seconds"],
+                adapters=tuple(
+                    AdapterEntry(name=a["name"], sha256=a["sha256"], scale=a.get("scale", 1.0))
+                    for a in m.get("adapters", [])
+                ),
+                # J-06 effective-configuration fields (optional; legacy configs
+                # keep working through the dataclass defaults — migration-safe)
+                quantization=m.get("quantization", ""),
+                context_tokens=m.get("context_tokens"),
+                kv_cache=m.get("kv_cache", ""),
+                speculative_decoding=m.get("speculative_decoding", ""),
+                engine_args=tuple(m.get("engine_args", ())),
+            )
+        )
+    for alias, canonical in (cfg.get("aliases") or {}).items():
+        registry.register_alias(alias, canonical)
+    lease = PersistentGpuLease(
+        SqliteLeaseStore(cfg.get("lease_db", state_dir / "lease.sqlite3")),
+        budget_mib=cfg.get("gpu_budget_mib", 16384),
+        ttl_seconds=cfg.get("lease_ttl_seconds", 300.0),
+    )
+    supervisor = RuntimeSupervisor(
+        registry=registry,
+        lease=lease,
+        state_store=RuntimeStateStore(cfg.get("state_file", state_dir / "state.json")),
+        workers=_build_workers(cfg),
+        max_restarts=cfg.get("max_restarts", 5),
+    )
+    auditor = RuntimeAuditor(cfg.get("audit", state_dir / "audit.jsonl"))
+    journal = AuditJournal(cfg.get("journal", state_dir / "audit-journal.jsonl"))
+    return supervisor, auditor, journal
+
+
+def _lifecycle_payload(payload: dict, auditor, journal) -> dict:
+    """J-04: surface audit evidence gaps on lifecycle commands (fail-open stays)."""
+    if auditor.write_failures or journal.write_failures:
+        payload["audit_gaps"] = {
+            "auditor": auditor.gaps_snapshot(),
+            "journal": journal.gaps_snapshot(),
+        }
+    return payload
+
+
+def _runtime(args) -> int:
+    from optimizer_platform.modules.operations.model_residency import (
+        DrainTimeout,
+        LeaseDenied,
+        TransitionDenied,
+    )
+    from optimizer_platform.modules.operations.runtime_state import InvalidTransition
+    from optimizer_platform.modules.operations.runtime_supervisor import SupervisorError
+
+    try:
+        supervisor, auditor, journal = _build_runtime(args.config)
+    except (OSError, ValueError, KeyError) as exc:
+        _print({"error": f"invalid config: {exc}"})
+        return 2
+    command = args.runtime_command
+    try:
+        if command == "status":
+            _print(supervisor.status())
+            return 0
+        if command == "ensure":
+            model = supervisor.ensure_model(args.model)
+            auditor.emit("ensure_model", model=model, result="ok")
+            journal.append("ModelStartRequested", model_id=model, result="ok")
+            _print(_lifecycle_payload({"model": model}, auditor, journal))
+            return 0
+        if command == "stop":
+            model = supervisor.stop_model(args.model)
+            status = supervisor.status()
+            if status["phase"] != "stopped":
+                # J-03: never report a successful stop without verified release
+                auditor.emit(
+                    "stop_model", model=model, result="verification_failed",
+                    phase=status["phase"], error=status["last_error"],
+                )
+                _print({"error": f"stop verification failed: {status['last_error']}"})
+                return 1
+            auditor.emit("stop_model", model=model, result="ok")
+            journal.append("ModelStopRequested", model_id=model, result="ok")
+            _print(_lifecycle_payload({"model": model}, auditor, journal))
+            return 0
+        if command == "switch":
+            model = supervisor.switch_model(args.to, request_id=args.request_id)
+            auditor.emit("switch_model", model=model, result="ok")
+            journal.append("ModelStopRequested", model_id=args.to, result="ok")
+            journal.append("ModelStartRequested", model_id=model, result="ok")
+            _print(_lifecycle_payload({"model": model}, auditor, journal))
+            return 0
+        if command == "recover":
+            result = supervisor.recover()
+            auditor.emit(
+                "recover",
+                result="ok",
+                recovered_leases=result["recovered_leases"],
+                orphan_units=result["orphan_units"],
+                state_restored=result["state_restored"],
+            )
+            if result.get("quarantined"):
+                journal.append(
+                    "RecoveryBlocked", model_id=result["quarantined"][0], result="quarantined"
+                )
+            _print(_lifecycle_payload(result, auditor, journal))
+            return 0
+        if command == "audit":
+            events = auditor.events()
+            if args.tail is not None:
+                events = events[-args.tail :]
+            _print({"events": events, **auditor.gaps_snapshot()})
+            return 0
+    except (SupervisorError, TransitionDenied, InvalidTransition, LeaseDenied, DrainTimeout) as exc:
+        auditor.emit(f"{command}_denied", result="denied", error=str(exc))
+        _print(_lifecycle_payload({"error": str(exc)}, auditor, journal))
+        return 1
+    return 2
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -399,7 +578,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "acceptance":
-        from optimizer_platform.interfaces.cli.acceptance_status import acceptance_status
+        from optimizer_platform.interfaces.cli.acceptance_status import (
+            acceptance_status,
+        )
 
         try:
             _print(acceptance_status())
@@ -407,6 +588,9 @@ def main(argv: list[str] | None = None) -> int:
             _print({"error": str(exc)})
             return 1
         return 0
+
+    if args.command == "runtime":
+        return _runtime(args)
 
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = SqliteStore(args.db)

@@ -1,4 +1,4 @@
-"""Command line: check, run, report, export."""
+"""Command line: check, run, progress, report, export."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from . import report, server
+from . import progress, report, server
 from .config import ConfigError, Study, Variant, load
 from .run import RunRefused, read_records, run
 from .workload import GROUPS
@@ -64,6 +64,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--records", type=int, default=4000, help="length of the long context, 25 tokens each")
     sub.add_argument("--groups", default=",".join(GROUPS), help="comma-separated kinds of problems")
     sub.add_argument("--no-gpu-check", action="store_true", help="for tests without a GPU")
+    sub = commands.add_parser("progress")
+    sub.add_argument("--out", type=Path, required=True, help="the folder of the run")
+    sub.add_argument("--watch", type=float, metavar="SECONDS", help="redraw until Ctrl+C; needs no GPU")
     for name in ("report", "export"):
         sub = commands.add_parser(name)
         sub.add_argument("--out", type=Path, required=True, help="the folder of the run")
@@ -75,6 +78,11 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "progress":
+            if args.watch:
+                progress.watch(args.out, args.watch)
+            print(progress.render(args.out))
+            return 0
         study = load(args.config)
         if args.command == "check":
             for variant in _chosen(study, args.variants, args.stage):

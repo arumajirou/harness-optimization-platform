@@ -1040,6 +1040,7 @@ name = "optimizer-platform"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "pydantic" },
     { name = "pyyaml" },
 ]
 
@@ -1070,6 +1071,7 @@ requires-dist = [
     { name = "opik", marker = "extra == 'oss'", specifier = "==2.5.16" },
     { name = "optuna", marker = "extra == 'optuna'", specifier = "==5.1.0" },
     { name = "optuna", marker = "extra == 'oss'", specifier = "==5.1.0" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "torch", marker = "extra == 'latent'", specifier = "==2.15.0" },

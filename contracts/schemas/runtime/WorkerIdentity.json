@@ -1,0 +1,50 @@
+{
+  "properties": {
+    "boot_id": {
+      "minLength": 1,
+      "title": "Boot Id",
+      "type": "string"
+    },
+    "cgroup": {
+      "minLength": 1,
+      "title": "Cgroup",
+      "type": "string"
+    },
+    "config_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Config Hash",
+      "type": "string"
+    },
+    "endpoint": {
+      "minLength": 1,
+      "title": "Endpoint",
+      "type": "string"
+    },
+    "pid": {
+      "exclusiveMinimum": 0,
+      "title": "Pid",
+      "type": "integer"
+    },
+    "process_start_ticks": {
+      "minimum": 0,
+      "title": "Process Start Ticks",
+      "type": "integer"
+    },
+    "unit_name": {
+      "minLength": 1,
+      "title": "Unit Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "unit_name",
+    "pid",
+    "process_start_ticks",
+    "boot_id",
+    "cgroup",
+    "endpoint",
+    "config_hash"
+  ],
+  "title": "WorkerIdentity",
+  "type": "object"
+}

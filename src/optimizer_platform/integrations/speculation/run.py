@@ -11,6 +11,7 @@ from typing import Any
 from . import server, workload
 from .config import Study, Variant
 
+PLAN = "plan.json"
 _WARM_UP = "Count from 1 to 60, separated by commas."
 
 
@@ -118,6 +119,16 @@ def run(
             raise RunRefused("this folder holds records of another setup; use a new folder")
     done = {(r["variant"], r["problem"], r["repeat"]) for r in known if "error" not in r}
     deadline = None if minutes is None else time.monotonic() + minutes * 60
+    per_repeat = sum(problem.group in groups for problem in workload.build(0, records))
+    chosen = {variant.id for variant in variants}
+    plan = {
+        "started": time.time(),
+        "deadline": None if minutes is None else time.time() + minutes * 60,
+        "total": per_repeat * rounds * samples * len(variants),
+        "done_before": sum(record["variant"] in chosen for record in known),
+        "variants": [{"id": variant.id, "title": variant.title} for variant in variants],
+    }
+    (out / PLAN).write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
 
     for number, variant in schedule(variants, rounds):
         todo = [
