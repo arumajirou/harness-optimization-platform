@@ -32,7 +32,8 @@ if args.echo_args_to:
 if args.cache_counter:
     count = 1
     if os.path.exists(args.cache_counter):
-        count = int(open(args.cache_counter, encoding="utf-8").read()) + 1
+        with open(args.cache_counter, encoding="utf-8") as fh:
+            count = int(fh.read()) + 1
     with open(args.cache_counter, "w", encoding="utf-8") as fh:
         fh.write(str(count))
 budget = 3000
