@@ -11,7 +11,10 @@ from optimizer_platform.integrations.model_gateway.sources import (
     read_hermes_config,
     read_opencode_config,
 )
-from optimizer_platform.modules.model_gateway.syncplan import build_sync_plan, plan_for_app
+from optimizer_platform.modules.model_gateway.syncplan import (
+    build_sync_plan,
+    plan_for_app,
+)
 
 OPENCODE_JSON = """{
   "model": "local-192k/swift-seppia-192k",
@@ -84,7 +87,7 @@ fallback_providers: []
 """
 
 
-def _plan(tmp_path: Path):  # noqa: ANN202
+def _plan(tmp_path: Path):
     oc = tmp_path / "opencode.json"
     oc.write_text(OPENCODE_JSON, encoding="utf-8")
     dsh = tmp_path / "settings.yaml"
