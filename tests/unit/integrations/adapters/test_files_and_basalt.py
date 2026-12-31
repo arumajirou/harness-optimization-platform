@@ -5,7 +5,11 @@ import struct
 import pytest
 
 from optimizer_platform.integrations.adapters import catalog
-from optimizer_platform.integrations.adapters.basalt import MODELS, NEMOCHONK_PATTERN, check
+from optimizer_platform.integrations.adapters.basalt import (
+    MODELS,
+    NEMOCHONK_PATTERN,
+    check,
+)
 from optimizer_platform.integrations.adapters.files import AdapterFileError, read
 
 MUSE, MISTRAL, QWEN = "muse-glimmer-1.5-30b", "mistral-5-nano", "qwen4-35b-a3b"

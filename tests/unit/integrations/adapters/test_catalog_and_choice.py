@@ -5,7 +5,12 @@ import pytest
 
 from optimizer_platform.integrations.adapters import catalog, choose
 from optimizer_platform.integrations.adapters.__main__ import main
-from optimizer_platform.integrations.adapters.choose import ChoiceError, Profile, Task, Trial
+from optimizer_platform.integrations.adapters.choose import (
+    ChoiceError,
+    Profile,
+    Task,
+    Trial,
+)
 
 CONFIGS = Path(__file__).parents[4] / "configs/experiments/adapters"
 BASE = Profile("base", "m", verified=True, tools=True, max_context=1000)
