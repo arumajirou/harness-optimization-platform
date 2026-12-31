@@ -10,7 +10,7 @@ prompt = ["r00", "n00", "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", 
 grammar = ["r00", "g04", "g05"]
 early = ["r00", "p01", "b05", "b10", "e02", "e03", "a01", "a04"]
 early-confirm = ["r00", "p01", "b10", "b20", "e03"]
-steer = ["r00", "s05"]
+steer = ["r00", "s05", "s06"]
 natural = ["r00", "l01", "l02", "l03", "l04", "l05", "l06"]
 lang-think = ["r14a", "r18a", "r21a", "r23a", "r24a", "r27a", "r28a", "r29a", "r30a", "r39a"]
 lang-run = ["r14x", "r18x", "r21x", "r23x", "r24x", "r27x", "r28x", "r29x", "r30x", "r39x"]
@@ -248,6 +248,12 @@ id = "s05"
 title = "確かめ直しを弱める(活性値の制御)"
 description = "AIの内部の数値を少しずらし、確かめ直しを起こりにくくする。"
 model = "qwen4-steered"
+
+[[mode]]
+id = "s06"
+title = "確かめ直しを強く弱める(活性値の制御)"
+description = "同じずらし方を2倍の強さで使い、確かめ直しをさらに起こりにくくする。"
+model = "qwen4-steered-strong"
 
 # Each language gives two modes: ID + "a" only thinks in it, ID + "x" writes a program in it that
 # is executed (needs scripts/thinking/tools.sh), ID + "s" does so with skills/EXECUTOR.md.

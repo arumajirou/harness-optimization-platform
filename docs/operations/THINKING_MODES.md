@@ -45,6 +45,8 @@ scripts/thinking/compare.sh report --out var/runs/thinking/RUN
 - `code` の問題は Python の関数を求めるので、`lang-run` とは一緒に使えない。
 - 指示だけの方式も、思考の最初の1行をこちらで書いてから続きを書かせる。
 - 文法の方式は、Basalt を `--gbnf-grammar on` で起動したときだけ動く。
+- Basalt は、文法に書いた `</think>` のトークンを受け付けない(制御トークンのため)。文法は、行の後なら
+  いつでも終われるように書き、繰り返しにはすべて上限を付ける。`</think>` は道具が足す。
 - `r10`(Lean風)は書き方だけで、Lean では検証しない。`r09` は使う Python に `z3-solver` が要る。
 - `e02` と `e03` は、256トークン考えるごとに仮の答えを短く書かせ、2回または3回続けて同じなら思考を
   終える。仮の答えにかかった時間とトークンも含めて測る。`code` の問題では仮の答えを聞かない。
@@ -110,11 +112,18 @@ python -m optimizer_platform.integrations.thinking.steer --model Swift-Qwen4-35B
   --threads 8 --records var/runs/thinking/RUN --mode r00 --out reflection.gguf
 ```
 
-3. Basalt 0.12.0 以降の設定に、別名を足す。
+3. Basalt 0.12.0 以降の設定に、別名を2つ足す(`s05` と、2倍の強さの `s06`)。`basalt config check FILE` で確かめてから起動する。
 
 ```json
-{ "alias": "qwen4-steered", "base": "今の別名",
-  "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true } }
+{ "version": 2,
+  "engine": { "max-context": 524288, "kv": "int8" },
+  "server": { "host": "127.0.0.1", "port": 19095 },
+  "models": [
+    { "alias": "qwen4", "model": "/PATH/Swift-Qwen4-35B-A3B-NVFP4.basalt" },
+    { "alias": "qwen4-steered", "base": "qwen4",
+      "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true } },
+    { "alias": "qwen4-steered-strong", "base": "qwen4",
+      "adapter": { "file": "reflection.gguf", "mode": "project", "decode-only": true, "scale": 2 } } ] }
 ```
 
 小型モデルでは、Transformers だけで作って比べられる。
