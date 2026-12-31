@@ -3,19 +3,26 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 from urllib.parse import urlparse
 
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 from optimizer_platform.contracts.execution import COST_CATEGORIES, CostBreakdown
+from optimizer_platform.contracts.ports import ModelBackend
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.model_runner import ModelBackendRunner
-from optimizer_platform.integrations.models.openai_compatible import OpenAICompatibleModelBackend
+from optimizer_platform.integrations.models.openai_compatible import (
+    OpenAICompatibleModelBackend,
+)
+from optimizer_platform.integrations.models.residency_guard import (
+    ResidencyGuardedModelBackend,
+)
 from optimizer_platform.integrations.optimizers.optuna_adapter import OptunaOptimizer
-from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 from optimizer_platform.integrations.sandboxes.local_harness import LocalHarnessExecutor
+from optimizer_platform.modules.operations.model_residency import ResidencyController
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _SECRET_KEYS = {
@@ -201,6 +208,75 @@ def _optimizer(config: Mapping[str, Any]):
     return FakeOptimizerB(options=options, feedback=feedback, cost_breakdown=cost)
 
 
+_RESIDENCY_KEYS = {
+    "budget_mib",
+    "ttl_seconds",
+    "queue_maxsize",
+    "breaker_threshold",
+    "breaker_cooldown_seconds",
+    "bindings",
+    "aliases",
+    "model_fingerprints",
+    "vram_mib",
+    "enforce",
+    "max_admission_retries",
+}
+
+
+def _residency_controller(config: Any) -> tuple[ResidencyController, int]:
+    """Build the fail-closed residency controller from validated runtime config."""
+    if not isinstance(config, Mapping):
+        raise RuntimeConfigError("model_residency must be a mapping")
+    unknown = set(config) - _RESIDENCY_KEYS
+    if unknown:
+        raise RuntimeConfigError(f"unknown model_residency settings: {sorted(unknown)}")
+    enforce = config.get("enforce", False)
+    if not isinstance(enforce, bool):
+        raise RuntimeConfigError("model_residency.enforce must be a boolean")
+    max_retries = config.get("max_admission_retries", 2)
+    if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+        raise RuntimeConfigError("model_residency.max_admission_retries must be a non-negative integer")
+    controller = ResidencyController(
+        budget_mib=int(config.get("budget_mib", 16384)),
+        ttl_seconds=float(config.get("ttl_seconds", 3600)),
+        queue_maxsize=int(config.get("queue_maxsize", 8)),
+        breaker_threshold=int(config.get("breaker_threshold", 5)),
+        breaker_cooldown_seconds=float(config.get("breaker_cooldown_seconds", 60)),
+        strict=enforce,
+        max_admission_retries=max_retries,
+    )
+    fingerprints = config.get("model_fingerprints", {})
+    if not isinstance(fingerprints, Mapping):
+        raise RuntimeConfigError("model_residency.model_fingerprints must be a mapping")
+    for model, fingerprint in fingerprints.items():
+        if not isinstance(model, str) or not isinstance(fingerprint, str) or not fingerprint:
+            raise RuntimeConfigError("model fingerprints require non-empty strings")
+        controller.register_model_fingerprint(model, fingerprint)
+    bindings = config.get("bindings", {})
+    if not isinstance(bindings, Mapping):
+        raise RuntimeConfigError("model_residency.bindings must be a mapping")
+    for workload, model in bindings.items():
+        if not isinstance(workload, str) or not isinstance(model, str) or not model:
+            raise RuntimeConfigError("bindings require non-empty workload/model strings")
+        controller.affinity.bind(workload, model)
+    aliases = config.get("aliases", {})
+    if not isinstance(aliases, Mapping):
+        raise RuntimeConfigError("model_residency.aliases must be a mapping")
+    for alias, target in aliases.items():
+        if not isinstance(alias, str) or not isinstance(target, str):
+            raise RuntimeConfigError("aliases require non-empty strings")
+        fingerprint = fingerprints.get(target) if isinstance(fingerprints.get(target), str) else None
+        controller.register_alias(alias, target, fingerprint=fingerprint)
+    vram = config.get("vram_mib", 0)
+    if isinstance(vram, bool) or not isinstance(vram, int) or vram < 0:
+        raise RuntimeConfigError("model_residency.vram_mib must be a non-negative integer")
+    if enforce and vram < 1:
+        # P0-03 (Issue #60): a zero reservation would bypass GPU lease
+        # acquisition entirely; enforced production paths must reserve VRAM.
+        raise RuntimeConfigError("model_residency.vram_mib must be >= 1 when enforce is true")
+    return controller, vram
+
+
 def build_executable_application(
     store,
     experiment_id: str,
@@ -265,7 +341,25 @@ def build_executable_application(
             ),
             cost_resolver=_response_cost,
         )
-        runner = ModelBackendRunner(backend, workspace_root=workspace_root)
+        residency = config.get("model_residency")
+        require = config.get("require_model_residency", False)
+        if require and not (isinstance(residency, Mapping) and residency.get("enforce", False)):
+            # P0-01 + Issue #60 item D: protected production paths fail closed
+            # when the residency section is absent or unenforced; the
+            # unguarded compatibility path stays available only when
+            # require_model_residency is not set.
+            raise RuntimeConfigError(
+                "require_model_residency=true requires model_residency with enforce=true; "
+                "protected production paths must not run unguarded"
+            )
+        if residency is not None:
+            residency_controller, residency_vram = _residency_controller(residency)
+            guarded_backend: ModelBackend = ResidencyGuardedModelBackend(
+                backend, residency_controller, vram_mib=residency_vram
+            )
+        else:
+            guarded_backend = backend
+        runner = ModelBackendRunner(guarded_backend, workspace_root=workspace_root)
     verifier = IndependentVerifier(
         verifiers=verifiers,
         task_registry=registry,
