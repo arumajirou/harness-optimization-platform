@@ -17,6 +17,7 @@ Design rules (enforced by tests in tests/unit/integrations/executors/):
 from __future__ import annotations
 
 import os
+import selectors
 import shlex
 import signal
 import subprocess
@@ -24,6 +25,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any
 
 _BATCH_MARKER = "__ADAPTIVE_BATCH_RC_"
 
@@ -184,9 +186,79 @@ def _run_argv(
         timed_out = True
         _kill_group(process)
         start = _mono_ns()
-        stdout, stderr = process.communicate()
+        # Bounded drain (audit 2026-12-31g): after SIGKILL of the process
+        # group, a grandchild that escaped via setsid may still hold the
+        # pipe write ends.  Never block forever: one TOTAL deadline covers
+        # the post-kill communicate and the non-blocking drain alike.
+        drain_deadline = time.monotonic() + DRAIN_TIMEOUT_SECONDS
+        try:
+            stdout, stderr = process.communicate(
+                timeout=max(0.1, drain_deadline - time.monotonic())
+            )
+        except subprocess.TimeoutExpired:
+            stdout, stderr = _drain_bounded(
+                process, max(0.0, drain_deadline - time.monotonic())
+            )
+        # reap the killed child so returncode is set and no zombie remains
+        try:
+            process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:  # pragma: no cover - SIGKILL is final
+            pass
     _mark("command_exec", start)
     return process.returncode, stdout or b"", stderr or b"", timed_out
+
+
+DRAIN_TIMEOUT_SECONDS = 5.0
+
+
+def _drain_bounded(
+    process: subprocess.Popen[bytes], timeout_seconds: float
+) -> tuple[bytes, bytes]:
+    """Non-blocking best-effort drain of both pipes within a deadline.
+
+    Used only after the process group was SIGKILLed and a standard
+    ``communicate(timeout=...)`` still could not reach EOF (e.g. an
+    escaped grandchild holds the write end).  Whatever cannot be drained
+    in time is closed; the caller already has ``timed_out=True``.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    collected: dict[str, bytearray] = {"out": bytearray(), "err": bytearray()}
+    streams: dict[str, Any] = {}
+    for name, stream in (("out", process.stdout), ("err", process.stderr)):
+        if stream is None:
+            continue
+        try:
+            os.set_blocking(stream.fileno(), False)
+            streams[name] = stream
+        except (OSError, ValueError):
+            pass
+    selector = selectors.DefaultSelector()
+    for name, stream in streams.items():
+        selector.register(stream, selectors.EVENT_READ, name)
+    try:
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            events = selector.select(timeout=min(remaining, 0.05))
+            for key, _ in events:
+                stream = streams[key.data]
+                try:
+                    chunk = os.read(stream.fileno(), 65536)
+                except (BlockingIOError, OSError):
+                    continue
+                if chunk:
+                    collected[key.data].extend(chunk)
+                else:  # EOF on this pipe
+                    selector.unregister(stream)
+    finally:
+        selector.close()
+        for stream in streams.values():
+            try:
+                stream.close()
+            except OSError:
+                pass
+    return bytes(collected["out"]), bytes(collected["err"])
 
 
 def _mono_ns() -> int:

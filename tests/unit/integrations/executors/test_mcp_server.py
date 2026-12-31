@@ -110,6 +110,8 @@ def _write_bounded(
                 continue
             written = os.write(fd, view[:4096])
             view = view[written:]
+    except OSError as exc:
+        raise McpTestError(f"child exited while writing: {exc}") from exc
     finally:
         selector.close()
     # ensure the text-mode wrapper does not hold buffered bytes
@@ -510,7 +512,15 @@ def test_terminate_is_bounded_even_when_server_ignores_stdin_close():
 
 def test_stdin_write_stall_times_out_bounded():
     """R01: a server that never reads must not wedge the client writer."""
-    nonreader = "import time\nwhile True:\n    time.sleep(0.2)\n"
+    # select-loop: readable stdin (our backlog or EOF) ends the server, but
+    # it never drains the pipe, so a 512KB write still stalls on POLLOUT
+    nonreader = (
+        "import select, sys\n"
+        "while True:\n"
+        "    r, _, _ = select.select([sys.stdin], [], [], 0.2)\n"
+        "    if r:\n"
+        "        break\n"
+    )
     proc = _spawn(Path("/dev/null"), server_args=_fake_server(nonreader))
     try:
         start = time.monotonic()
