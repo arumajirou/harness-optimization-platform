@@ -184,11 +184,14 @@ class RequestAttribution:
         self.records: list[dict] = []
 
     def attribute(self, *, request_id: str, session_id: str, workload: str, model: str) -> dict:
+        # Issue #60 item E: the unattributed sentinel is never a verified
+        # production identity; genuine ids must be injected by the caller.
         rec = {
             "request_id": request_id,
             "session_id": session_id,
             "workload": workload,
             "model": model,
+            "verified": session_id != "unattributed" and workload != "unattributed",
             "ts": self._clock(),
         }
         self.records.append(rec)
@@ -324,6 +327,7 @@ class Lease:
     expires_at: float
     token: int
     owner: str | None = None
+    in_use: bool = False
 
 
 class GpuLease:
@@ -422,8 +426,31 @@ class GpuLease:
                 raise LeaseDenied(str(ev))
             self._active.pop(token, None)
 
+    def set_in_use(self, token: int, in_use: bool, *, owner: str | None = None) -> None:
+        """Mark a lease as backing a live backend call (Issue #60 item C).
+
+        In-use leases are never expired by the sweep: a running backend
+        request must not lose exclusive GPU protection because its TTL ran
+        out mid-call. Callers renew or finish the call explicitly.
+        """
+        with self._lock:
+            lease = self._active.get(token)
+            if lease is None:
+                return
+            if owner is not None and lease.owner is not None and lease.owner != owner:
+                ev = ViolationEvent(
+                    Violation.LEASE_DENIED, f"in_use change by wrong owner {owner}", self._clock()
+                )
+                self.events.append(ev)
+                raise LeaseDenied(str(ev))
+            lease.in_use = in_use
+            if in_use:
+                lease.expires_at = self._clock() + self._ttl
+
     def _expire(self, now: float) -> None:
-        for token in [t for t, lease in self._active.items() if lease.expires_at <= now]:
+        for token in [
+            t for t, lease in self._active.items() if lease.expires_at <= now and not lease.in_use
+        ]:
             lease = self._active.pop(token)
             self.events.append(ViolationEvent(Violation.LEASE_EXPIRED, f"{lease.model} token {token} expired", now))
 
@@ -608,6 +635,7 @@ class ResidencyController:
         default_lease_wait_seconds: float | None = None,
         strict: bool = False,
         max_admission_retries: int = 2,
+        ready_check: Callable[[str], bool] | None = None,
     ) -> None:
         if max_admission_retries < 0:
             raise ValueError("max_admission_retries must be >= 0")
@@ -625,6 +653,8 @@ class ResidencyController:
         self._default_lease_wait = default_lease_wait_seconds
         self._strict = strict
         self._max_admission_retries = max_admission_retries
+        self._ready_check = ready_check
+        self._pending: tuple[str, str] | None = None
         self._draining = False
         self._active_requests = 0
         self._resident: str | None = None
@@ -737,15 +767,17 @@ class ResidencyController:
             self.attribution.attribute(
                 request_id=request_id, session_id=session_id, workload=workload, model=resolved
             )
-            # P1-03: authorized, one-time, request-bound transition validation.
+            # P1-03 + item B: authorization recorded as a *pending* transition;
+            # confirmed resident state changes only after the backend call and
+            # readiness verification succeed.
             with self._lock:
-                resident = self._resident
-            if resident is not None and resident != resolved:
-                self.transitions.consume(request_id, resident, resolved)
-                self.guard.authorize_unload(resident)
+                observed_resident = self._resident
+            if observed_resident is not None and observed_resident != resolved:
+                self.transitions.consume(request_id, observed_resident, resolved)
+                self.guard.authorize_unload(observed_resident)
                 self.guard.authorize_load(resolved)
                 with self._lock:
-                    self._resident = resolved
+                    self._pending = (observed_resident, resolved)
             target = self.affinity.resolve(workload, resolved)
             if target != resolved:  # fail-closed: affinity raised or aliased differently
                 raise UnauthorizedTransition(f"resolved model changed mid-dispatch: {resolved} -> {target}")
@@ -753,17 +785,41 @@ class ResidencyController:
             wait = self._default_lease_wait if lease_wait_seconds is None else lease_wait_seconds
             if vram_mib > 0:
                 lease = self._acquire_admission(resolved, vram_mib, request_id, token, wait)
+                # Item A: revalidate after exclusive admission — another request
+                # may have confirmed a different resident model while we waited.
+                with self._lock:
+                    resident_now = self._resident
+                if resident_now != observed_resident and resident_now != resolved:
+                    raise TransitionDenied(
+                        f"stale transition observation: resident changed to {resident_now} during admission"
+                    )
             if token is not None:
                 token.check()
-            result = execute()
+            if lease is not None:
+                self.leases.set_in_use(lease.token, True, owner=request_id)
+            try:
+                result = execute()
+            finally:
+                if lease is not None:
+                    self.leases.set_in_use(lease.token, False, owner=request_id)
             self.breaker.record_success()
             with self._lock:
                 if self._resident is None:
                     self._resident = resolved
                     self.guard.authorize_load(resolved)
+                elif self._pending is not None and self._pending[1] == resolved:
+                    if self._ready_check is not None and not self._ready_check(resolved):
+                        raise UnauthorizedTransition(
+                            f"backend identity/readiness verification failed for {resolved}; transition rolled back"
+                        )
+                    # Item B: confirm only now; roll back to the old resident otherwise.
+                    self._resident = resolved
+                    self._pending = None
             return result
         except Exception:
             self.breaker.record_failure()
+            with self._lock:
+                self._pending = None  # item B: reconcile/roll back on any failure
             raise
         finally:
             with self._lock:

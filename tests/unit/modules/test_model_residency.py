@@ -443,3 +443,78 @@ def test_drain_gate_and_active_accounting_are_atomic():
     proceed.set()
     t.join(2)
     assert drained.wait(2)
+
+
+# --- v3.2 items A-E: race, transactional transition, lease protection ---
+
+
+def test_item_a_stale_transition_observation_rejected_after_admission():
+    rc = ResidencyController(budget_mib=1024, ttl_seconds=30, queue_maxsize=2)
+    assert rc.dispatch(request_id="r1", session_id="s", workload="w", model="mA", execute=lambda: "a") == "a"
+    # r2 observes resident mA (approved to mB) but stalls waiting for the GPU
+    # lease; meanwhile an unapproved switch confirms mC; r2's post-admission
+    # revalidation must reject the stale observation.
+    holder = rc.leases.acquire("hold", 8, owner="h")
+    errors: list[BaseException] = []
+
+    def r2():
+        try:
+            rc.dispatch(
+                request_id="r2", session_id="s", workload="w", model="mB",
+                execute=lambda: "b", vram_mib=8, lease_wait_seconds=2,
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    rc.transitions.authorize(frm="mA", to="mB", approver="az", reason="x", request_id="r2")
+    t2 = threading.Thread(target=r2)
+    t2.start()
+    import time as _t
+
+    _t.sleep(0.08)  # r2 is now blocked on the held lease
+    with rc._lock:  # deterministic: simulate the unapproved r3 switch confirming
+        rc._resident = "mC"
+    rc.leases.release(holder.token, owner="h")
+    t2.join(3)
+    assert errors and isinstance(errors[0], TransitionDenied)
+    assert rc.resident_model == "mC"
+
+
+def test_item_b_transition_confirms_only_after_ready_check_and_rolls_back():
+    ok = ResidencyController(budget_mib=1024, ttl_seconds=30, queue_maxsize=2, ready_check=lambda m: m == "mB")
+    ok.dispatch(request_id="r1", session_id="s", workload="w", model="mA", execute=lambda: "a")
+    ok.transitions.authorize(frm="mA", to="mB", approver="az", reason="x", request_id="r2")
+    assert ok.dispatch(request_id="r2", session_id="s", workload="w", model="mB", execute=lambda: "b") == "b"
+    assert ok.resident_model == "mB"  # confirmed only after readiness verification
+    bad = ResidencyController(budget_mib=1024, ttl_seconds=30, queue_maxsize=2, ready_check=lambda m: False)
+    bad.dispatch(request_id="r1", session_id="s", workload="w", model="mA", execute=lambda: "a")
+    bad.transitions.authorize(frm="mA", to="mB", approver="az", reason="x", request_id="r2")
+    with pytest.raises(UnauthorizedTransition):
+        bad.dispatch(request_id="r2", session_id="s", workload="w", model="mB", execute=lambda: "b")
+    assert bad.resident_model == "mA"  # rolled back to the old confirmed resident
+
+
+def test_item_c_in_use_lease_survives_ttl_expiry():
+    import time as _t
+
+    lease_mgr = GpuLease(budget_mib=1024, ttl_seconds=0.05)
+    lease = lease_mgr.acquire("m", 64, owner="r1")
+    lease_mgr.set_in_use(lease.token, True, owner="r1")
+    _t.sleep(0.12)  # TTL would have expired an idle lease
+    # a second exclusive acquire must still be denied: protection held
+    with pytest.raises(LeaseDenied):
+        lease_mgr.acquire("other", 64, owner="r2")
+    # once the call finishes, the lease reverts to TTL semantics
+    lease_mgr.set_in_use(lease.token, False, owner="r1")
+    _t.sleep(0.06)
+    # expired idle lease is swept; a fresh acquire now succeeds
+    assert lease_mgr.acquire("other", 64, owner="r2").model == "other"
+    assert lease.token not in lease_mgr.active
+
+
+def test_item_e_unattributed_identity_is_not_verified():
+    rc = ResidencyController(budget_mib=1024, ttl_seconds=30, queue_maxsize=2)
+    rec = rc.attribution.attribute(request_id="q", session_id="unattributed", workload="unattributed", model="m")
+    assert rec["verified"] is False
+    rec2 = rc.attribution.attribute(request_id="q2", session_id="sess-9", workload="kanban", model="m")
+    assert rec2["verified"] is True

@@ -342,13 +342,14 @@ def build_executable_application(
             cost_resolver=_response_cost,
         )
         residency = config.get("model_residency")
-        if residency is None and config.get("require_model_residency", False):
-            # P0-01 (Issue #60): protected production paths fail closed when
-            # the residency section is absent; non-production compatibility
-            # (unguarded backend) stays available only when explicitly not
-            # required via require_model_residency: false.
+        require = config.get("require_model_residency", False)
+        if require and not (isinstance(residency, Mapping) and residency.get("enforce", False)):
+            # P0-01 + Issue #60 item D: protected production paths fail closed
+            # when the residency section is absent or unenforced; the
+            # unguarded compatibility path stays available only when
+            # require_model_residency is not set.
             raise RuntimeConfigError(
-                "require_model_residency is set but model_residency is absent; "
+                "require_model_residency=true requires model_residency with enforce=true; "
                 "protected production paths must not run unguarded"
             )
         if residency is not None:
