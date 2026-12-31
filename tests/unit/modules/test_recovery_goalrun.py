@@ -79,7 +79,7 @@ def test_no_global_context_between_runs(tmp_path, repo):
     d2 = tmp_path / "run2"
     d2.mkdir()
     c2 = rg.RecoveryContext(run_dir=d2, repo_root=repo)
-    (d1 / "a.json").write_text('{"uid": "x"}', encoding="utf-8")
+    (d1 / "a.json").write_text('{"uid": "x", "verified": true}', encoding="utf-8")
     assert rg.json_criterion("a.json", c1.run_dir, ["uid"])() is True
     assert rg.json_criterion("a.json", c2.run_dir, ["uid"])() is False  # no cross-run contamination
 
@@ -109,7 +109,7 @@ def test_checkpoint_persists_resumable_state(tmp_path, repo):
 
 def test_drive_fake_transport_progresses_then_completes(tmp_path, repo):
     ctx, d = _ctx(tmp_path, repo)
-    (d / "x.json").write_text('{"v": 1}', encoding="utf-8")
+    (d / "x.json").write_text('{"v": 1, "status": "ok"}', encoding="utf-8")
     run = rg.build_recovery_goal(ctx, criteria=(("needs-artifact",
                                                  rg.json_criterion("x.json", d, ["v", "extra"])),))
 
@@ -129,6 +129,33 @@ def test_no_progress_stops_within_budget(tmp_path, repo):
     decision = rg.drive_with_transport(run, lambda _p: "stuck", ctx.fingerprint)
     assert decision is Decision.STOP_NO_PROGRESS
     assert run.no_progress >= run.max_no_progress
+
+
+def test_missing_status_is_not_success(tmp_path, repo):
+    _, d = _ctx(tmp_path, repo)
+    check = rg.json_criterion("a.json", d, ["uid"])
+    (d / "a.json").write_text('{"uid": "x"}\n', encoding="utf-8")
+    assert check() is False  # no status, no verified flag
+    (d / "a.json").write_text('{"uid": "x", "verified": true}\n', encoding="utf-8")
+    assert check() is True
+    (d / "a.json").write_text('{"uid": "x", "verified": false}\n', encoding="utf-8")
+    assert check() is False
+
+
+def test_checkpoint_roundtrip_restores_context(tmp_path, repo):
+    ctx, d = _ctx(tmp_path, repo)
+    ctx.completed.add("residency_enforcement")
+    ctx.blocked["exporter_replacement"] = "approval_required"
+    ctx.retries["cpu_suite"] = 2
+    run = rg.build_recovery_goal(ctx, criteria=(("x", lambda: True),))
+    rg.dump_checkpoint(run, ctx, d / "ck.json")
+    restored = rg.load_checkpoint(d / "ck.json")
+    assert restored is not None
+    assert restored.run_dir == ctx.run_dir and restored.repo_root == ctx.repo_root
+    assert restored.completed == {"residency_enforcement"}
+    assert restored.blocked == {"exporter_replacement": "approval_required"}
+    assert restored.retries == {"cpu_suite": 2}
+    assert rg.load_checkpoint(d / "missing.json") is None
 
 
 def test_permission_marker_stops_for_approval(tmp_path, repo):

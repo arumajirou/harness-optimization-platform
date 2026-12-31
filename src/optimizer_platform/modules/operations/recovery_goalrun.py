@@ -40,13 +40,16 @@ def _load_json(path: Path) -> dict | None:
 
 
 def json_criterion(name: str, run_dir: Path, required: Sequence[str]) -> Callable[[], bool]:
-    """§3.2: required fields present, non-failed verification status."""
+    """§3.2/§2: required fields present; missing status is NOT success — the
+    artifact must carry an explicit non-failed ``status`` or ``verified: true``."""
 
     def check() -> bool:
         data = _load_json(run_dir / name)
         if data is None or any(data.get(k) in (None, "", []) for k in required):
             return False
-        return str(data.get("status", "ok")).lower() not in _BAD_STATUS
+        if "status" in data:
+            return str(data["status"]).lower() not in _BAD_STATUS
+        return data.get("verified") is True
 
     return check
 
@@ -183,9 +186,31 @@ def dump_checkpoint(run: GoalRun, ctx: RecoveryContext, path: Path) -> dict:
     """§3.6 resumable checkpoint."""
     ledger = {
         "goal": run.goal, "turns": run.turns, "no_progress": run.no_progress, "recoveries": run.recoveries,
+        "run_dir": str(ctx.run_dir), "repo_root": str(ctx.repo_root),
         "unmet": list(run.unmet()), "completed": sorted(ctx.completed), "blocked": ctx.blocked,
         "retries": ctx.retries, "progress_fingerprint": ctx.fingerprint(),
         "history": [{"turn": t, "decision": d.value, "unmet": list(u)} for t, d, u in run.history],
     }
     path.write_text(json.dumps(ledger, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return ledger
+
+
+def load_checkpoint(path: Path) -> RecoveryContext | None:
+    """§2: checkpoints support actual restoration, not only serialization."""
+    data = _load_json(path)
+    if data is None:
+        return None
+    try:
+        run_dir = Path(str(data["run_dir"]))
+        repo_root = Path(str(data["repo_root"]))
+    except KeyError:
+        return None
+    if not run_dir.is_dir() or not repo_root.is_dir():
+        return None
+    return RecoveryContext(
+        run_dir=run_dir,
+        repo_root=repo_root,
+        completed=set(data.get("completed", [])),
+        blocked=dict(data.get("blocked", {})),
+        retries={str(k): int(v) for k, v in dict(data.get("retries", {})).items()},
+    )
