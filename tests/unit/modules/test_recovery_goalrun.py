@@ -1,105 +1,138 @@
-"""CPU-only tests for the recovery GoalRun adapter (no GPU, no network)."""
+"""CPU-only tests for the hardened recovery GoalRun adapter (v5.0 §3.7 negative controls)."""
 import json
 import subprocess
 
+import pytest
+
 from optimizer_platform.modules.operations import recovery_goalrun as rg
-from optimizer_platform.modules.operations.goal_run import Decision
+from optimizer_platform.modules.operations.goal_run import Decision, TurnOutcome
+
+pytestmark = pytest.mark.unit
 
 
-def _run_dir(tmp_path, artifacts: dict[str, str] | None = None):
-    d = tmp_path / "run"
-    d.mkdir()
-    for name, content in (artifacts or {}).items():
-        (d / name).write_text(content, encoding="utf-8")
-    return d
-
-
-def _repo(tmp_path):
+@pytest.fixture()
+def repo(tmp_path):
     r = tmp_path / "repo"
     r.mkdir()
     subprocess.run(["git", "-C", str(r), "init", "-q"], check=True)
+    (r / "f.txt").write_text("base", encoding="utf-8")
+    subprocess.run(["git", "-C", str(r), "add", "f.txt"], check=True)
+    subprocess.run(["git", "-C", str(r), "-c", "user.email=t@t", "-c", "user.name=t",
+                    "commit", "-qm", "base"], check=True)
     return r
 
 
-def test_criteria_pass_only_with_objective_artifacts(tmp_path):
-    d = _run_dir(
-        tmp_path,
-        {
-            "r32-canonical-verification.json": json.dumps({"verified_configuration": {}}),
-            "exporter-v3-verification.json": "{}",
-            "final-pytest.log": "529 passed, 2 skipped\nexit 0\n",
-        },
-    )
-    run = rg.build_recovery_goal(d, tmp_path)
-    unmet = set(run.unmet())
-    assert "model_identity_restoration" not in unmet
-    assert "dynamic_exporter_ready" not in unmet
-    assert "cpu_verification_complete" not in unmet
-    # self-reported completion is not evidence: the rest stay unmet
-    assert "deployment_package_prepared" in unmet
-    assert "independent_review_done" in unmet
+def _ctx(tmp_path, repo):
+    d = tmp_path / "run"
+    d.mkdir(exist_ok=True)
+    return rg.RecoveryContext(run_dir=d, repo_root=repo), d
 
 
-def test_invalid_json_does_not_count(tmp_path):
-    d = _run_dir(tmp_path, {"r32-canonical-verification.json": "{not json"})
-    run = rg.build_recovery_goal(d, tmp_path)
-    assert "model_identity_restoration" in run.unmet()
+def _head(repo):
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=True).stdout.strip()
 
 
-def test_red_test_log_is_not_green(tmp_path):
-    d = _run_dir(tmp_path, {"final-pytest.log": "3 failed, 500 passed\nexit 1\n"})
-    run = rg.build_recovery_goal(d, tmp_path)
-    assert "cpu_verification_complete" in run.unmet()
+def test_nonempty_but_invalid_json_never_passes(tmp_path, repo):
+    _, d = _ctx(tmp_path, repo)
+    check = rg.json_criterion("a.json", d, ["uid"])
+    (d / "a.json").write_text("{}\n", encoding="utf-8")
+    assert check() is False  # nonempty, missing required fields
+    (d / "a.json").write_text('{"uid": "x", "status": "failed"}\n', encoding="utf-8")
+    assert check() is False  # failed report rejected
+    (d / "a.json").write_text('{"uid": "x", "status": "ok"}\n', encoding="utf-8")
+    assert check() is True
 
 
-def test_drive_with_fake_transport_progresses_on_artifacts(tmp_path):
-    d = _run_dir(tmp_path)
-    run = rg.build_recovery_goal(d, tmp_path)
-    calls = {"n": 0}
+def test_red_test_log_never_passes(tmp_path, repo):
+    _, d = _ctx(tmp_path, repo)
+    check = rg.exit_log_criterion("t.log", d)
+    (d / "t.log").write_text("3 failed, 500 passed\nexit 1\n", encoding="utf-8")
+    assert check() is False
+    (d / "t.log").write_text("536 passed, 2 skipped\nexit 0\n", encoding="utf-8")
+    assert check() is True
 
-    def send(prompt: str) -> str:
-        calls["n"] += 1
-        # each turn produces one more artifact until all are present
-        names = [
-            "grafana-dashboard-status.json", "exporter-v3-verification.json",
-            "hermes-provider-candidates.json", "opencode-provider-candidates.json",
-            "final-pytest.log", "independent-judge.json", "deployment-package.json",
-        ]
-        produced = [p.name for p in d.iterdir()]
-        for name in names:
-            if name not in produced:
-                content = "529 passed\nexit 0\n" if name.endswith(".log") else "{}"
-                (d / name).write_text(content, encoding="utf-8")
-                break
+
+def test_sha_criterion_uses_ancestry_not_numeric_order(tmp_path, repo):
+    _, d = _ctx(tmp_path, repo)
+    ancestor = _head(repo)
+    check = rg.sha_ancestor_criterion("REC", ancestor, d, repo)
+    # fake/unknown SHA rejected
+    (d / "REC").write_text("f" * 40 + "\n", encoding="utf-8")
+    assert check() is False
+    (d / "REC").write_text("zzz\n", encoding="utf-8")
+    assert check() is False
+    # descendant commit accepted
+    (repo / "g.txt").write_text("more", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "g.txt"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t",
+                    "commit", "-qm", "child"], check=True)
+    (d / "REC").write_text(_head(repo) + "\n", encoding="utf-8")
+    assert check() is True
+    # unrelated ancestor rejected
+    other = rg.sha_ancestor_criterion("REC", "a" * 40, d, repo)
+    assert other() is False
+
+
+def test_no_global_context_between_runs(tmp_path, repo):
+    c1, d1 = _ctx(tmp_path, repo)
+    d2 = tmp_path / "run2"
+    d2.mkdir()
+    c2 = rg.RecoveryContext(run_dir=d2, repo_root=repo)
+    (d1 / "a.json").write_text('{"uid": "x"}', encoding="utf-8")
+    assert rg.json_criterion("a.json", c1.run_dir, ["uid"])() is True
+    assert rg.json_criterion("a.json", c2.run_dir, ["uid"])() is False  # no cross-run contamination
+
+
+def test_progress_fingerprint_ignores_cosmetics(tmp_path, repo):
+    ctx, d = _ctx(tmp_path, repo)
+    f1 = ctx.fingerprint()
+    (d / "note.txt").write_text("agent status message", encoding="utf-8")  # untracked non-json
+    assert ctx.fingerprint() == f1  # cosmetic/agent-message change is not progress
+    (d / "ev.json").write_text('{"v": 1}', encoding="utf-8")
+    assert ctx.fingerprint() != f1  # verified artifact content digest counts
+
+
+def test_checkpoint_persists_resumable_state(tmp_path, repo):
+    ctx, d = _ctx(tmp_path, repo)
+    ctx.completed.add("residency_enforcement")
+    ctx.blocked["exporter_replacement"] = "approval_required"
+    ctx.retries["cpu_suite"] = 1
+    run = rg.build_recovery_goal(ctx, criteria=(("x", lambda: False),))
+    run.record_turn(TurnOutcome(progressed=False))
+    ledger = rg.dump_checkpoint(run, ctx, d / "ck.json")
+    assert ledger["completed"] == ["residency_enforcement"]
+    assert ledger["blocked"]["exporter_replacement"] == "approval_required"
+    assert ledger["unmet"] == ["x"]
+    assert json.loads((d / "ck.json").read_text())["history"]
+
+
+def test_drive_fake_transport_progresses_then_completes(tmp_path, repo):
+    ctx, d = _ctx(tmp_path, repo)
+    (d / "x.json").write_text('{"v": 1}', encoding="utf-8")
+    run = rg.build_recovery_goal(ctx, criteria=(("needs-artifact",
+                                                 rg.json_criterion("x.json", d, ["v", "extra"])),))
+
+    def send(_prompt: str) -> str:
+        data = json.loads((d / "x.json").read_text())
+        data["extra"] = True
+        (d / "x.json").write_text(json.dumps(data), encoding="utf-8")
         return "ok"
 
-    decision = rg.drive_with_transport(run, send, _repo(tmp_path))
-    # remote-readback criterion cannot pass without a configured remote -> ASK/STOP path,
-    # but progress keeps the run going until the budget or the unmet set shrinks
-    assert decision in (Decision.STOP_BUDGET, Decision.STOP_NO_PROGRESS, Decision.ASK_PERMISSION) or decision is Decision.COMPLETE
-    assert calls["n"] >= 1
+    assert rg.drive_with_transport(run, send, ctx.fingerprint) is Decision.COMPLETE
+    assert run.unmet() == ()
 
 
-def test_no_progress_is_bounded(tmp_path):
-    d = _run_dir(tmp_path)
-    repo = _repo(tmp_path)
-    run = rg.build_recovery_goal(d, repo, criteria=(("impossible", lambda: False),))
-    decision = rg.drive_with_transport(run, lambda _p: "stuck", repo)
+def test_no_progress_stops_within_budget(tmp_path, repo):
+    ctx, _d = _ctx(tmp_path, repo)
+    run = rg.build_recovery_goal(ctx, criteria=(("stuck", lambda: False),))
+    decision = rg.drive_with_transport(run, lambda _p: "stuck", ctx.fingerprint)
     assert decision is Decision.STOP_NO_PROGRESS
-    assert run.recoveries == run.max_recoveries or run.turns <= 200
+    assert run.no_progress >= run.max_no_progress
 
 
-def test_permission_marker_stops_for_approval(tmp_path):
-    d = _run_dir(tmp_path)
-    run = rg.build_recovery_goal(d, tmp_path, criteria=(("needs-approval", lambda: False),))
-    decision = rg.drive_with_transport(run, lambda _p: "NEED_PERMISSION: exporter replacement", _repo(tmp_path))
+def test_permission_marker_stops_for_approval(tmp_path, repo):
+    ctx, _d = _ctx(tmp_path, repo)
+    run = rg.build_recovery_goal(ctx, criteria=(("needs-approval", lambda: False),))
+    decision = rg.drive_with_transport(run, lambda _p: "NEED_PERMISSION: exporter replacement", ctx.fingerprint)
     assert decision is Decision.ASK_PERMISSION
-
-
-def test_ledger_dump_records_history(tmp_path):
-    d = _run_dir(tmp_path)
-    run = rg.build_recovery_goal(d, tmp_path)
-    run.record_turn(__import__("optimizer_platform.modules.operations.goal_run", fromlist=["TurnOutcome"]).TurnOutcome(progressed=False))
-    out = rg.dump_ledger(run, d / "ledger.json")
-    assert out["unmet"] == list(run.unmet())
-    assert json.loads((d / "ledger.json").read_text())["history"]

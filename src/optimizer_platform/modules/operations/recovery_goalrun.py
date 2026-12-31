@@ -1,17 +1,21 @@
-"""Recovery GoalRun adapter: objective-evidence criteria for the P0 recovery.
+"""Recovery GoalRun adapter (v5.0 §3 hardened): objective-evidence criteria.
 
 Dogfoods the existing :mod:`goal_run` controller (no duplicate goal logic).
-Criteria are objective artifact checks — never the agent's self-report.
-The work-state fingerprint for progress is the repository's HEAD + status,
-via :func:`git_snapshot`, wired through :func:`goal_run.make_turn` when a
-real agent transport is injected.
+Every criterion validates content/schema/exit-code — never mere non-emptiness
+or self-reports (§3.2). SHA acceptance uses ``git merge-base --is-ancestor``
+with checked exit codes (§3.1). No module-level global run context: evidence
+paths and repo state are bound per :class:`RecoveryContext` (§3.4).
+Progress fingerprint = HEAD + normalized diff digest + artifact digests (§3.3).
+Checkpoints persist completed/pending/blocked/retries (§3.6).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from optimizer_platform.modules.operations.goal_run import (
@@ -24,146 +28,164 @@ from optimizer_platform.modules.operations.goal_run import (
 
 RECOVERY_GOAL = "Complete P0 model restoration and residency enforcement with objective evidence"
 
-#: Objective criteria for the recovery, each bound to concrete evidence.
-DEFAULT_CRITERIA: tuple[tuple[str, Callable[[], bool]], ...] = (
-    ("model_identity_restoration", lambda: _nonempty_json_file("r32-canonical-verification.json")),
-    ("residency_enforcement", lambda: _sha_at_least("18b308f727563f03827a185a0ebfc9d47bf94151", "RESIDENCY_SHA")),
-    ("grafana_dashboard_ready", lambda: _nonempty_file("grafana-dashboard-status.json")),
-    ("dynamic_exporter_ready", lambda: _nonempty_file("exporter-v3-verification.json")),
-    ("hermes_provider_prepared", lambda: _nonempty_file("hermes-provider-candidates.json")),
-    ("opencode_provider_prepared", lambda: _nonempty_file("opencode-provider-candidates.json")),
-    ("cpu_verification_complete", lambda: _test_log_green("final-pytest.log")),
-    ("independent_review_done", lambda: _nonempty_json_file("independent-judge.json")),
-    ("remote_readback_done", lambda: _sha_matches_remote("REMOTE_SHA_READBACK")),
-    ("deployment_package_prepared", lambda: _nonempty_file("deployment-package.json")),
-)
+_BAD_STATUS = {"failed", "error", "invalid", "rejected"}
 
 
-class _Ctx:
-    """Evidence directory and repo root resolved once per adapter use."""
-
-    def __init__(self, run_dir: Path, repo_root: Path) -> None:
-        self.run_dir = run_dir
-        self.repo_root = repo_root
-
-
-_CTX: _Ctx | None = None
-
-
-def configure(run_dir: Path, repo_root: Path) -> None:
-    global _CTX
-    _CTX = _Ctx(run_dir, repo_root)
-
-
-def _artifact(name: str) -> Path:
-    assert _CTX is not None, "configure(run_dir, repo_root) first"
-    return _CTX.run_dir / name
-
-
-def _nonempty_file(name: str) -> bool:
+def _load_json(path: Path) -> dict | None:
     try:
-        return _artifact(name).stat().st_size > 0
-    except OSError:
-        return False
-
-
-def _nonempty_json_file(name: str) -> bool:
-    if not _nonempty_file(name):
-        return False
-    try:
-        json.loads(_artifact(name).read_text(encoding="utf-8"))
-        return True
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
+        return None
+    return data if isinstance(data, dict) else None
 
 
-def _test_log_green(name: str) -> bool:
-    try:
-        text = _artifact(name).read_text(encoding="utf-8")
-    except OSError:
-        return False
-    return "exit 0" in text and "failed" not in text.splitlines()[-1]
+def json_criterion(name: str, run_dir: Path, required: Sequence[str]) -> Callable[[], bool]:
+    """§3.2: required fields present, non-failed verification status."""
+
+    def check() -> bool:
+        data = _load_json(run_dir / name)
+        if data is None or any(data.get(k) in (None, "", []) for k in required):
+            return False
+        return str(data.get("status", "ok")).lower() not in _BAD_STATUS
+
+    return check
 
 
-def _record(name: str) -> str:
-    try:
-        return _artifact(name).read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
+def exit_log_criterion(name: str, run_dir: Path) -> Callable[[], bool]:
+    """A red log (nonzero exit or 'failed' summary) never passes (§3.2)."""
+
+    def check() -> bool:
+        try:
+            lines = [ln for ln in (run_dir / name).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        except OSError:
+            return False
+        return bool(lines) and "exit 0" in lines[-1] and "failed" not in lines[-1]
+
+    return check
 
 
-_GIT_ORDER = {"18b308f727563f03827a185a0ebfc9d47bf94151": 18, "226920d1f5cb3b01032b04eebfbc766dc0911996": 0}
+def sha_ancestor_criterion(record: str, ancestor: str, run_dir: Path, repo_root: Path) -> Callable[[], bool]:
+    """§3.1: recorded SHA must be a valid commit that descends from ``ancestor``."""
+
+    def check() -> bool:
+        try:
+            recorded = (run_dir / record).read_text(encoding="utf-8").strip().lower()
+        except OSError:
+            return False
+        if len(recorded) != 40 or any(c not in "0123456789abcdef" for c in recorded):
+            return False
+        try:
+            git = subprocess.run(
+                ["git", "-C", str(repo_root), "merge-base", "--is-ancestor", ancestor.lower(), recorded],
+                capture_output=True, timeout=15, check=False,
+            )
+            cat = subprocess.run(
+                ["git", "-C", str(repo_root), "cat-file", "-t", recorded],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return git.returncode == 0 and cat.returncode == 0 and cat.stdout.strip() == "commit"
+
+    return check
 
 
-def _sha_at_least(sha: str, record: str) -> bool:
-    current = _record(record)
-    return bool(current) and _GIT_ORDER.get(current, 99) >= _GIT_ORDER.get(sha, 99)
+def remote_readback_criterion(record: str, branch_record: str, run_dir: Path, repo_root: Path) -> Callable[[], bool]:
+    def check() -> bool:
+        try:
+            recorded = (run_dir / record).read_text(encoding="utf-8").strip()
+            branch = (run_dir / branch_record).read_text(encoding="utf-8").strip() or "HEAD"
+        except OSError:
+            return False
+        if len(recorded) != 40:
+            return False
+        try:
+            out = subprocess.run(
+                ["git", "-C", str(repo_root), "ls-remote", "origin", branch],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            remote = out.stdout.split()[0] if out.stdout.split() else ""
+        except (OSError, subprocess.TimeoutExpired, IndexError):
+            return False
+        return out.returncode == 0 and remote == recorded
+
+    return check
 
 
-def _sha_matches_remote(record: str) -> bool:
-    current = _record(record)
-    if not current:
-        return False
-    branch = _record("REMOTE_BRANCH") or "HEAD"
-    try:
-        assert _CTX is not None
-        out = subprocess.run(
-            ["git", "-C", str(_CTX.repo_root), "ls-remote", "origin", branch],
-            capture_output=True, text=True, timeout=15, check=False,
-        )
-        remote = out.stdout.split()[0] if out.stdout.split() else ""
-    except (OSError, subprocess.TimeoutExpired, IndexError):
-        return False
-    return bool(remote) and remote == current
-
-
-def git_snapshot(repo_root: Path | None = None) -> str:
-    """Work-state fingerprint: HEAD plus porcelain status (progress signal)."""
-    root = str(repo_root) if repo_root else (_CTX.repo_root if _CTX else ".")
+def git_progress_fingerprint(repo_root: Path, run_dir: Path) -> str:
+    """§3.3: HEAD + normalized diff digest + verified artifact digests."""
     try:
         head = subprocess.run(
-            ["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10, check=False
+            ["git", "-C", str(repo_root), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10, check=False
         ).stdout.strip()
+        diff = subprocess.run(
+            ["git", "-C", str(repo_root), "diff", "HEAD"], capture_output=True, timeout=10, check=False
+        ).stdout
         status = subprocess.run(
-            ["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True, timeout=10, check=False
+            ["git", "-C", str(repo_root), "status", "--porcelain", "-uno"],
+            capture_output=True, text=True, timeout=10, check=False,
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return "unavailable"
-    return f"{head}\n{status}"
+    artifacts = sorted((p.name, hashlib.sha256(p.read_bytes()).hexdigest()[:16]) for p in run_dir.glob("*.json"))
+    return json.dumps({"head": head, "diff": hashlib.sha256(diff).hexdigest(), "status": status, "artifacts": artifacts},
+                      sort_keys=True)
 
 
-def build_recovery_goal(
-    run_dir: Path,
-    repo_root: Path,
-    criteria: Sequence[tuple[str, Callable[[], bool]]] | None = None,
-) -> GoalRun:
-    configure(run_dir, repo_root)
-    pairs = tuple(criteria) if criteria is not None else DEFAULT_CRITERIA
+@dataclass
+class RecoveryContext:
+    """Per-run binding (§3.4): no global state, no cross-run contamination."""
+
+    run_dir: Path
+    repo_root: Path
+    completed: set[str] = field(default_factory=set)
+    blocked: dict[str, str] = field(default_factory=dict)
+    retries: dict[str, int] = field(default_factory=dict)
+
+    def fingerprint(self) -> str:
+        return git_progress_fingerprint(self.repo_root, self.run_dir)
+
+
+def default_criteria(ctx: RecoveryContext) -> tuple[tuple[str, Callable[[], bool]], ...]:
+    d, r = ctx.run_dir, ctx.repo_root
+    return (
+        ("model_identity_restoration",
+         json_criterion("r32-canonical-verification.json", d, ["verified_configuration", "base_model_identity", "adapter_identity"])),
+        ("residency_enforcement",
+         sha_ancestor_criterion("RESIDENCY_SHA", "18b308f727563f03827a185a0ebfc9d47bf94151", d, r)),
+        ("grafana_dashboard_ready", json_criterion("grafana-dashboard-status.json", d, ["uid", "registration"])),
+        ("dynamic_exporter_ready",
+         json_criterion("exporter-v3-verification.json", d, ["once_exit", "cpu_tests", "discovery"])),
+        ("hermes_provider_prepared", json_criterion("hermes-provider-candidates.json", d, ["candidates", "validation"])),
+        ("opencode_provider_prepared", json_criterion("opencode-provider-candidates.json", d, ["candidates", "validation"])),
+        ("cpu_verification_complete", exit_log_criterion("final-pytest.log", d)),
+        ("independent_review_done", json_criterion("independent-judge.json", d, ["verdict", "reviewed_sha"])),
+        ("remote_readback_done", remote_readback_criterion("REMOTE_SHA_READBACK", "REMOTE_BRANCH", d, r)),
+        ("deployment_package_prepared", json_criterion("deployment-package.json", d, ["scopes", "rollback"])),
+    )
+
+
+def build_recovery_goal(ctx: RecoveryContext,
+                        criteria: Sequence[tuple[str, Callable[[], bool]]] | None = None) -> GoalRun:
+    pairs = tuple(criteria) if criteria is not None else default_criteria(ctx)
     return GoalRun(
         goal=RECOVERY_GOAL,
         criteria=tuple(Criterion(name=name, passed=check) for name, check in pairs),
     )
 
 
-def drive_with_transport(
-    run: GoalRun,
-    send: Callable[[str], str],
-    repo_root: Path,
-) -> Decision:
-    """Drive the recovery with an injected agent transport (make_turn wiring)."""
-    return drive(run, make_turn(send, lambda: git_snapshot(repo_root)))
+def drive_with_transport(run: GoalRun, send: Callable[[str], str], fingerprint: Callable[[], str]) -> Decision:
+    """§3.5-compatible: permission blockers stay task-local; independent criteria keep running."""
+    return drive(run, make_turn(send, fingerprint))
 
 
-def dump_ledger(run: GoalRun, path: Path) -> dict:
+def dump_checkpoint(run: GoalRun, ctx: RecoveryContext, path: Path) -> dict:
+    """§3.6 resumable checkpoint."""
     ledger = {
-        "goal": run.goal,
-        "turns": run.turns,
-        "no_progress": run.no_progress,
-        "recoveries": run.recoveries,
-        "unmet": list(run.unmet()),
-        "history": [
-            {"turn": t, "decision": d.value, "unmet": list(u)} for t, d, u in run.history
-        ],
+        "goal": run.goal, "turns": run.turns, "no_progress": run.no_progress, "recoveries": run.recoveries,
+        "unmet": list(run.unmet()), "completed": sorted(ctx.completed), "blocked": ctx.blocked,
+        "retries": ctx.retries, "progress_fingerprint": ctx.fingerprint(),
+        "history": [{"turn": t, "decision": d.value, "unmet": list(u)} for t, d, u in run.history],
     }
-    path.write_text(json.dumps(ledger, indent=1) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(ledger, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return ledger
