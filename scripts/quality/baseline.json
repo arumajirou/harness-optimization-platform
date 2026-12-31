@@ -4,9 +4,19 @@
   "ruff_errors": 2,
   "mypy_errors": 62,
   "gitleaks_findings": 5,
+  "bandit_findings": 90,
+  "pip_audit_allow": [
+    "GHSA-84m7-p3x7-pcfv",
+    "GHSA-5h93-6whr-6q8j",
+    "GHSA-w4fh-qvv9-3v23",
+    "GHSA-rwrf-2pqf-9j8j",
+    "GHSA-qx49-fqc8-xw99",
+    "GHSA-53pm-wgxf-c6qf",
+    "GHSA-5fhc-4v76-7q52"
+  ],
   "pytest_failures_allowed": 0,
   "flaky_tests": [
     "tests/unit/integrations/experience_memory/test_experience_memory.py::test_the_database_is_private"
   ],
-  "note": "Existing debt at HEAD 9ce8d8f incl. phase6 ruff repairs (9->2). TRY004 x2 deferred in dirty local_harness.py. gitleaks: 5 historical generic-api-key findings (likely fixtures, unverified). See ~/Downloads/git-asset-inventory/phase6/QUALITY_REPAIR.md and SECURITY_SCAN.md."
+  "note": "Existing debt at HEAD 9ce8d8f incl. phase6 ruff repairs (9->2). TRY004 x2 deferred in dirty local_harness.py. gitleaks: 5 historical generic-api-key findings (likely fixtures, unverified). bandit: production-code scope src+scripts (90; tests excluded — B101 assert noise). pip_audit_allow: reviewed exceptions — mcp 1.29.0 x5 + wcmatch 8.5.2 x2 are exact transitive pins of semgrep 1.190.0 (latest; no fix path; dev-extra only, not invoked by CI gate); new vulns always fail. See ~/Downloads/git-asset-inventory/phase6/QUALITY_REPAIR.md and SECURITY_SCAN.md."
 }

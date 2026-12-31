@@ -145,3 +145,42 @@ def test_var_ignored_and_doctor_writes_only_evidence_dir(tmp_path):
     after = run(["git", "status", "--porcelain=v2"]).stdout
     # new files under var/ (ignored) must not change git status
     assert before == after, "doctor must not alter tracked/untracked status outside ignored dirs"
+
+
+# 11. security plane v6: bandit + pip-audit wired into check.py; a missing scanner
+#     must yield BLOCKED/NOT_RUN, never PASS (directive v2.0 §4).
+def _load_check():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_mod", REPO / "scripts" / "quality" / "check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_check_steps_include_bandit_and_pip_audit():
+    mod = _load_check()
+    assert "bandit" in mod.STEPS, "check.py must run bandit as a security sub-scan"
+    assert "pip_audit" in mod.STEPS, "check.py must run pip-audit as a security sub-scan"
+    assert any("gitleaks" in c for c in mod.STEPS["security"]), "gitleaks step must remain"
+
+
+def test_decide_verdict_missing_scanner_blocks():
+    mod = _load_check()
+    assert mod.decide_verdict(new_failures=[], not_run=[]) == "PASS"
+    assert mod.decide_verdict(new_failures=["bandit: 5 > 0"], not_run=[]) == "FAIL"
+    assert mod.decide_verdict(new_failures=[], not_run=["bandit"]) == "BLOCKED"
+
+
+def test_security_tools_available_reports_all_three():
+    mod = _load_check()
+    avail = mod.security_tools_available()
+    assert set(avail) == {"gitleaks", "bandit", "pip_audit"}
+    assert all(avail.values()), "security scanners must be installed for the gate to run"
+
+
+def test_pip_audit_allowlist_blocks_new_vulns():
+    mod = _load_check()
+    allow = {"GHSA-aaa"}
+    assert mod.unreviewed_new_vulns({"GHSA-aaa"}, allow) == []
+    assert mod.unreviewed_new_vulns({"GHSA-bbb"}, allow) == ["GHSA-bbb"]
+    assert mod.unreviewed_new_vulns(set(), allow) == []
