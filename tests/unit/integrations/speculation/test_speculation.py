@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from optimizer_platform.integrations.speculation import report, server, workload
+from optimizer_platform.integrations.speculation import progress, report, server, workload
 from optimizer_platform.integrations.speculation.__main__ import main
 from optimizer_platform.integrations.speculation.config import ConfigError, load
 from optimizer_platform.integrations.speculation.run import RunRefused, read_records, run, schedule
@@ -185,6 +185,8 @@ def test_run_resumes_reports_and_exports_only_public_fields(config, tmp_path, po
     assert "| fast fast | 速い | 2.00倍（2.00〜2.00）" in page and "50.0%" in page
 
     log.write_text(text, encoding="utf-8")
+    shown = progress.render(out)
+    assert f"100%  {2 * count}/{2 * count}件" in shown and "2.00倍" in shown and "終わりました" in shown
     go(study, out)
     assert (tmp_path / "asked").read_text() == before  # nothing left to do, no server started
 
@@ -271,6 +273,17 @@ def test_stopping_also_ends_children_but_not_other_programs(tmp_path, port, conf
     finally:
         other.kill()
         other.wait()
+
+
+def test_progress_estimates_from_this_start_only(config, tmp_path, monkeypatch):
+    study, out = load(config("fast")), tmp_path / "run"
+    go(study, out, groups=("reason",))
+    plan = json.loads((out / "plan.json").read_text())
+    assert plan["total"] == 4
+    # Two records came from an earlier start, two took 60 seconds, four are left.
+    (out / "plan.json").write_text(json.dumps({**plan, "total": 8, "done_before": 2, "started": 1000}))
+    shown = progress.render(out, now=1060)
+    assert " 50%  4/8件" in shown and "残り約2分" in shown
 
 
 # report

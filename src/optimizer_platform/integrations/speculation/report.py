@@ -67,7 +67,7 @@ def verdict(speed: dict[str, Any] | None, score: float, baseline_score: float) -
     return "遅い" if speed["high"] < 1 else "差は不明"
 
 
-def _totals(records: Sequence[dict[str, Any]]) -> dict[str, float]:
+def totals(records: Sequence[dict[str, Any]]) -> dict[str, float]:
     def add(key: str) -> float:
         return sum((record.get("timings") or {}).get(key) or 0 for record in records)
 
@@ -117,8 +117,8 @@ def markdown(study: Study, records: Sequence[dict[str, Any]]) -> str:
         shared = by_variant[variant.id].keys() & by_variant[base].keys()
         if not shared:
             continue
-        own = _totals([by_variant[variant.id][key] for key in sorted(shared)])
-        other = _totals([by_variant[base][key] for key in sorted(shared)])
+        own = totals([by_variant[variant.id][key] for key in sorted(shared)])
+        other = totals([by_variant[base][key] for key in sorted(shared)])
         speed = compare(records, variant.id, base)
         result = "基準" if variant.id == base else verdict(speed, own["score"], other["score"])
         accepted = "—" if math.isnan(own["acceptance"]) else f"{own['acceptance']:.1%}"
