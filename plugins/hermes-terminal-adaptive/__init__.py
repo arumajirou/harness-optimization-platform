@@ -111,7 +111,7 @@ try:  # inside Hermes the registry isinstance-checks the official ABC
     from agent.terminal_env_provider import (  # type: ignore[import-not-found]
         TerminalEnvironmentProvider as _ProviderBase,
     )
-except Exception:  # standalone (repo tests, proof scripts outside hermes)
+except Exception:  # noqa: BLE001 - standalone (repo tests, proof outside hermes)
     _ProviderBase = object  # type: ignore[assignment,misc]
 
 
