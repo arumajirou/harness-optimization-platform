@@ -11,6 +11,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from optimizer_platform.interfaces.cli.model_gateway import main
 
 GATEWAY = "http://127.0.0.1:19091/v1"
@@ -187,3 +189,25 @@ def test_build_registry_covers_family_sources_only(tmp_path: Path) -> None:
     paths = {s["path"] for s in registry["sources"]}
     # provenance still records every file that was read
     assert any("llm-orchestrator" in p for p in paths)
+
+
+def test_stage_agent_default_override_and_validation(tmp_path: Path) -> None:
+    base = _fixtures(tmp_path)
+    out = tmp_path / "staging-override"
+    code = main(["stage", *base, "--output-dir", str(out), "--timestamp", "t9",
+                 "--agent-default", "llm-orchestrator=local-192k/swift-seppia-192k"])
+    assert code == 0
+    plan = json.loads((out / "sync-plan.json").read_text(encoding="utf-8"))
+    action = next(a for a in plan["actions"] if a["app"] == "hermes:llm-orchestrator")
+    assert action["default_fixed"] is True
+    assert action["default_to"] == ["local-192k", "swift-seppia-192k"]
+    staged = (out / "hermes-llm-orchestrator-config-synced.yaml").read_text(encoding="utf-8")
+    assert "  default: swift-seppia-192k\n" in staged.split("providers:")[0]
+    # unknown profile is rejected with a clear error
+    with pytest.raises(ValueError, match="no-such-profile"):
+        main(["stage", *base, "--output-dir", str(out / "x"), "--timestamp", "t10",
+              "--agent-default", "no-such-profile=local-192k/swift-seppia-192k"])
+    # malformed pair is rejected
+    with pytest.raises(ValueError, match="name=provider/model"):
+        main(["stage", *base, "--output-dir", str(out / "y"), "--timestamp", "t11",
+              "--agent-default", "llm-orchestrator-swift-seppia-192k"])

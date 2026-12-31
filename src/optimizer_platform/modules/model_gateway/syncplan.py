@@ -149,6 +149,58 @@ def _models_by_provider(snap: AppSnapshot) -> dict[str, set[str]]:
     return out
 
 
+def _chunk_models(chunk: Sequence[str], indent: int) -> dict[str, Any] | list[Any] | None:
+    """Parse one provider chunk's ``models`` container (best effort)."""
+    body = "".join(
+        line[indent:] if line.startswith(" " * indent) else line.lstrip()
+        for line in chunk[1:]
+    )
+    try:
+        parsed = yaml.safe_load(body)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    models = parsed.get("models")
+    return models if isinstance(models, (dict, list)) else None
+
+
+def _hermes_model_ids(models: dict[str, Any] | list[Any] | None) -> set[str] | None:
+    if isinstance(models, dict):
+        return {str(key) for key in models}
+    if isinstance(models, list):
+        return {str(m.get("id")) for m in models if isinstance(m, dict) and m.get("id")}
+    return None
+
+
+def _default_resolvable_post(snap: AppSnapshot,
+                             post_models: dict[str, set[str] | None]) -> bool:
+    """Resolve the default against the POST-sync registry.
+
+    A model can resolve pre-sync (machine-era chunk) and still be filtered
+    out by router validation; judging the default then is what keeps a
+    rewritten config from binding to an id the gateway no longer serves.
+    ``None`` in *post_models* means "unparseable — keep the pre-sync answer"
+    (conservative: never rewrite what we cannot see).
+    """
+    if snap.default_model is None:
+        return True
+    provider, model = snap.default_model
+    normalized = provider.removeprefix("custom:")
+    if normalized == "custom":
+        scoped = post_models.get("custom")
+        if scoped is None:
+            return _default_resolvable(snap)
+        return model in scoped
+    declared = set(snap.provider_ids) or {e.provider_id for e in snap.entries}
+    if normalized not in declared:
+        return False
+    scoped = post_models.get(normalized)
+    if scoped is None:
+        return _default_resolvable(snap)
+    return model in scoped
+
+
 def _default_resolvable(snap: AppSnapshot) -> bool:
     """True when the persisted default can resolve against this config alone.
 
@@ -221,9 +273,16 @@ def _set_section_key(section: list[str], key: str, value: str) -> list[str]:
 
 def _repair_default_section(lines: list[str], snap: AppSnapshot, pattern: str,
                             target: tuple[str, str] | None,
-                            keys: Sequence[str]) -> tuple[list[str], bool]:
-    """Repair an unresolvable default block; return (lines, fixed)."""
-    if target is None or _default_resolvable(snap):
+                            keys: Sequence[str],
+                            resolvable: bool | None = None) -> tuple[list[str], bool]:
+    """Repair an unresolvable default block; return (lines, fixed).
+
+    *resolvable* lets the caller judge against a post-sync registry view;
+    ``None`` falls back to the config-only (pre-sync) check.
+    """
+    if resolvable is None:
+        resolvable = _default_resolvable(snap)
+    if target is None or resolvable:
         return lines, False
     start, end = _region_bounds(lines, pattern)
     section = lines[start + 1:end]
@@ -234,10 +293,12 @@ def _repair_default_section(lines: list[str], snap: AppSnapshot, pattern: str,
 
 def _repair_hermes_model_section(lines: list[str], snap: AppSnapshot,
                                  target: tuple[str, str] | None, gateway: str,
-                                 groups: Mapping[str, list[ModelEntry]]
+                                 groups: Mapping[str, list[ModelEntry]],
+                                 resolvable: bool | None = None
                                  ) -> tuple[list[str], bool]:
     lines, fixed = _repair_default_section(
-        lines, snap, r"^model:\s*$", target, ("provider", "default"))
+        lines, snap, r"^model:\s*$", target, ("provider", "default"),
+        resolvable=resolvable)
     if not fixed:
         return lines, False
     # A repaired selection must also point at the gateway endpoint and the
@@ -405,7 +466,9 @@ def _gen_dsh_chunk(provider_id: str, entries: Sequence[ModelEntry], gateway: str
 def _stage_hermes_snapshot(snap: AppSnapshot, snapshots: Mapping[str, AppSnapshot],
                            groups: Mapping[str, list[ModelEntry]], gateway: str,
                            staging_path: Path, timestamp: str,
-                           target: tuple[str, str] | None) -> SyncAction:
+                           target: tuple[str, str] | None,
+                           valid_ids: set[str] | None = None,
+                           agent_default: tuple[str, str] | None = None) -> SyncAction:
     text = Path(snap.path).read_text(encoding="utf-8")
     data = yaml.safe_load(text) or {}
     provider_ids = _provider_ids(data, "hermes")
@@ -415,26 +478,117 @@ def _stage_hermes_snapshot(snap: AppSnapshot, snapshots: Mapping[str, AppSnapsho
     bounds = _chunk_bounds(block, provider_ids, indent=2)
     chunks: list[str] = []
     seen: set[str] = set()
+    post_models: dict[str, set[str] | None] = {}
     for position, (provider_id, begin) in enumerate(bounds):
         stop = bounds[position + 1][1] if position + 1 < len(bounds) else len(block)
         chunk = block[begin:stop]
         scalars = _chunk_scalars(chunk, indent=2)
-        if str(scalars.get("base_url", "")) == gateway and provider_id in groups:
+        chunk_base = str(scalars.get("base_url", ""))
+        if chunk_base == gateway and provider_id in groups:
             chunks.append(_gen_hermes_chunk(provider_id, groups[provider_id], gateway, chunk))
             seen.add(provider_id)
+            post_models[provider_id] = {e.model_id for e in groups[provider_id]}
+            continue
+        if chunk_base == gateway and valid_ids is not None:
+            # Machine-era chunk on the gateway under a non-canonical provider
+            # id: validate every registration against the router catalog,
+            # keep the provider and its user scalars, drop unverifiable ids.
+            models = _chunk_models(chunk, 2)
+            ids = _hermes_model_ids(models)
+            if ids is None or not isinstance(models, (dict, list)):
+                chunks.append("".join(chunk))  # unparseable: preserve bytes
+                post_models[provider_id] = None
+                continue
+            kept = sorted(mid for mid in ids if mid in valid_ids)
+            chunks.append(_gen_hermes_filtered_chunk(provider_id, chunk, gateway,
+                                                     scalars, kept, models))
+            post_models[provider_id] = set(kept)
             continue
         chunks.append("".join(chunk))  # foreign: preserve bytes
+        post_models[provider_id] = _hermes_model_ids(_chunk_models(chunk, 2))
     for provider_id in sorted(group for group, entries in groups.items()
                                if entries and group not in seen):
         chunks.append(_gen_hermes_chunk(provider_id, groups[provider_id], gateway, []))
+        post_models[provider_id] = {e.model_id for e in groups[provider_id]}
     body = "".join(lines[:start]) + "providers:\n" + "".join(chunks) + "".join(lines[end:])
     lines = body.splitlines(keepends=True)
-    lines, fixed = _repair_hermes_model_section(lines, snap, target, gateway, groups)
+    if agent_default is not None:
+        provider_id, model_id = agent_default
+        # Post-sync view: canonical groups are regenerated/appended during
+        # staging, so the override may target a group the profile lacks today.
+        declared = set(snap.provider_ids) | set(groups)
+        if provider_id.removeprefix("custom:") not in declared:
+            raise ValueError(
+                f"agent default provider {provider_id!r} is not declared in {snap.path}")
+        scoped = post_models.get(provider_id.removeprefix("custom:"))
+        if scoped is None or model_id not in scoped:
+            raise ValueError(
+                f"agent default model {model_id!r} is not served for provider "
+                f"{provider_id!r} in {snap.path}")
+        fixed = snap.default_model != agent_default
+        if fixed:
+            start, end = _region_bounds(lines, r"^model:\s*$")
+            section = lines[start + 1:end]
+            section = _set_section_key(section, "provider", provider_id)
+            section = _set_section_key(section, "default", model_id)
+            lines = lines[:start + 1] + section + lines[end:]
+            lines = _point_section_at_gateway(lines, r"^model:\s*$", gateway,
+                                              groups, agent_default)
+    else:
+        lines, fixed = _repair_hermes_model_section(
+            lines, snap, target, gateway, groups,
+            resolvable=_default_resolvable_post(snap, post_models))
     new_text = "".join(lines)
+    default_to = None
+    if fixed:
+        default_to = agent_default if agent_default is not None else target
     return _finalize(snap, groups, staging_path, timestamp, new_text,
                      snap_app_name(snap, snapshots), ("hermes", "doctor"),
-                     fixed, snap.default_model if fixed else None,
-                     target if fixed else None)
+                     fixed, snap.default_model if fixed else None, default_to)
+
+
+def _gen_hermes_filtered_chunk(provider_id: str, chunk: Sequence[str], gateway: str,
+                               scalars: Mapping[str, Any], kept: Sequence[str],
+                               models: dict[str, Any] | list[Any]) -> str:
+    """Regenerate a gateway non-canonical chunk with router-validated ids."""
+    name = str(scalars.get("name") or f"Local LLM-{provider_id.upper()}")
+    out = [f"  {provider_id}:\n",
+           f"    name: {name}\n",
+           f"    base_url: {gateway}\n"]
+    headers = _chunk_raw_headers(chunk, indent=2)
+    if headers:
+        out.append(headers if headers.endswith("\n") else headers + "\n")
+    out.append("    discover_models: false\n")
+    if not kept:
+        out.append("    models: {}\n")
+    else:
+        out.append("    models:\n")
+        for model_id in kept:
+            entry = models.get(model_id) if isinstance(models, dict) else {}
+            ctx = entry.get("context_length") if isinstance(entry, dict) else None
+            out.append(f"      {model_id}:\n")
+            if ctx:
+                out.append(f"        context_length: {ctx}\n")
+    machine = _HERMES_MACHINE_KEYS | {"models"}
+    scalars_for_user = {k: v for k, v in scalars.items() if k != "default_model"}
+    out.append(_user_scalar_lines(scalars_for_user, machine, 4))
+    return "".join(out)
+
+
+def _point_section_at_gateway(lines: list[str], pattern: str, gateway: str,
+                              groups: Mapping[str, list[ModelEntry]],
+                              target: tuple[str, str]) -> list[str]:
+    """After an agent-default override, align base_url/context of the section."""
+    start, end = _region_bounds(lines, pattern)
+    section = lines[start + 1:end]
+    if any(line.startswith("  base_url:") for line in section):
+        section = _set_section_key(section, "base_url", gateway)
+    provider_id, model_id = target
+    context = next((e.context_length for e in groups.get(provider_id, [])
+                    if e.model_id == model_id), None)
+    if context is not None and any(line.startswith("  context_length:") for line in section):
+        section = _set_section_key(section, "context_length", str(context))
+    return lines[:start + 1] + section + lines[end:]
 
 
 def snap_app_name(snap: AppSnapshot, snapshots: Mapping[str, AppSnapshot]) -> str:
@@ -497,6 +651,7 @@ def build_sync_plan(
     output_dir: Path,
     timestamp: str,
     gateway_base_url: str | None = None,
+    agent_defaults: Mapping[str, tuple[str, str]] | None = None,
 ) -> SyncPlan:
     gateway = gateway_base_url or _gateway_base_url(snapshots)
     router = snapshots.get("router")
@@ -510,10 +665,19 @@ def build_sync_plan(
                                   output_dir / "dsh-settings-synced.yaml", timestamp, target))
     hermes_names = sorted(name for name, snap in snapshots.items()
                            if snap.app is SourceKind.HERMES)
+    known_profiles = {name.removeprefix("hermes:") for name in hermes_names}
+    for profile in sorted(agent_defaults or {}):
+        if profile not in known_profiles:
+            raise ValueError(
+                f"agent default for no-such-profile {profile!r}: known profiles "
+                f"are {sorted(known_profiles)}")
     for name in hermes_names:
+        profile = name.removeprefix("hermes:")
         actions.append(_stage_hermes_snapshot(
             snapshots[name], snapshots, groups, gateway,
             output_dir / f"{name.replace(':', '-')}-config-synced.yaml",
-            timestamp, target))
+            timestamp, target,
+            valid_ids=valid_ids,
+            agent_default=(agent_defaults or {}).get(profile)))
     return SyncPlan(actions=tuple(actions), gateway_base_url=gateway,
                      canonical_count=canonical_count, default_target=target)

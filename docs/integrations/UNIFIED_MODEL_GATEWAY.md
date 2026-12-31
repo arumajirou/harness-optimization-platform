@@ -126,3 +126,30 @@ curl -s http://127.0.0.1:19091/v1/chat/completions -H 'Content-Type: application
 1. ライブ推論/ストリーミング/ツール呼び/vision 検証: GPU 外部クライアント(lora-opt)所有 → 専用窓待ち(§6 手順)。設定反映は **アプリ承認再起動**から(再起動は未実行)。
 2. 解決可能な legacy default(9 プロファイル、17200 カタログ空)の書き換え要否: ユーザー判断待ち。
 3. git commit/push: 権限システム次第(参照: 朝の run で commit 拒否・add のみ可)。feature branch delivery の試行結果は RUN_LOG に記録。
+
+## 10. スライス 12 + ロール割り当て + 残項目処理(2026-12-31c)
+状態: **検証済み(CPU)、ライブ推論は GPU 窓待ち(変更なし)**
+証拠: `var/runs/gateway-20261231b/`(staging2、apply2-*、desktop-state-post3、findings-post3、SHA256SUMS 86 件)
+### 10.1 実装(TDD、RED 実測 6 件)
+- **gateway 非正典チャンク検証**: base_url==gateway かつ canonical グループ外の provider チャンク(機械世代の `custom`@19091 等)のモデル ID を router カタログで照合し、stale を除去(provider キーとユーザー scalar は保持、全滅時 `models: {}`)。router 不在時は無検証でバイト保持(推測しない)。
+- **post-sync default 評価**: default の解決判定を同期**後**のレジストリで行う(事前解決可能でも filter で消える ID は修復対象)。
+- **`--agent-default NAME=PROVIDER/MODEL`**(stage/apply、反復可): プロファイル default を決定論的に上書き。未宣言 provider / 未サービス model / 未知プロファイルは ValueError で拒否(unit 3 + e2e 2)。
+- 回帰: フルスイート green(TMPDIR=/tmp)、ruff・mypy 7 files clean。
+### 10.2 ロール割り当て(候補 = 実レジストリ照合済み、timestamp 20261231-1100、apply 8/17 のみ)
+| agent | 割当 | 根拠 |
+|---|---|---|
+| llm-orchestrator / harness-executor / llm-researcher | local-512k/swift-qwen4-35b-a3b-nvfp4-basalt-512k | 「Swift Qwen4 512K」= カタログの base nvfp4 変端。lora-opt は外部クライアント所有(VRAM 競合回避)のため意図的に非選定 |
+| llm-reviewer | local-256k/muse-glimmer-1.5-30b-stq3.00bpw-basalt-256k | 「Muse Glimmer 30B」、256k は均衡候補(根拠はcandidates のみ、ライブ検証待ち) |
+| llm-validator | local-256k/qwen4-35b-a3b-nvfp4-basalt-256k | 「独立評価モデル」= swift adapter 外の base 系 |
+| llm-docs | local-256k/nemo-256k | 「Mistral 5 Nano」= nemo-* の display name(実測照合) |
+- 未指定 3 プロファイル(lean-local=ornith-397b-iq1s、llm-alloy/llm-loki=ornith35b_mtp)は **保持**(静的解決可能、STALE_DEFAULT 3 件として報告)。
+- 旧チャンク 2 プロファイル(desktop-harness-candidate、qwen38-exl3-e2e): stale 9+9 除去、default は local-128k/muse-selected-hermes-128k に修復。provider キーは空 models で保持(「動くプロバイダを整理のために削除しない」遵守)。
+- 検証: desktop-state 16/16 resolvable、ロール 6/6 MATCH、全 YAML パース OK、秘密スキャン 34 files NONE、バックアップ 8。
+### 10.3 残項目の処理結果
+- **DSH duplicate 13**: 全件が外部エンドポイント(18081/18083、alive)跨ぎのエイリアス → 「有効な旧設定を保持」制約により **保持+報告**(自動整理しない)。
+- **EXT-06/07/08**: router 登録ある untested LoRA → CPU では検証不能(推論=GPU)→ **意図的未露出維持**(MISSING_FROM_APP 54=3×18 apps として Constant 報告)。
+- **obsolete wrappers**: hermes-ornith-agent、ornith15-agent-use、dsh-ornith-agent、opencode-ornith-agent を `~/.hermes/backups/obsolete-wrappers-*/` へ移动(可逆、README 付き)。systemd unit は未変更。hermes-ornith-ft 等は対象外(別エンドポイント、未評価)。
+- **manualPickRemoved(上流 Desktop)**: 第三者ツリーのため未修正。§9.4 報告事項として維持。
+- **experience_memory chmod 修正**: campaign ブランチ 39fab7a に.commit(main/#57 にも同一バグ、cherry-pick 推奨)。本 PR ブランチには持ち込まない(最小差分原則、CI は ubuntu で green)。
+### 10.4 マージ要求への注記
+- PR #58: CI green(d6616d6 時点)+ 本スライスの追加 commit は push 権限待ち。ライブ受入(再起動永続性/推論/ストリーミング/ツール呼び/キャンセル/vision/セッション復旧)は GPU 専用窓で未実行 = BLOCKED 記録維持。

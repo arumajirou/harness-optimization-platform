@@ -220,7 +220,8 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
 def _cmd_stage(args: argparse.Namespace) -> int:
     snapshots, problems = _load_snapshots(args)
     output_dir = Path(args.output_dir).expanduser()
-    plan = build_sync_plan(snapshots, output_dir=output_dir, timestamp=args.timestamp or _stamp())
+    plan = build_sync_plan(snapshots, output_dir=output_dir, timestamp=args.timestamp or _stamp(),
+                           agent_defaults=_parse_agent_defaults(args.agent_default or ()))
     summary = {"gateway_base_url": plan.gateway_base_url,
                "canonical_models": plan.canonical_count,
                "default_target": list(plan.default_target) if plan.default_target else None,
@@ -240,6 +241,19 @@ def _cmd_stage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_agent_defaults(pairs: Sequence[str]) -> dict[str, tuple[str, str]]:
+    """Parse ``--agent-default name=provider/model`` into a mapping."""
+    out: dict[str, tuple[str, str]] = {}
+    for pair in pairs:
+        name, sep, ref = pair.partition("=")
+        provider_id, sep2, model_id = ref.partition("/")
+        if not sep or not sep2 or not name or not provider_id or not model_id:
+            raise ValueError(
+                f"--agent-default expects name=provider/model, got {pair!r}")
+        out[name] = (provider_id, model_id)
+    return out
+
+
 def _stamp() -> str:
     from datetime import datetime
     return datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -248,7 +262,8 @@ def _stamp() -> str:
 def _cmd_apply(args: argparse.Namespace) -> int:
     snapshots, problems = _load_snapshots(args)
     output_dir = Path(args.output_dir).expanduser()
-    plan = build_sync_plan(snapshots, output_dir=output_dir, timestamp=args.timestamp or _stamp())
+    plan = build_sync_plan(snapshots, output_dir=output_dir, timestamp=args.timestamp or _stamp(),
+                           agent_defaults=_parse_agent_defaults(args.agent_default or ()))
     action = plan_for_app(plan, args.app)
     if action is None:
         print(json.dumps({"applied": False, "message": f"no sync action for {args.app}"}))
@@ -527,6 +542,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     common(p_stage)
     p_stage.add_argument("--output-dir", default="var/runs/gateway-staging")
     p_stage.add_argument("--timestamp", default=None)
+    p_stage.add_argument("--agent-default", action="append", default=None,
+                         metavar="NAME=PROVIDER/MODEL",
+                         help="force a profile's default selection "
+                              "(repeatable; validated post-sync)")
     p_stage.set_defaults(func=_cmd_stage)
 
     p_apply = sub.add_parser("apply")
@@ -536,6 +555,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_apply.add_argument("--approve", action="store_true")
     p_apply.add_argument("--output-dir", default="var/runs/gateway-staging")
     p_apply.add_argument("--timestamp", default=None)
+    p_apply.add_argument("--agent-default", action="append", default=None,
+                         metavar="NAME=PROVIDER/MODEL",
+                         help="must match the staged plan (repeatable)")
     p_apply.set_defaults(func=_cmd_apply)
 
     p_roll = sub.add_parser("rollback")
