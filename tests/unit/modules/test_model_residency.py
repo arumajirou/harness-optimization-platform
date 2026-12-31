@@ -205,18 +205,18 @@ def test_transition_one_time_request_bound_and_expiring():
 def test_controller_alias_fingerprint_fail_closed():
     rc = ResidencyController(budget_mib=2048, ttl_seconds=300, queue_maxsize=4)
     rc.register_model_fingerprint("canonical-512k", "fp-abc")
-    # alias without fingerprint -> rejected
-    with pytest.raises(AliasMismatch):
-        rc.register_alias("alias-missing", "canonical-512k")
+    # P0-04: alias omitting the fingerprint inherits the verified canonical one
+    rc.register_alias("alias-inherit", "canonical-512k")
+    assert rc.resolve_alias("alias-inherit") == "canonical-512k"
     # alias with wrong fingerprint -> rejected
     with pytest.raises(AliasMismatch):
         rc.register_alias("alias-wrong", "canonical-512k", fingerprint="fp-xyz")
     # matching fingerprint -> accepted
     rc.register_alias("alias-ok", "canonical-512k", fingerprint="fp-abc")
     assert rc.resolve_alias("alias-ok") == "canonical-512k"
-    # unregistered fingerprinted canonical still allows fingerprint-free alias
-    rc.register_alias("plain-alias", "other-model")
-    assert rc.resolve_alias("plain-alias") == "other-model"
+    # P0-04: fingerprint-free canonical -> alias rejected (no unverified identity)
+    with pytest.raises(AliasMismatch):
+        rc.register_alias("plain-alias", "other-model")
     assert any(e.kind == Violation.ALIAS_FINGERPRINT_MISMATCH for e in rc.violations())
 
 
@@ -288,3 +288,158 @@ def test_circuit_breaker_unit():
 
 def test_queue_timeout_exception_type_exists():
     assert issubclass(QueueTimeout, Exception)
+
+
+# --- Issue #60 audit fixes: negative controls and concurrency (P0/P1) ---
+
+
+def test_strict_mode_rejects_unfingerprinted_model_and_zero_vram():
+    rc = ResidencyController(budget_mib=2048, ttl_seconds=300, queue_maxsize=4, strict=True)
+    rc.register_model_fingerprint("known", "fp-1")
+    with pytest.raises(UnauthorizedTransition):
+        rc.dispatch(request_id="q", session_id="s", workload="w", model="unknown", execute=lambda: "x", vram_mib=10)
+    with pytest.raises(LeaseDenied):
+        rc.dispatch(request_id="q", session_id="s", workload="w", model="known", execute=lambda: "x", vram_mib=0)
+    # P0-03 non-strict compatibility: zero vram still skips the lease
+    rc2 = ResidencyController(budget_mib=2048, ttl_seconds=300, queue_maxsize=4)
+    assert rc2.dispatch(request_id="q", session_id="s", workload="w", model="m", execute=lambda: "x") == "x"
+
+
+def test_dispatch_transition_requires_one_time_approval():
+    rc = ResidencyController(budget_mib=2048, ttl_seconds=300, queue_maxsize=4)
+    assert rc.dispatch(request_id="r1", session_id="s", workload="w", model="mA", execute=lambda: "a") == "a"
+    assert rc.resident_model == "mA"
+    # unapproved switch rejected (P1-03)
+    with pytest.raises(TransitionDenied):
+        rc.dispatch(request_id="r2", session_id="s", workload="w", model="mB", execute=lambda: "b")
+    # approved switch consumed exactly once; replay of the same approval denied
+    rc.transitions.authorize(frm="mA", to="mB", approver="az", reason="planned", request_id="r2")
+    assert rc.dispatch(request_id="r2", session_id="s", workload="w", model="mB", execute=lambda: "b") == "b"
+    assert rc.resident_model == "mB"
+    with pytest.raises(TransitionDenied):
+        rc.dispatch(request_id="r3", session_id="s", workload="w", model="mA", execute=lambda: "a")
+    # unrelated approval (different request id) cannot be consumed
+    rc.transitions.authorize(frm="mB", to="mA", approver="az", reason="x", request_id="other")
+    with pytest.raises(TransitionDenied):
+        rc.dispatch(request_id="r4", session_id="s", workload="w", model="mA", execute=lambda: "a")
+
+
+def test_dispatch_uses_bounded_queue_with_retry_and_single_execution():
+    calls = []
+
+    def execute():
+        calls.append(1)
+        return "ok"
+
+    rc = ResidencyController(budget_mib=100, ttl_seconds=5, queue_maxsize=2, max_admission_retries=2)
+    # occupy the exclusive lease so the first admission is denied, then free it
+    holder = rc.leases.acquire("other", 10, owner="holder")
+    result = None
+
+    def release_soon():
+        import time as _t
+
+        _t.sleep(0.05)
+        rc.leases.release(holder.token, owner="holder")
+
+    threading.Thread(target=release_soon).start()
+    result = rc.dispatch(
+        request_id="q",
+        session_id="s",
+        workload="w",
+        model="m",
+        execute=execute,
+        vram_mib=10,
+        lease_wait_seconds=2,
+    )
+    assert result == "ok"
+    assert calls == [1]  # P1-06: execute ran exactly once despite admission retries
+    assert rc.leases.active == {}
+    assert rc.queue.items == []  # P1-02: admission cleaned up
+
+
+def test_dispatch_queue_deadline_and_cancellation_cleanup():
+    rc = ResidencyController(budget_mib=10, ttl_seconds=5, queue_maxsize=2, max_admission_retries=0)
+    holder = rc.leases.acquire("other", 10, owner="holder")
+    with pytest.raises(LeaseWaitTimeout):
+        rc.dispatch(
+            request_id="q",
+            session_id="s",
+            workload="w",
+            model="m",
+            execute=lambda: "x",
+            vram_mib=5,
+            lease_wait_seconds=0.02,
+        )
+    assert rc.queue.items == []  # cancelled/expired item removed
+    rc.leases.release(holder.token, owner="holder")
+
+    rc2 = ResidencyController(budget_mib=10, ttl_seconds=5, queue_maxsize=2, max_admission_retries=0)
+    holder2 = rc2.leases.acquire("other", 10, owner="holder")
+    tok = CancellationToken()
+
+    def cancel_soon():
+        import time as _t
+
+        _t.sleep(0.03)
+        tok.cancel()
+
+    threading.Thread(target=cancel_soon).start()
+    with pytest.raises((RequestCancelled, LeaseWaitTimeout)):
+        rc2.dispatch(
+            request_id="q",
+            session_id="s",
+            workload="w",
+            model="m",
+            execute=lambda: "x",
+            token=tok,
+            vram_mib=5,
+            lease_wait_seconds=1,
+        )
+    assert rc2.queue.items == []
+    rc2.leases.release(holder2.token, owner="holder")
+
+
+def test_lease_held_while_execution_runs_and_released_after():
+    rc = ResidencyController(budget_mib=1024, ttl_seconds=30, queue_maxsize=2)
+    observed = {}
+
+    def execute():
+        observed["active_during"] = len(rc.leases.active)
+        return "x"
+
+    rc.dispatch(request_id="q", session_id="s", workload="w", model="m", execute=execute, vram_mib=64)
+    assert observed["active_during"] == 1  # P1-01: protection held during the call
+    assert rc.leases.active == {}
+
+
+def test_drain_gate_and_active_accounting_are_atomic():
+    rc = ResidencyController(budget_mib=1024, ttl_seconds=30, queue_maxsize=2)
+    started = threading.Event()
+    proceed = threading.Event()
+
+    def execute():
+        started.set()
+        proceed.wait(2)
+        return "x"
+
+    t = threading.Thread(
+        target=lambda: rc.dispatch(request_id="q", session_id="s", workload="w", model="m", execute=execute, vram_mib=8)
+    )
+    t.start()
+    assert started.wait(2)
+    rc.begin_drain()
+    with pytest.raises(DrainTimeout):
+        rc.dispatch(request_id="q2", session_id="s", workload="w", model="m", execute=lambda: "x")
+    # P1-05: the in-flight request is counted, so drain waits instead of racing
+    drained = threading.Event()
+
+    def drain():
+        rc.drain(timeout_seconds=2, poll_seconds=0.01)
+        drained.set()
+
+    threading.Thread(target=drain).start()
+    assert not drained.wait(0.05)
+    proceed.set()
+    t.join(2)
+    assert drained.wait(2)

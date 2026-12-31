@@ -218,6 +218,8 @@ _RESIDENCY_KEYS = {
     "aliases",
     "model_fingerprints",
     "vram_mib",
+    "enforce",
+    "max_admission_retries",
 }
 
 
@@ -228,12 +230,20 @@ def _residency_controller(config: Any) -> tuple[ResidencyController, int]:
     unknown = set(config) - _RESIDENCY_KEYS
     if unknown:
         raise RuntimeConfigError(f"unknown model_residency settings: {sorted(unknown)}")
+    enforce = config.get("enforce", False)
+    if not isinstance(enforce, bool):
+        raise RuntimeConfigError("model_residency.enforce must be a boolean")
+    max_retries = config.get("max_admission_retries", 2)
+    if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+        raise RuntimeConfigError("model_residency.max_admission_retries must be a non-negative integer")
     controller = ResidencyController(
         budget_mib=int(config.get("budget_mib", 16384)),
         ttl_seconds=float(config.get("ttl_seconds", 3600)),
         queue_maxsize=int(config.get("queue_maxsize", 8)),
         breaker_threshold=int(config.get("breaker_threshold", 5)),
         breaker_cooldown_seconds=float(config.get("breaker_cooldown_seconds", 60)),
+        strict=enforce,
+        max_admission_retries=max_retries,
     )
     fingerprints = config.get("model_fingerprints", {})
     if not isinstance(fingerprints, Mapping):
@@ -260,6 +270,10 @@ def _residency_controller(config: Any) -> tuple[ResidencyController, int]:
     vram = config.get("vram_mib", 0)
     if isinstance(vram, bool) or not isinstance(vram, int) or vram < 0:
         raise RuntimeConfigError("model_residency.vram_mib must be a non-negative integer")
+    if enforce and vram < 1:
+        # P0-03 (Issue #60): a zero reservation would bypass GPU lease
+        # acquisition entirely; enforced production paths must reserve VRAM.
+        raise RuntimeConfigError("model_residency.vram_mib must be >= 1 when enforce is true")
     return controller, vram
 
 
@@ -328,6 +342,15 @@ def build_executable_application(
             cost_resolver=_response_cost,
         )
         residency = config.get("model_residency")
+        if residency is None and config.get("require_model_residency", False):
+            # P0-01 (Issue #60): protected production paths fail closed when
+            # the residency section is absent; non-production compatibility
+            # (unguarded backend) stays available only when explicitly not
+            # required via require_model_residency: false.
+            raise RuntimeConfigError(
+                "require_model_residency is set but model_residency is absent; "
+                "protected production paths must not run unguarded"
+            )
         if residency is not None:
             residency_controller, residency_vram = _residency_controller(residency)
             guarded_backend: ModelBackend = ResidencyGuardedModelBackend(

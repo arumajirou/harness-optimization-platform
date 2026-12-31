@@ -47,8 +47,12 @@ class ResidencyGuardedModelBackend:
     ) -> None:
         self._backend = backend
         self._controller = controller
-        self._workload = workload_resolver or (lambda _model: "default")
-        self._session = session_resolver or (lambda _model: "default-session")
+        # P1-04 (Issue #60): never invent session/workload attribution. The
+        # explicit ``unattributed`` sentinel marks missing production context
+        # instead of a fabricated identity; real resolvers must be injected
+        # from the production request context (session/task/request ids).
+        self._workload = workload_resolver or (lambda _model: "unattributed")
+        self._session = session_resolver or (lambda _model: "unattributed")
         self._request_counter = 0
         self._request_id_factory = request_id_factory
         self._vram_mib = vram_mib
@@ -69,6 +73,16 @@ class ResidencyGuardedModelBackend:
         *,
         token: CancellationToken | None = None,
     ) -> ModelResponse:
+        """Guarded generation.
+
+        Cancellation (P1-01): the token is enforced at every admission
+        boundary (pre-dispatch, queue admission, pre-execution). The
+        ``ModelBackend`` port's ``generate(prompt, model_ref)`` offers no
+        in-flight cancellation hook, so a backend call already started runs
+        to completion — and the GPU lease is held until it returns (the
+        controller releases it only after ``execute`` finishes), never while
+        a cancelled request is still executing on the backend.
+        """
         controller = self._controller
         request_id = self._next_request_id(model_ref)
         workload = self._workload(model_ref)

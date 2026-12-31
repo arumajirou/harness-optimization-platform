@@ -209,6 +209,7 @@ class _QueueItem:
     enqueued_at: float
     deadline: float | None
     served: int = 0
+    request_id: str | None = None
 
 
 class BoundedModelQueue:
@@ -218,6 +219,11 @@ class BoundedModelQueue:
     the model that has been served least, breaking ties by earliest enqueue.
     Items past their deadline are dropped with a ``QUEUE_TIMEOUT`` event
     instead of being served late.
+
+    Request-bound admission (Issue #60 P1-02): items may carry a
+    ``request_id``; :meth:`admit` blocks (bounded by the item deadline or
+    token cancellation) until the item is the fair-choice one, and
+    :meth:`cancel` removes a request's item for cleanup.
     """
 
     def __init__(self, maxsize: int, clock: Clock = _monotonic) -> None:
@@ -232,12 +238,52 @@ class BoundedModelQueue:
     def __len__(self) -> int:
         return len(self._items)
 
-    def enqueue(self, model: str, deadline: float | None = None) -> None:
+    def enqueue(self, model: str, deadline: float | None = None, request_id: str | None = None) -> None:
         if len(self._items) >= self._max:
             ev = ViolationEvent(Violation.QUEUE_OVERFLOW, f"queue full ({self._max}); refused {model}", self._clock())
             self.events.append(ev)
             raise QueueOverflow(str(ev))
-        self._items.append(_QueueItem(model=model, enqueued_at=self._clock(), deadline=deadline))
+        self._items.append(
+            _QueueItem(model=model, enqueued_at=self._clock(), deadline=deadline, request_id=request_id)
+        )
+
+    def _find(self, request_id: str) -> _QueueItem | None:
+        for item in self._items:
+            if item.request_id == request_id:
+                return item
+        return None
+
+    def cancel(self, request_id: str) -> bool:
+        """Remove a request's queued item (cancellation / failure cleanup)."""
+        item = self._find(request_id)
+        if item is None:
+            return False
+        self._items.remove(item)
+        return True
+
+    def admit(self, request_id: str, *, token: CancellationToken | None = None, poll_seconds: float = 0.01) -> str:
+        """Wait until ``request_id``'s item is the fair choice, then serve it.
+
+        Raises :class:`QueueTimeout` when the item expires or leaves the
+        queue, and :class:`RequestCancelled` (removing the item) when the
+        token is cancelled while waiting.
+        """
+        while True:
+            self._drop_expired()
+            if token is not None and token.cancelled:
+                self.cancel(request_id)
+                raise RequestCancelled(f"{request_id} cancelled while queued")
+            if self._find(request_id) is None:
+                raise QueueTimeout(f"{request_id} left the queue without being served")
+            best = min(
+                self._items,
+                key=lambda it: (self._served_per_model.get(it.model, 0), it.enqueued_at),
+            )
+            if best.request_id == request_id:
+                self._items.remove(best)
+                self._served_per_model[best.model] = self._served_per_model.get(best.model, 0) + 1
+                return best.model
+            time.sleep(poll_seconds)
 
     def _drop_expired(self) -> None:
         now = self._clock()
@@ -560,7 +606,11 @@ class ResidencyController:
         breaker_cooldown_seconds: float = 60.0,
         default_queue_deadline_seconds: float | None = None,
         default_lease_wait_seconds: float | None = None,
+        strict: bool = False,
+        max_admission_retries: int = 2,
     ) -> None:
+        if max_admission_retries < 0:
+            raise ValueError("max_admission_retries must be >= 0")
         self.guard = ModelResidencyGuard(clock=clock)
         self.affinity = ModelAffinity()
         self.attribution = RequestAttribution(clock=clock)
@@ -573,10 +623,24 @@ class ResidencyController:
         self._clock = clock
         self._default_queue_deadline = default_queue_deadline_seconds
         self._default_lease_wait = default_lease_wait_seconds
+        self._strict = strict
+        self._max_admission_retries = max_admission_retries
         self._draining = False
         self._active_requests = 0
+        self._resident: str | None = None
         self._lock = threading.RLock()
         self.events_extra: list[ViolationEvent] = []
+
+    @property
+    def resident_model(self) -> str | None:
+        with self._lock:
+            return self._resident
+
+    def set_resident(self, model: str) -> None:
+        """Declare the model currently loaded in production at bootstrap."""
+        with self._lock:
+            self.guard.authorize_load(model)
+            self._resident = model
 
     # -- aliases with effective-configuration fingerprints (Issue #60 item 4) --
 
@@ -588,13 +652,22 @@ class ResidencyController:
     def register_alias(self, alias: str, canonical: str, fingerprint: str | None = None) -> None:
         """Declare that ``alias`` is served by ``canonical`` (explicit only).
 
-        Fail-closed: if the canonical model has a registered fingerprint and
-        the alias supplies a different one (or none while canonical has one),
-        the alias is rejected — identical adapter bytes alone never establish
-        identical effective configurations.
+        Fail-closed (Issue #60 P0-04): the canonical model must have a
+        registered verified fingerprint, and the alias must match it (or omit
+        it, inheriting the canonical one). An alias without a verified
+        canonical identity is rejected — identical adapter bytes alone never
+        establish identical effective configurations.
         """
         canonical_fp = self._fingerprints.get(canonical)
-        if canonical_fp is not None and (fingerprint is None or fingerprint != canonical_fp):
+        if canonical_fp is None:
+            ev = ViolationEvent(
+                Violation.ALIAS_FINGERPRINT_MISMATCH,
+                f"alias {alias} -> {canonical} rejected: canonical has no verified fingerprint",
+                self._clock(),
+            )
+            self.events_extra.append(ev)
+            raise AliasMismatch(str(ev))
+        if fingerprint is not None and fingerprint != canonical_fp:
             ev = ViolationEvent(
                 Violation.ALIAS_FINGERPRINT_MISMATCH,
                 f"alias {alias} -> {canonical} fingerprint mismatch",
@@ -602,7 +675,7 @@ class ResidencyController:
             )
             self.events_extra.append(ev)
             raise AliasMismatch(str(ev))
-        self._aliases[alias] = (canonical, fingerprint)
+        self._aliases[alias] = (canonical, canonical_fp)
 
     def resolve_alias(self, model: str) -> str:
         entry = self._aliases.get(model)
@@ -614,9 +687,9 @@ class ResidencyController:
             return False
         canonical, alias_fp = entry
         canonical_fp = self._fingerprints.get(canonical)
-        if canonical_fp is None:
-            return alias_fp == fingerprint
-        return canonical_fp == (fingerprint or alias_fp or canonical_fp) and alias_fp == canonical_fp
+        if canonical_fp is None or alias_fp != canonical_fp:
+            return False
+        return fingerprint is None or fingerprint == canonical_fp
 
     # -- guarded dispatch (production request path entry point) --
 
@@ -632,39 +705,103 @@ class ResidencyController:
         vram_mib: int = 0,
         lease_wait_seconds: float | None = None,
     ) -> T:
-        """Run ``execute`` under full residency control; reject, never substitute."""
-        if self._draining:
-            raise DrainTimeout("controller is draining; new requests rejected")
+        """Run ``execute`` under full residency control; reject, never substitute.
+
+        Issue #60 gaps closed here:
+        - P0-03: strict mode rejects zero/missing VRAM reservation.
+        - P0-04/P1-03: a model switch away from the resident model requires a
+          pending one-time approval (replays/expired/unrelated denied).
+        - P1-02: GPU admission travels through the bounded fair queue with
+          deadlines, cancellation and cleanup.
+        - P1-05: drain gate and active-request accounting are atomic.
+        - P1-06: bounded retries apply to admission only — ``execute`` is
+          never re-run, so retries cannot duplicate backend execution.
+        """
+        resolved = self.resolve_alias(model)
+        if self._strict:
+            if vram_mib <= 0:
+                raise LeaseDenied("strict residency requires a positive vram_mib reservation")
+            if resolved not in self._fingerprints:
+                raise UnauthorizedTransition(
+                    f"model {resolved} has no verified canonical fingerprint (strict mode)"
+                )
         if token is not None:
             token.check()
-        resolved = self.resolve_alias(model)
-        self.attribution.attribute(request_id=request_id, session_id=session_id, workload=workload, model=resolved)
-        target = self.affinity.resolve(workload, resolved)
-        if target != resolved:  # fail-closed: affinity raised or aliased differently
-            raise UnauthorizedTransition(f"resolved model changed mid-dispatch: {resolved} -> {target}")
-        self.breaker.guard()
-        wait = self._default_lease_wait if lease_wait_seconds is None else lease_wait_seconds
+        # P1-05: drain gate + active accounting under one lock hold.
+        with self._lock:
+            if self._draining:
+                raise DrainTimeout("controller is draining; new requests rejected")
+            self._active_requests += 1
         lease = None
-        if vram_mib > 0:
-            lease = self.leases.acquire(resolved, vram_mib, owner=request_id, wait_seconds=wait)
         try:
+            self.attribution.attribute(
+                request_id=request_id, session_id=session_id, workload=workload, model=resolved
+            )
+            # P1-03: authorized, one-time, request-bound transition validation.
+            with self._lock:
+                resident = self._resident
+            if resident is not None and resident != resolved:
+                self.transitions.consume(request_id, resident, resolved)
+                self.guard.authorize_unload(resident)
+                self.guard.authorize_load(resolved)
+                with self._lock:
+                    self._resident = resolved
+            target = self.affinity.resolve(workload, resolved)
+            if target != resolved:  # fail-closed: affinity raised or aliased differently
+                raise UnauthorizedTransition(f"resolved model changed mid-dispatch: {resolved} -> {target}")
+            self.breaker.guard()
+            wait = self._default_lease_wait if lease_wait_seconds is None else lease_wait_seconds
+            if vram_mib > 0:
+                lease = self._acquire_admission(resolved, vram_mib, request_id, token, wait)
             if token is not None:
                 token.check()
-            with self._lock:
-                self._active_requests += 1
-            try:
-                result = execute()
-            finally:
-                with self._lock:
-                    self._active_requests -= 1
+            result = execute()
             self.breaker.record_success()
+            with self._lock:
+                if self._resident is None:
+                    self._resident = resolved
+                    self.guard.authorize_load(resolved)
             return result
         except Exception:
             self.breaker.record_failure()
             raise
         finally:
+            with self._lock:
+                self._active_requests -= 1
             if lease is not None:
                 self.leases.release(lease.token, owner=request_id)
+
+    def _acquire_admission(
+        self,
+        model: str,
+        vram_mib: int,
+        request_id: str,
+        token: CancellationToken | None,
+        wait: float | None,
+    ) -> Lease:
+        """Bounded-queue admission then exclusive lease (P1-02 + P1-06).
+
+        Retries cover admission (queue/lease) only; ``execute`` runs at most
+        once per dispatch, so a retry can never duplicate backend execution
+        or perform an unauthorized model transition.
+        """
+        attempts = 0
+        while True:
+            if token is not None and token.cancelled:
+                raise RequestCancelled(f"{request_id} cancelled before admission")
+            try:
+                deadline = None if wait is None else self._clock() + wait
+                self.queue.enqueue(model, deadline=deadline, request_id=request_id)
+                try:
+                    self.queue.admit(request_id, token=token)
+                except BaseException:
+                    self.queue.cancel(request_id)
+                    raise
+                return self.leases.acquire(model, vram_mib, owner=request_id, wait_seconds=wait)
+            except (LeaseDenied, LeaseWaitTimeout, QueueTimeout):
+                attempts += 1
+                if attempts > self._max_admission_retries:
+                    raise
 
     # -- drain / rollback orchestration --
 

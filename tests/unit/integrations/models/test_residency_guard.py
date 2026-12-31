@@ -35,7 +35,7 @@ def test_unauthorized_model_is_rejected_not_substituted():
     backend = FakeModelBackend()
     rc = _controller()
     rc.affinity.bind("default", "designated-model")
-    guarded = ResidencyGuardedModelBackend(backend, rc)
+    guarded = ResidencyGuardedModelBackend(backend, rc, workload_resolver=lambda _m: "default")
     with pytest.raises(ModelBackendError) as exc_info:
         guarded.generate("prompt", "intruder-model")
     assert "unauthorized" in str(exc_info.value).lower()
@@ -65,6 +65,7 @@ def test_cancellation_prevents_backend_call():
 def test_alias_resolution_uses_canonical_for_attribution():
     backend = FakeModelBackend()
     rc = _controller()
+    rc.register_model_fingerprint("canonical-id", "fp-1")
     rc.register_alias("legacy-id", "canonical-id")
     guarded = ResidencyGuardedModelBackend(backend, rc)
     guarded.generate("prompt", "legacy-id")
