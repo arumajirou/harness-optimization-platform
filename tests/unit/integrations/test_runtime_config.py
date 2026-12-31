@@ -180,3 +180,62 @@ def test_runtime_config_preserves_model_backend_options_without_connecting(tmp_p
     assert isinstance(application.runner, ModelBackendRunner)
     assert application.runner.capabilities().supports(frozenset({CAP_REASONING_SETTINGS}))
     store.close()
+
+
+def test_runtime_config_wraps_model_backend_with_residency_guard(tmp_path) -> None:
+    from optimizer_platform.integrations.models.residency_guard import (
+        ResidencyGuardedModelBackend,
+    )
+
+    config = _config(tmp_path)
+    config["executor"] = "model_backend"
+    config["model_backend"] = {"base_url": "http://127.0.0.1:8080/v1", "timeout": 2, "api_key_env": None}
+    config["model_residency"] = {
+        "budget_mib": 15000,
+        "ttl_seconds": 600,
+        "queue_maxsize": 4,
+        "bindings": {"default": "mock-model"},
+        "aliases": {"legacy-id": "mock-model"},
+        "model_fingerprints": {"mock-model": "fp-1"},
+        "vram_mib": 8192,
+    }
+    path = _write(tmp_path, config)
+    store = SqliteStore(tmp_path / "residency-runtime.sqlite")
+    store.create_experiment(
+        experiment_id="e",
+        baseline={"model_ref": "base"},
+        candidate={"model_ref": "candidate"},
+        budget_limit=10_000_000,
+        quality_floor=0.5,
+        tolerance=0.0,
+        min_samples=2,
+        baseline_quality=1.0,
+        candidate_quality=1.0,
+    )
+    application = build_executable_application(store, "e", load_runtime_config(path))
+    assert isinstance(application.runner, ModelBackendRunner)
+    assert isinstance(application.runner._backend, ResidencyGuardedModelBackend)
+    store.close()
+
+
+def test_runtime_config_rejects_unknown_residency_settings(tmp_path) -> None:
+    config = _config(tmp_path)
+    config["executor"] = "model_backend"
+    config["model_backend"] = {"base_url": "http://127.0.0.1:8080/v1", "timeout": 2, "api_key_env": None}
+    config["model_residency"] = {"budget_mib": 100, "quiet_mode": True}
+    path = _write(tmp_path, config)
+    store = SqliteStore(tmp_path / "residency-bad.sqlite")
+    store.create_experiment(
+        experiment_id="e",
+        baseline={"model_ref": "base"},
+        candidate={"model_ref": "candidate"},
+        budget_limit=10_000_000,
+        quality_floor=0.5,
+        tolerance=0.0,
+        min_samples=2,
+        baseline_quality=1.0,
+        candidate_quality=1.0,
+    )
+    with pytest.raises(RuntimeConfigError, match="unknown model_residency"):
+        build_executable_application(store, "e", load_runtime_config(path))
+    store.close()
