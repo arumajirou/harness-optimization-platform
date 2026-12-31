@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "AdapterSpec": {
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "scale": {
+          "exclusiveMinimum": 0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "scale"
+      ],
+      "title": "AdapterSpec",
+      "type": "object"
+    },
+    "EngineIdentity": {
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "sha256"
+      ],
+      "title": "EngineIdentity",
+      "type": "object"
+    },
+    "ResourceEstimate": {
+      "properties": {
+        "startup_timeout_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Startup Timeout Seconds",
+          "type": "number"
+        },
+        "vram_mib": {
+          "exclusiveMinimum": 0,
+          "title": "Vram Mib",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vram_mib",
+        "startup_timeout_seconds"
+      ],
+      "title": "ResourceEstimate",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "adapters": {
+      "items": {
+        "$ref": "#/$defs/AdapterSpec"
+      },
+      "title": "Adapters",
+      "type": "array"
+    },
+    "argv_fingerprint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Argv Fingerprint",
+      "type": "string"
+    },
+    "base_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Base Sha256",
+      "type": "string"
+    },
+    "context_tokens": {
+      "exclusiveMinimum": 0,
+      "title": "Context Tokens",
+      "type": "integer"
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineIdentity"
+    },
+    "kv_cache": {
+      "minLength": 1,
+      "title": "Kv Cache",
+      "type": "string"
+    },
+    "model_id": {
+      "minLength": 1,
+      "title": "Model Id",
+      "type": "string"
+    },
+    "quantization": {
+      "minLength": 1,
+      "title": "Quantization",
+      "type": "string"
+    },
+    "resource": {
+      "$ref": "#/$defs/ResourceEstimate"
+    }
+  },
+  "required": [
+    "model_id",
+    "base_sha256",
+    "engine",
+    "quantization",
+    "context_tokens",
+    "kv_cache",
+    "argv_fingerprint",
+    "resource"
+  ],
+  "title": "ModelSpec",
+  "type": "object"
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenCode router - never owns model worker units (ADR-RH-003)
+# No BindsTo/PartOf/Requires/Wants on model-worker@: a router restart
+# MUST NOT terminate healthy model workers.
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/opencode-router
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
