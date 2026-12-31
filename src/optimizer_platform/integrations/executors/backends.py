@@ -20,6 +20,7 @@ import os
 import shlex
 import signal
 import subprocess
+import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping, Sequence
@@ -155,7 +156,13 @@ def _run_argv(
     timeout_seconds: float,
     env: Mapping[str, str] | None,
     input_text: str | None,
+    marks: dict[str, tuple[int, int]] | None = None,
 ) -> tuple[int | None, bytes, bytes, bool]:
+    def _mark(name: str, start: int) -> None:
+        if marks is not None:
+            marks[name] = (start, _mono_ns())
+
+    start = _mono_ns()
     process = subprocess.Popen(
         argv,
         cwd=cwd,
@@ -165,7 +172,9 @@ def _run_argv(
         stderr=subprocess.PIPE,
         start_new_session=True,
     )
+    _mark("process_create", start)
     timed_out = False
+    start = _mono_ns()
     try:
         stdout, stderr = process.communicate(
             input=input_text.encode("utf-8") if input_text is not None else None,
@@ -174,8 +183,14 @@ def _run_argv(
     except subprocess.TimeoutExpired:
         timed_out = True
         _kill_group(process)
+        start = _mono_ns()
         stdout, stderr = process.communicate()
+    _mark("command_exec", start)
     return process.returncode, stdout or b"", stderr or b"", timed_out
+
+
+def _mono_ns() -> int:
+    return time.monotonic_ns()
 
 
 def _kill_group(process: subprocess.Popen[bytes]) -> None:
@@ -214,9 +229,13 @@ def execute(
     env: Mapping[str, str] | None = None,
     input_text: str | None = None,
     bash_env: str | None = None,
+    marks: dict[str, tuple[int, int]] | None = None,
 ) -> ExecOutcome:
     """Run ``command`` under ``backend`` preserving semantics."""
+    start = _mono_ns()
     argv = build_argv(backend, command)
+    if marks is not None:
+        marks["argv_build"] = (start, _mono_ns())
     child_env = _child_env(backend, env, bash_env)
     if backend is ExecutionBackend.BASH_CLEAN:
         # env -i guarantees nothing leaks even if caller env is None
@@ -233,9 +252,13 @@ def execute(
         timeout_seconds=timeout_seconds,
         env=child_env,
         input_text=input_text,
+        marks=marks,
     )
+    start = _mono_ns()
     stdout = stdout_b.decode("utf-8", errors="replace")
     stderr = stderr_b.decode("utf-8", errors="replace")
+    if marks is not None:
+        marks["output_capture"] = (start, _mono_ns())
     exit_codes: tuple[int, ...] | None = None
     if backend is ExecutionBackend.BATCH:
         assert isinstance(command, (list, tuple))
