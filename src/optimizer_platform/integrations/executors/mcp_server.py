@@ -204,12 +204,16 @@ def handle_message(
 def _call_execute(
     executor: AdaptiveExecutor, arguments: Mapping[str, Any], correlation_id: str
 ) -> dict[str, Any]:
+    if "command" not in arguments:
+        raise ValueError("adaptive_execute requires 'command' (argv array)")
     command = arguments["command"]
     if isinstance(command, str):
         raise TypeError("adaptive_execute requires an argv array, not a shell string")
     task_timeout = (
         float(arguments["timeout_seconds"]) if "timeout_seconds" in arguments else None
     )
+    if "cwd" not in arguments:
+        raise ValueError("adaptive_execute requires 'cwd'")
     cwd = str(arguments["cwd"])
     _check_cwd(cwd)
     report = executor.run(
@@ -240,6 +244,8 @@ def _call_execute(
 def _call_batch(
     executor: AdaptiveExecutor, arguments: Mapping[str, Any], correlation_id: str
 ) -> dict[str, Any]:
+    if "tasks" not in arguments:
+        raise ValueError("adaptive_batch requires 'tasks' (non-empty array)")
     raw_tasks = arguments["tasks"]
     if not isinstance(raw_tasks, Sequence) or not raw_tasks:
         raise ValueError("adaptive_batch requires a non-empty tasks array")
@@ -257,6 +263,8 @@ def _call_batch(
         )
     policy = executor.policy
     max_concurrency = int(arguments.get("max_concurrency", policy.max_concurrency))
+    if "cwd" not in arguments:
+        raise ValueError("adaptive_batch requires 'cwd'")
     cwd = str(arguments["cwd"])
     _check_cwd(cwd)
     batch_executor = AdaptiveExecutor(

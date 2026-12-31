@@ -346,6 +346,39 @@ def test_unknown_tool_and_method_errors(tmp_path: Path):
         _terminate(proc)
 
 
+def test_missing_required_params_report_invalid_params(tmp_path: Path):
+    """Regression (cycle J live probe): required args must surface as JSON-RPC
+    invalid params (-32602) with actionable messages, never as
+    '-32603 internal error: <KeyError>' (KeyError str() is just the key)."""
+    proc = _spawn(tmp_path / "tel-params.jsonl")
+    buffer: list[bytes] = [b""]
+    try:
+        _request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, buffer=buffer)
+        cases = [
+            (2, "adaptive_execute", {"command": ["true"]}),          # missing cwd
+            (3, "adaptive_execute", {"cwd": str(tmp_path)}),         # missing command
+            (4, "adaptive_batch", {"cwd": str(tmp_path)}),           # missing tasks
+            (5, "adaptive_batch", {"tasks": [{"id": "a", "command": ["true"]}]}),  # missing cwd
+        ]
+        for req_id, tool, args in cases:
+            r = _request(
+                proc,
+                {
+                    "jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+                    "params": {"name": tool, "arguments": args},
+                },
+                buffer=buffer,
+            )
+            assert "error" in r, f"{tool} with args {sorted(args)} should error"
+            assert r["error"]["code"] == -32602, f"{tool}: got {r['error']}"
+            assert "internal error" not in r["error"]["message"]
+        # server survives and still answers
+        r = _request(proc, {"jsonrpc": "2.0", "id": 9, "method": "tools/list"}, buffer=buffer)
+        assert "result" in r
+    finally:
+        _terminate(proc)
+
+
 # ---------------------------------------------------------------------------
 # deadlock-regression suite (incident 2026-12-31): bounded reads, EOF,
 # partial messages, wrong IDs, delayed responses, child crashes

@@ -22,7 +22,7 @@ src/optimizer_platform/integrations/executors/
   consumers.py          opencode/hermes/codex/dsh detection + honest
                         BLOCKED classification + fallback plans
 scripts/benchmark_adaptive_executor.py   phase A–D benchmark
-tests/unit/integrations/executors/       69 tests
+tests/unit/integrations/executors/       118 tests (incl. 20 MCP contract)
 ```
 
 ## Hard rules enforced by tests
@@ -63,12 +63,33 @@ Evidence: `~/.local/state/adaptive-executor-20261231-094755/benchmark-adaptive-e
   (different machine state, same order); non-login ~1.2–4.9 ms matches
   the 1.209 ms baseline.
 
+## MCP server (stdio JSON-RPC) — live-verified schema
+
+`src/optimizer_platform/integrations/executors/mcp_server.py` exposes two
+tools over stdio JSON-RPC (protocol `2024-11-05`/`2025-03-26`). Schema
+verified against the **live server** on 2026-12-31 (cycle J), not assumed:
+
+- `adaptive_execute` — properties: `command` (argv array, required),
+  `cwd` (string, **required**), `timeout_seconds` (number, optional).
+  A raw shell string is rejected with `-32602`. Missing required
+  parameters report `-32602` with an actionable message (never a
+  `-32603` KeyError leak).
+- `adaptive_batch` — properties: `tasks` (array of
+  `{id, command, depends_on?, writer?}`, `id`+`command` required;
+  required), `cwd` (string, **required**), `max_concurrency` (integer,
+  optional; defaults to the policy bound ≤8). Dependency order is
+  respected; writers serialize.
+
+Timeout kills the whole child process group; after server shutdown no
+orphan children remain (verified with `sleep 5` probe). Telemetry emits
+one record per call (`consumer=mcp`) with correlation/trace IDs.
+
 ## Consumer integration status (honest)
 
 | consumer | installed | shell-exec integration |
 |---|---|---|
 | opencode v2.6.5 | yes | BLOCKED — no verified native hook; external wrapper fallback |
-| hermes v1.1.2 | yes | BLOCKED for shell-exec; `-m/--provider` routing NATIVE (verified) |
+| hermes v1.1.2 | yes | shell-exec BLOCKED for native tool override; MCP tools VERIFIED live (handshake/tools-list/execute/batch/timeout/error/cleanup); terminal provider plugin registered via CURRENT (non-deprecated) `register_terminal_environment_provider` at pinned `f152a407` |
 | codex-cli 0.180.0 | yes | BLOCKED — no verified native hook |
 | dsh 0.1.0-rc.7 | yes | BLOCKED — no verified native hook |
 
