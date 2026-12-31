@@ -153,3 +153,6 @@ curl -s http://127.0.0.1:19091/v1/chat/completions -H 'Content-Type: application
 - **experience_memory chmod 修正**: campaign ブランチ 39fab7a に.commit(main/#57 にも同一バグ、cherry-pick 推奨)。本 PR ブランチには持ち込まない(最小差分原則、CI は ubuntu で green)。
 ### 10.4 マージ要求への注記
 - PR #58: CI green(d6616d6 時点)+ 本スライスの追加 commit は push 権限待ち。ライブ受入(再起動永続性/推論/ストリーミング/ツール呼び/キャンセル/vision/セッション復旧)は GPU 専用窓で未実行 = BLOCKED 記録維持。
+
+## 11. ライブ受入(swap-free、2026-12-31c)
+エンジンが本オーケストレータの推論基盤(lora-opt loaded)であるため、**ロード済みモデル ID のみ**で実施(スワップ 0、エンジン非停止、loaded 不変を 3 回確認)。結果: プロバイダ解決/エージェント初期化(main+profile)/送信 model ID 完全一致/テキスト推論/ストリーミング(エンジン層 SSE 16 chunks)/ツール呼び出し(/etc/hostname 実値一致)/API 層キャンセル(切断後もエンジン健全)/破綻セッション復旧(resume 1秒、init のみ)= **検証済み 7**、実モデル選択 GUI 操作=**部分検証**(キャプチャ不可+スワップ事故リスク)、Vision=**ブロック**(エンジン --vision 無、HTTP 400 明示)、再起動時永続=**データ層検証済み・アプリ再起動保留**(ランチャー BeeLlama preflight 17201 死ポート + ユーザーインスタンス稼働中)。matrix swift-lora: hermes_inference/runtime_identity/streaming=VERIFIED 昇格(`var/runs/gateway-20261231c/acceptance-matrix-live.json`)。発見: opencode catalog の lora-opt tool_call=false はライブと矛盾(正典は非改変、判断待ち)。Phase 4(76-config)は exclusive 強制不可のため未開始(§9.5  Blocker 1 に統合)。
