@@ -78,3 +78,15 @@ CHECKPOINT.md（v1.0→cycle 2→R3 節）、RUN_LOG.md（var/）。復旧: work
 
 ## 18. 残作業と次手順
 承認ゲート解除後のみ: GPU bench（GPU_BENCH_PLAN.md）、lease 本番統合（GPU_LEASE_MIGRATION.md）、Gateway 修復適用（GATEWAY_RECOVERY.md 案 B）、Agent 配線（DEPLOYMENT_PLAN.md）。コード側残作業なし。
+
+## PR #69 autonomous repair — current acceptance state
+
+Status: PARTIALLY_VERIFIED pending commit, normal fast-forward push, remote readback, and automatic PR CI readback. Final independent Judge: P0/P1 none; P2 residuals recorded. Initial SHA: `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`; local branch remains `design/remediation-20270101`; remote branch target is `feat/runtime-reliability-20270101`.
+
+All 33 inline PR review comments were read, plus three additional independent findings (switch authorization replay/wiring and forged heartbeat token). Findings are recorded in `FINDINGS_REGISTER.csv`. Confirmed implementation defects received regression tests and RED/GREEN evidence. Fixed denominator is 42 tasks (six phase tasks plus 36 findings); 34 currently count as VERIFIED. Evidence task statuses are in `TASK_DAG.json`.
+
+Latest full CPU suite: 1409 passed, 5 skipped, 3 warnings, exit 0, 109.29 s. Changed-scope Ruff/mypy pass. Repo-wide Ruff fails on 215 repository findings; repo-wide mypy fails on 112 errors in 19 files. Gitleaks changed scopes clean; dependency audit unavailable. GPU/CUDA NOT_RUN.
+
+Runtime integration is not established: the modules are tested library code with no verified OpenCode, Hermes, Basalt/router, or production auth call path. llama-swap upstream [PR #949](https://github.com/mostlygeek/llama-swap/pull/949) addresses a stop/start process race; it does not provide GPU lease ownership, full model identity, Basalt load confirmation, or local wiring. No production configuration was modified.
+
+Before delivery: record final Judge result; inspect exact changed-file scope; commit only authorized feature work; verify ancestry and push normally (no force); read back remote head, PR head, and automatic CI run IDs. No review thread is to be resolved without evidence.

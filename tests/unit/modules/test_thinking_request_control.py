@@ -28,7 +28,10 @@ def _rec(rid: str, origin: str = "foreground", model: str = "m1", ctx: int = 0, 
 
 
 def _control(pin: PinnedIdentity | None = None) -> RequestControl:
-    return RequestControl(pin_provider=lambda _sid: pin)
+    return RequestControl(
+        pin_provider=lambda _sid: pin,
+        authorization_validator=lambda *_args: True,
+    )
 
 
 def test_tc01_background_duplicate_suppressed():
@@ -91,6 +94,40 @@ def test_tc06_switch_authorization_then_requeue_admits():
     assert [d.request_id for d in admitted] == ["r1"]
     assert admitted[0].kind is DecisionKind.ADMITTED
     assert c.run_admitted() == 1
+
+
+def test_switch_authorization_is_single_use():
+    pin = PinnedIdentity(model_id="plain-192k", context_length=196608)
+    c = _control(pin)
+    c.submit(_rec("r1", origin="background", model="harness-512k", ctx=524288))
+    c.authorize_switch("ses_a", "harness-512k", approved_by="operator", reason="batch job")
+    assert len(c.requeue_deferred("ses_a")) == 1
+    assert c.run_admitted() == 1
+    second = c.submit(_rec("r2", origin="background", model="harness-512k", ctx=524288))
+    assert second.kind is DecisionKind.DEFERRED_UNAUTHORIZED
+
+
+def test_switch_authorization_expires():
+    pin = PinnedIdentity(model_id="plain-192k", context_length=196608)
+    clock = [0.0]
+    c = RequestControl(
+        pin_provider=lambda _sid: pin,
+        authorization_validator=lambda *_args: True,
+        clock=lambda: clock[0],
+    )
+    c.submit(_rec("r1", origin="background", model="harness-512k", ctx=524288))
+    c.authorize_switch("ses_a", "harness-512k", approved_by="operator", reason="batch", ttl_s=5)
+    clock[0] = 6.0
+    assert c.requeue_deferred("ses_a") == []
+
+
+def test_switch_authorization_requires_authenticated_issuer():
+    c = RequestControl(
+        pin_provider=lambda _sid: PinnedIdentity("plain-192k", 196608),
+        authorization_validator=lambda *_args: False,
+    )
+    with pytest.raises(PermissionError):
+        c.authorize_switch("ses_a", "harness-512k", "operator", "reason")
 
 
 def test_tc07_unknown_origin_fail_open_admitted():

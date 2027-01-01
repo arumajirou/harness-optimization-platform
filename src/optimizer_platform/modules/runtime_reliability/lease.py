@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import fcntl
 import json
+import math
 import os
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Protocol
@@ -41,6 +44,25 @@ class LeaseRecord:
     expires_at: float
     generation: int = 0
     acquired_at: float | None = None
+    holder_token: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.owner, str) or not self.owner:
+            raise ValueError("lease owner must be a non-empty string")
+        if type(self.pid) is not int or self.pid <= 0:
+            raise ValueError("lease pid must be a positive integer")
+        if not isinstance(self.start_time, str) or not isinstance(self.boot_id, str):
+            raise TypeError("lease process identity fields must be strings")
+        if type(self.expires_at) not in (int, float) or not math.isfinite(self.expires_at):
+            raise ValueError("lease expiry must be a finite number")
+        if type(self.generation) is not int or self.generation < 0:
+            raise ValueError("lease generation must be a non-negative integer")
+        if self.acquired_at is not None and (
+            type(self.acquired_at) not in (int, float) or not math.isfinite(self.acquired_at)
+        ):
+            raise ValueError("lease acquired_at must be a finite number or null")
+        if not isinstance(self.holder_token, str):
+            raise TypeError("lease holder token must be a string")
 
 
 class ProcInfo(Protocol):
@@ -74,15 +96,22 @@ def _default_holder_probe(rec: LeaseRecord) -> bool:
     Judges the recorded (pid, start_time, boot_id), NOT the caller: a live
     holder of an expired lease must block takeover. /proc starttime (stat
     field 22) is compared so PID reuse is detected (judge Major-1)."""
-    if rec.boot_id != _current_boot_id():
+    boot_id = _current_boot_id()
+    if not boot_id:
+        return True  # unable to establish boot identity: fail closed
+    if not rec.boot_id:
+        return True  # a blank recorded boot id cannot prove the process is gone
+    if rec.boot_id != boot_id:
         return False
     try:
         stat = Path(f"/proc/{rec.pid}/stat").read_text()
-    except OSError:
+    except FileNotFoundError:
         return False
+    except OSError:
+        return True  # permission/I/O uncertainty is not proof of process exit
     starttime = _parse_starttime(stat)
     if starttime is None:
-        return False
+        return True
     return str(starttime) == str(rec.start_time)
 
 
@@ -100,76 +129,47 @@ class GPULeaseManager:
         self.ttl_s = ttl_s
         self.clock = clock
         self.holder_probe = holder_probe or _default_holder_probe
+        self._authority: GPULeaseAuthority | None = None
+        self._current: LeaseRecord | None = None
 
     def acquire(self, owner: str) -> LeaseRecord:
-        rec = self._read_record()
-        now = self.clock()
-        if rec is not None and rec.boot_id == self._boot():
-            if rec.expires_at > now:
-                if rec.owner == owner:
-                    return self._write(
-                        LeaseRecord(owner, self._pid(), self.proc.start, self._boot(), now + self.ttl_s)
-                    )
-                raise LeaseHeldError(f"lease held by {rec.owner}")
-            # expired same-boot: the RECORDED process identity decides. A live
-            # holder (even of an expired lease, even a different owner) blocks
-            # takeover; only a confirmed-gone identity allows reclaim (Major-1).
-            if self.holder_probe(rec):
-                raise PidReusedError(
-                    "lease expired but recorded process identity still alive; "
-                    "refusing takeover (pid-reuse risk)"
-                )
-        # No record, same-boot record expired with holder confirmed gone, or a
-        # record from a previous boot (its processes cannot exist on this boot):
-        # write fresh.
-        return self._write(
-            LeaseRecord(owner, self._pid(), self.proc.start, self._boot(), now + self.ttl_s)
+        if self._authority is not None and self._current is not None:
+            if self._current.owner != owner:
+                raise LeaseHeldError(f"lease held by {self._current.owner}")
+            self._current = self._authority.heartbeat(self._current)
+            return self._current
+        authority = GPULeaseAuthority(
+            self.path, proc=self.proc, ttl_s=self.ttl_s,
+            clock=self.clock, holder_probe=self.holder_probe,
         )
+        record = authority.acquire(owner, timeout_s=0.0)
+        self._authority = authority
+        self._current = record
+        return record
 
     def heartbeat(self, rec: LeaseRecord) -> LeaseRecord:
-        if rec.owner is None:
-            raise LeaseError("empty owner")
-        cur = self._read_record()
-        if cur is None:
-            raise LeaseError("no current lease record to heartbeat; re-acquire first")
-        if cur.owner != rec.owner or cur.pid != rec.pid:
-            raise LeaseError(
-                f"lease ownership changed under us (current: {cur.owner}/pid {cur.pid})"
-            )
-        return self._write(
-            LeaseRecord(rec.owner, rec.pid, rec.start_time, rec.boot_id, self.clock() + self.ttl_s)
-        )
+        if self._authority is None:
+            raise LeaseError("no held lease authority; re-acquire first")
+        self._current = self._authority.heartbeat(rec)
+        return self._current
 
     def release(self, rec: LeaseRecord) -> None:
-        cur = self._read_record()
-        if cur is not None and cur.owner == rec.owner and cur.pid == rec.pid:
-            self.path.unlink(missing_ok=True)
+        if self._authority is None:
+            return
+        authority = self._authority
+        authority.release(rec)
+        self._authority = None
+        self._current = None
 
-    # internals ---------------------------------------------------------
-    def _pid(self) -> int:
-        return os.getpid()
-
-    def _boot(self) -> str:
-        # boot_id preferred; older ProcInfo objects expose .boot
-        return getattr(self.proc, "boot_id", None) or getattr(self.proc, "boot", "")
-
-    def _write(self, rec: LeaseRecord) -> LeaseRecord:
-        tmp = self.path.with_suffix(".lease.tmp")
-        tmp.write_text(json.dumps(rec.__dict__, sort_keys=True))
-        os.replace(tmp, self.path)
-        return rec
-
-    def _read_record(self) -> LeaseRecord | None:
-        try:
-            raw = self.path.read_text()
-        except FileNotFoundError:
-            return None
-        try:
-            d = json.loads(raw)
-            return LeaseRecord(**d)
-        except (json.JSONDecodeError, TypeError) as exc:
-            raise LeaseCorruptError(f"lock file unreadable: {exc}") from exc
-
+    @staticmethod
+    def _same_holder(cur: LeaseRecord, supplied: LeaseRecord) -> bool:
+        return (
+            cur.owner == supplied.owner
+            and cur.pid == supplied.pid
+            and cur.start_time == supplied.start_time
+            and cur.boot_id == supplied.boot_id
+            and cur.holder_token == supplied.holder_token
+        )
 
 class GPULeaseAuthority:
     """Single GPU Lease Authority: kernel flock exclusivity + JSON record.
@@ -194,81 +194,112 @@ class GPULeaseAuthority:
         self.clock = clock
         self.holder_probe = holder_probe or _default_holder_probe
         self._handle: IO[str] | None = None
+        self._lock = threading.RLock()
+
+    @contextmanager
+    def validated_guard(self, rec: object) -> Iterator[bool]:
+        """Keep authority operations serialized while a protected action runs."""
+        with self._lock:
+            yield self.validate(rec)
 
     def acquire(self, owner: str, timeout_s: float = 30.0, poll_s: float = 0.05) -> LeaseRecord:
-        if self._handle is not None:
-            raise LeaseError("authority already holds a handle; release first")
-        deadline = self.clock() + timeout_s
-        fh = self.path.open("a+", encoding="utf-8")
-        while True:
+        with self._lock:
+            if self._handle is not None:
+                raise LeaseError("authority already holds a handle; release first")
+            deadline = self.clock() + timeout_s
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if self.clock() >= deadline:
-                    fh.close()
-                    raise LeaseHeldError(f"lease held by another process: {self.path}")
-                time.sleep(poll_s)
-        self._handle = fh
-        try:
-            now = self.clock()
-            rec = self._read_lenient()
-            # contradiction guard: record claims a live unexpired holder, yet the
-            # flock was free for us -> record lies; fail closed (pid-reuse risk).
-            if rec is not None and rec.expires_at > now and self.holder_probe(rec):
-                raise PidReusedError(
-                    "record claims a live holder while flock was acquirable; fail-closed"
+                fd = os.open(
+                    self.path,
+                    os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+                    0o600,
                 )
-            gen = (
-                rec.generation + 1
-                if rec is not None and rec.boot_id == self._boot() and rec.generation
-                else 1
-            )
+            except OSError as exc:
+                raise LeaseError(f"cannot safely open GPU lease: {exc}") from exc
+            fh = os.fdopen(fd, "a+", encoding="utf-8")
+            while True:
+                try:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if self.clock() >= deadline:
+                        fh.close()
+                        raise LeaseHeldError(f"lease held by another process: {self.path}")
+                    time.sleep(poll_s)
+            self._handle = fh
+            try:
+                now = self.clock()
+                rec = self._read_lenient()
+                # A live same-boot holder blocks takeover even after TTL expiry.
+                # An unexpired live record with a free flock is contradictory too.
+                if rec is not None and rec.boot_id == self._boot() and self.holder_probe(rec):
+                    raise PidReusedError(
+                        "recorded same-boot process is alive while flock was acquirable; fail-closed"
+                    )
+                gen = (
+                    rec.generation + 1
+                    if rec is not None and rec.boot_id == self._boot() and rec.generation
+                    else 1
+                )
+                new = LeaseRecord(
+                    owner, os.getpid(), self.proc.start, self._boot(),
+                    now + self.ttl_s, generation=gen, acquired_at=now,
+                    holder_token=os.urandom(16).hex(),
+                )
+                self._write_record(new)
+                return new
+            except BaseException:
+                self._close()
+                raise
+
+    def heartbeat(self, rec: LeaseRecord) -> LeaseRecord:
+        with self._lock:
+            if self._handle is None:
+                raise LeaseError("no authority handle; acquire first")
+            cur = self._read_lenient()
+            if (
+                cur is None
+                or not GPULeaseManager._same_holder(cur, rec)
+                or cur.generation != rec.generation
+            ):
+                raise LeaseError("heartbeat refused: record ownership/generation mismatch")
             new = LeaseRecord(
-                owner, os.getpid(), self.proc.start, self._boot(),
-                now + self.ttl_s, generation=gen, acquired_at=now,
+                rec.owner, rec.pid, rec.start_time, rec.boot_id,
+                self.clock() + self.ttl_s, generation=rec.generation, acquired_at=rec.acquired_at,
+                holder_token=rec.holder_token,
             )
             self._write_record(new)
             return new
-        except BaseException:
-            self._close()
-            raise
 
-    def heartbeat(self, rec: LeaseRecord) -> LeaseRecord:
-        if self._handle is None:
-            raise LeaseError("no authority handle; acquire first")
-        cur = self._read_lenient()
-        if (
-            cur is None
-            or cur.owner != rec.owner
-            or cur.pid != rec.pid
-            or cur.generation != rec.generation
-        ):
-            raise LeaseError("heartbeat refused: record ownership/generation mismatch")
-        new = LeaseRecord(
-            rec.owner, rec.pid, rec.start_time, rec.boot_id,
-            self.clock() + self.ttl_s, generation=rec.generation, acquired_at=rec.acquired_at,
-        )
-        self._write_record(new)
-        return new
+    def validate(self, rec: object) -> bool:
+        with self._lock:
+            """Validate an unload proof against this authority's held flock."""
+            if self._handle is None or not isinstance(rec, LeaseRecord):
+                return False
+            cur = self._read_lenient()
+            return bool(
+                cur is not None
+                and GPULeaseManager._same_holder(cur, rec)
+                and cur.generation == rec.generation
+                and rec.pid == os.getpid()
+                and rec.start_time == self.proc.start
+                and rec.boot_id == self._boot()
+            )
 
     def release(self, rec: LeaseRecord) -> None:
-        if self._handle is None:
-            raise LeaseError("no authority handle; release requires acquire")
-        cur = self._read_lenient()
-        if cur is None or cur.owner != rec.owner or cur.pid != rec.pid:
-            raise LeaseError("release refused: not the current record owner (fail-closed)")
-        try:
-            # judge round-2 N3: truncate via the held handle instead of unlink —
-            # unlink-while-flock-held lets a racer create a NEW inode at the same
-            # path (flock-on-unlinked-file antipattern). Truncate keeps the inode;
-            # the flock dies with _close() right after.
-            self._handle.seek(0)
-            self._handle.truncate()
-            self._handle.flush()
-            os.fsync(self._handle.fileno())
-        finally:
-            self._close()
+        with self._lock:
+            if self._handle is None:
+                raise LeaseError("no authority handle; release requires acquire")
+            cur = self._read_lenient()
+            if cur is None or not GPULeaseManager._same_holder(cur, rec) or cur.generation != rec.generation:
+                raise LeaseError("release refused: not the current record owner (fail-closed)")
+            try:
+                # Truncate the held inode before closing the flock.
+                self._handle.seek(0)
+                self._handle.truncate()
+                self._handle.flush()
+                os.fsync(self._handle.fileno())
+            finally:
+                self._close()
 
     # audit (read-only) ---------------------------------------------------
     @staticmethod
@@ -331,10 +362,16 @@ class GPULeaseAuthority:
         return getattr(self.proc, "boot_id", None) or getattr(self.proc, "boot", "")
 
     def _read_lenient(self) -> LeaseRecord | None:
-        try:
-            raw = self.path.read_text()
-        except FileNotFoundError:
-            return None
+        if self._handle is not None:
+            self._handle.seek(0)
+            raw = self._handle.read()
+        else:
+            try:
+                fd = os.open(self.path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            except FileNotFoundError:
+                return None
+            with os.fdopen(fd, "r", encoding="utf-8") as fh:
+                raw = fh.read()
         if not raw.strip():
             return None  # freshly created (a+) file: no record yet
         try:
@@ -345,7 +382,7 @@ class GPULeaseAuthority:
             return None  # legacy/foreign record (e.g. loto-harness released_at): informational
         try:
             return LeaseRecord(**d)
-        except TypeError as exc:
+        except (TypeError, ValueError) as exc:
             raise LeaseCorruptError(f"lease record schema invalid: {exc}") from exc
 
     def _write_record(self, rec: LeaseRecord) -> None:

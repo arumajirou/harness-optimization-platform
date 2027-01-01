@@ -36,3 +36,15 @@
 ## 最終判定
 
 **Independent Judge 累積: P0/P1 未解決ゼロ（R1 の Major-1 は R2 で真修復確認、R2 の Minor 5 は R3 で全件確認済み）。Final Acceptance 進行可。**
+
+## PR #69 final review continuation — 2027-01-01
+
+The read-only Judge initially reported P0 none, P1 lease release racing guarded unload, and P2 caller-overridable boot sequence, evidence trust-anchor limits, and unconnected production paths. The unload race was reproduced RED and repaired with an authority RLock plus a validated guard held through the unload callback; Judge independently confirmed the concurrent-release regression passes.
+
+Judge then independently reproduced a forged heartbeat record overwriting the on-disk holder token (P2). A new regression failed before repair and passed after heartbeat began checking the full holder identity and generation. Final independent recheck after that last fix is pending; do not mark the independent-judge task fully verified until its result is appended.
+
+Current known residuals: P2 custom boot-order override; P2 external trust anchor for evidence; production wiring/authenticator absent. Arbitrary synchronous boot-check cancellation remains unimplemented. No production or GPU activity.
+
+### Final Judge result after heartbeat fix
+
+Read-only recheck: **PARTIALLY_VERIFIED**. P0 none; P1 none. P2 remains for caller-overridable boot order, external evidence trust anchor/inventory, and missing production wiring/authenticator. Judge verified the forged-token heartbeat rejects while the original lease remains valid/releasable; concurrency guard serializes release through unload. Focused suite: 112 passed, exit 0. GPU and production operations not run.

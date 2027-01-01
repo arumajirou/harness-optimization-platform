@@ -58,3 +58,21 @@ Base: origin/main `a46bac6d9d2965a5df8f32bc0430c0bdd7463ca1` (隔離 worktree /m
 - Hermes: `desktop-state --no-network` でmain 1 + named profiles 16、resolvable 17/17。静的解決のみでlive inference/livenessは未検証。
 - GPU安全ゲート: nvidia-smi読取でBasalt PID 3243928 が15138 MiB、GPU全体15186/16303 MiB使用。T-G2〜T-G10は **NOT_RUN**。モデル/adapter/driver/serviceの変更なし。
 - 新Independent Judge: **PARTIALLY_VERIFIED**、P1 findings 5。対象はreadiness実接続、llama-swap adapter欠如、lease monitor/Basalt統合欠如、one-time authorization欠如、control-plane/thinking production wiring欠如。GPUと本番切替は未実施。
+
+
+## PR #69 acceptance continuation — 2027-01-01
+
+Base/local branch: `design/remediation-20270101` at `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`; remote feature branch initially matched. Source/test changes are staged for final review; do not rename/switch the local branch. Repair cycles used: 2 of maximum 3.
+
+TDD evidence:
+- Added regressions before repairs for lease authority ownership, same-ID request tracking, persistence failure/concurrent writers, path/symlink safety, evidence truncation/path escape, idempotency bounds/concurrency, boot retry/order, identity/endpoint reconciliation, auth replay/expiry, signal parse failures, unload/release race, and forged heartbeat token.
+- Confirmed RED for the unload/release race and forged heartbeat token. Both now pass. Latest focused runtime + thinking-control suite before the final heartbeat patch was 111 passed; runtime-only after heartbeat patch was 99 passed.
+- Latest full CPU suite after all code changes: 1409 passed, 5 skipped, 3 existing unknown-marker warnings; 109.29 s, exit 0.
+- Changed-scope Ruff and mypy pass. Repository-wide Ruff reports 215 existing findings; repository-wide mypy reports 112 errors across 19 files. `pip-audit` is unavailable.
+- Gitleaks found no secrets in changed source, evidence docs, or changed tests. GPU status: NOT_RUN.
+
+Independent Judge previously found P0/P1 none after the unload mutex fix, then independently exposed heartbeat token mismatch (P2); a regression was RED then GREEN. Final Judge reread after this exact fix is pending and must be recorded before delivery.
+
+Residual design limits: caller-supplied boot order can override the canonical default; a valid partial manifest deletion or joint evidence+manifest rewrite needs an external immutable/signed trust anchor; arbitrary synchronous boot callbacks cannot be safely cancelled. Production call paths and auth adapters remain unconnected. No production config or service was modified.
+
+Final Judge recheck completed: P0/P1 none; P2 boot-order override, evidence anchor, and production wiring remain. Focused runtime + thinking-control suite: 112 passed, exit 0.

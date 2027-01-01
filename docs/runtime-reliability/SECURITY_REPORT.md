@@ -10,3 +10,12 @@
 - Untrusted configuration: reconciliation は検出と提案のみ; 設定変更の適用は明示承認必須 (by design 未実装)。
 - Audit tampering: evidence.py の SHA256SUMS manifest で tamper/missing を検証 (テスト新規)。
 - 未実行 (記録): auditd ルール導入 (候補のみ)、実 GPU 競合テスト (承認ゲート)。
+
+
+## PR #69 security verification — 2027-01-01
+
+Changed source, changed test files, and `docs/runtime-reliability` were scanned with Gitleaks; all three scans exited 0 with no leaks. Earlier whole-tests scan reported three existing synthetic fixture findings; changed test files scan clean. `uv lock --check` exited 0. `pip-audit` is unavailable, so dependency vulnerability audit is not verified.
+
+Confirmed repairs include no-follow lease opens, held-descriptor reads, unique atomic persistence/evidence output, path traversal and symlink rejection for manifest members, full lease holder identity/token checks, serialized same-process authority operations, and admission held closed across guarded unload. No production configuration, service, database, model, or GPU was touched.
+
+Remaining limits: manifest integrity is relative to a mutable manifest; independently authenticating joint evidence+manifest alterations or valid partial manifest truncation requires a trusted external inventory/signature. Synchronous callback timeout/cancellation is not implemented because safely terminating arbitrary Python callbacks is not supported. Production authentication and runtime integration are absent.

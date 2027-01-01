@@ -14,6 +14,7 @@ Pure domain logic: no SDK, DB, GPU or network dependencies.
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -80,12 +81,20 @@ class RequestControl:
     def __init__(
         self,
         pin_provider: Callable[[str], PinnedIdentity | None] | None = None,
+        authorization_validator: Callable[[str, str, str, str], bool] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        authorization_ttl_s: float = 60.0,
     ) -> None:
+        if authorization_ttl_s <= 0:
+            raise ValueError("authorization_ttl_s must be positive")
         self._lock = threading.RLock()
         self._pin_provider = pin_provider or (lambda _sid: None)
+        self._authorization_validator = authorization_validator
+        self._clock = clock
+        self._authorization_ttl_s = authorization_ttl_s
         self._entries: dict[str, _Entry] = {}
         self._order: list[str] = []
-        self._authorizations: set[tuple[str, str]] = set()
+        self._authorizations: dict[tuple[str, str], float] = {}
 
     # -- helpers ---------------------------------------------------------------
 
@@ -107,8 +116,9 @@ class RequestControl:
                 return entry
         return None
 
-    def _authorized(self, session_id: str, model_id: str) -> bool:
-        return (session_id, model_id) in self._authorizations
+    def _consume_authorization(self, session_id: str, model_id: str) -> bool:
+        expires_at = self._authorizations.pop((session_id, model_id), None)
+        return expires_at is not None and self._clock() <= expires_at
 
     # -- public API ------------------------------------------------------------
 
@@ -146,7 +156,7 @@ class RequestControl:
                         rec.model_id != pin.model_id
                         or rec.context_length_required > pin.context_length
                     )
-                    if mismatch and not self._authorized(rec.session_id, rec.model_id):
+                    if mismatch and not self._consume_authorization(rec.session_id, rec.model_id):
                         decision = AdmissionDecision(
                             rec.request_id,
                             DecisionKind.DEFERRED_UNAUTHORIZED,
@@ -210,15 +220,26 @@ class RequestControl:
             return entry.status
 
     def authorize_switch(
-        self, session_id: str, model_id: str, approved_by: str, reason: str
+        self,
+        session_id: str,
+        model_id: str,
+        approved_by: str,
+        reason: str,
+        ttl_s: float | None = None,
     ) -> None:
-        """Explicit switch authorization — mirrors guard escalation discipline."""
+        """Mint a one-time, expiring authorization through an authenticated boundary."""
         if not str(approved_by).strip() or not str(reason).strip():
             raise ValueError(
                 "switch authorization requires non-empty approved_by and reason"
             )
+        validator = self._authorization_validator
+        if validator is None or not validator(session_id, model_id, approved_by, reason):
+            raise PermissionError("switch authorization was not authenticated")
+        lifetime = self._authorization_ttl_s if ttl_s is None else ttl_s
+        if lifetime <= 0:
+            raise ValueError("switch authorization ttl_s must be positive")
         with self._lock:
-            self._authorizations.add((session_id, model_id))
+            self._authorizations[(session_id, model_id)] = self._clock() + lifetime
 
     def deferred_ids(self) -> list[str]:
         with self._lock:
@@ -234,7 +255,7 @@ class RequestControl:
                 entry = self._entries[rid]
                 if entry.status != "deferred" or entry.record.session_id != session_id:
                     continue
-                if self._authorized(session_id, entry.record.model_id):
+                if self._consume_authorization(session_id, entry.record.model_id):
                     entry.status = "pending"
                     entry.decision = AdmissionDecision(
                         rid,

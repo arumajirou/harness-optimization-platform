@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from .identity import ModelIdentity
+from .identity import IdentityMismatch, ModelIdentity, assert_identity_match
 
 
 @dataclass(frozen=True)
@@ -33,6 +36,11 @@ def detect_drift(
     opencode_model: str,
     router_models: list[dict],
     loaded_identity: ModelIdentity,
+    expected_router_endpoint: str | None = None,
+    hermes_endpoint: str | None = None,
+    opencode_endpoint: str | None = None,
+    client_identities: dict[str, ModelIdentity] | None = None,
+    router_identities: list[ModelIdentity] | None = None,
 ) -> list[DriftFinding]:
     findings: list[DriftFinding] = []
     if hermes_context != loaded_identity.context_window:
@@ -50,6 +58,17 @@ def detect_drift(
                     f"{client} default {model} != loaded {loaded_identity.model_id}",
                 )
             )
+    if expected_router_endpoint is not None:
+        for client, endpoint in (("hermes", hermes_endpoint), ("opencode", opencode_endpoint)):
+            if endpoint is not None and endpoint.rstrip("/") != expected_router_endpoint.rstrip("/"):
+                findings.append(
+                    DriftFinding("endpoint_mismatch", f"{client} endpoint {endpoint} != expected {expected_router_endpoint}")
+                )
+    for client, identity in (client_identities or {}).items():
+        try:
+            assert_identity_match(identity, loaded_identity)
+        except IdentityMismatch as exc:
+            findings.append(DriftFinding("client_identity_mismatch", f"{client}: {', '.join(exc.fields)}"))
     router_ids = {m.get("id") for m in router_models}
     if loaded_identity.model_id not in router_ids:
         findings.append(
@@ -58,6 +77,13 @@ def detect_drift(
                 f"loaded {loaded_identity.model_id} absent from router catalogue",
             )
         )
+    for index, identity in enumerate(router_identities or []):
+        try:
+            assert_identity_match(identity, loaded_identity)
+        except IdentityMismatch as exc:
+            findings.append(
+                DriftFinding("router_identity_mismatch", f"router[{index}]: {', '.join(exc.fields)}")
+            )
     return findings
 
 
@@ -77,12 +103,28 @@ def propose_fix(
         raise ValueError(f"backup_dir {backup_dir} escapes original config parent {parent}")
     backup_dir.mkdir(parents=True, exist_ok=True)
     original_text = original_config.read_text()
-    backup_path = backup_dir / (original_config.name + ".bak-reliability")
-    backup_path.write_text(original_text)
-    candidate_path = backup_dir / (original_config.name + ".candidate")
-    candidate_path.write_text(json.dumps(candidate, indent=2, sort_keys=True))
+    unique = uuid.uuid4().hex
+    backup_path = backup_dir / f"{original_config.name}.{unique}.bak-reliability"
+    candidate_path = backup_dir / f"{original_config.name}.{unique}.candidate"
+    _write_immutable(backup_path, original_text)
+    _write_immutable(candidate_path, json.dumps(candidate, indent=2, sort_keys=True))
     return FixProposal(
         backup_path=backup_path,
         backup_sha256=_sha256_text(original_text),
         candidate_path=candidate_path,
     )
+
+
+def _write_immutable(path: Path, text: str) -> None:
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            os.fchmod(fh.fileno(), 0o600)
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        # link is an atomic create-if-absent; it never follows a destination symlink.
+        os.link(tmp_name, path, follow_symlinks=False)
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
