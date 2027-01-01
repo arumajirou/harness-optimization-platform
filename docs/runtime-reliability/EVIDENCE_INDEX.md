@@ -1,0 +1,54 @@
+# EVIDENCE_INDEX — Runtime Reliability Platform (UATEP v1.3)
+
+証跡の所在・取得方法・完全性検証手順の一覧。ハッシュの正本は `SHA256SUMS`（本ディレクトリ）。
+
+## 1. リポジトリ内証跡 (docs/runtime-reliability/)
+
+| ファイル | 内容 | 検証方法 |
+|---|---|---|
+| 設計・監査文書群 (SPEC/ARCHITECTURE/RCA/SECURITY/PERFORMANCE ほか) | 設計・監査・復旧・テスト報告 | `sha256sum -c SHA256SUMS` |
+| GPU_LEASE_AUDIT.md | ライブ lock 監査実測 (3 判定) | 文書内コマンドの読み取り再実行 |
+| GPU_LEASE_MIGRATION.md | 単一 authority 設計 + BLOCKED 根拠 | 同上 |
+| GATEWAY_RECOVERY.md | 根本原因 (VERIFIED) + 修復候補 (未適用) | journalctl 読み取り |
+| LOAD_UNLOAD_LOOP_REPORT.md | 19214 churn 実測 (18:44-18:47) + 不介入宣言 | ss/journal 読み取り再実行 |
+| TEST_REPORT.md | 61 tests・coverage map・exit code | pytest 再実行 |
+| CHECKPOINT.md / TASK_DAG.json | 進行記録・固定分母進捗率 | 実 diff と照合 |
+| FINDINGS_REGISTER.csv | 全ラウンド所見 12 件 (P0-P3 分類) | Judge 出力と照合 |
+| GPU_BENCH_PLAN.md | GPU ベンチ実行計画 + Manifest (NOT_RUN) | — |
+| INDEPENDENT_JUDGE_FINAL.md / FINAL_ACCEPTANCE_REPORT.md | 最終受入 | Judge 出力原文と照合 |
+
+## 2. Judge 証跡 (セッション外部・読み取り専用)
+
+| ラウンド | HEAD | 出力 | 結果 |
+|---|---|---|---|
+| Round 1 | 71d5de0 | /mnt/e/huggingface/tmp/opencode/rr-judge-output2.txt | PASS_WITH_FINDINGS (Major 1 + Minor 7) |
+| Round 2 | 7dffa3c | /mnt/e/huggingface/tmp/opencode/rr-judge-output3.txt (JUDGE_EXIT=0) | PASS_WITH_FINDINGS (P0/P1=0, Minor 5) |
+| Round 3 | 8fa9e36 | /mnt/e/huggingface/tmp/opencode/rr-judge-output4.txt | [完了後記載] |
+
+プロンプト: rr-judge-prompt-r2.txt / rr-judge-prompt-r3.txt。Judge は実装担当と別セッション・読み取り専用制約。
+
+## 3. 実行ログ
+
+- `var/runs/runtime-reliability-completion-20270101/RUN_LOG.md`（gitignore 配下・参考、コミット対象外）
+
+## 4. Git 証跡
+
+- base origin/main `a46bac6`（不変確認済み）
+- feature branch: 53e7e91 → 71d5de0 → 8d6b4a7 → 7dffa3c → 8fa9e36（fast-forward のみ、force-push なし）
+- PR #69: OPEN / MERGEABLE、head = remote HEAD（readback 一致）
+- canonical checkout `/mnt/e/env/harness/harness-optimization-platform` 非接触
+
+## 5. 完全性検証手順（再現可能）
+
+```bash
+cd docs/runtime-reliability
+sha256sum -c SHA256SUMS                     # 全 entry OK
+uv run --extra dev python -c "from pathlib import Path; from optimizer_platform.modules.runtime_reliability.evidence import verify_manifest; print(verify_manifest(Path('SHA256SUMS')))"   # → []
+```
+
+## 6. 正直記録（未実施・拒否事項）
+
+- GPU 実機テスト/ベンチ: NOT_RUN（承認ゲート・保護スタック無停止必須）→ GPU_BENCH_PLAN.md
+- 本番移行 (lease 統合・Gateway unit 適用・Agent 配線): BLOCKED（承認ゲート）
+- dependency audit (pip-audit): TOOL_UNAVAILABLE（未インストール）
+- check_docs.py: exit 1 — missing 6 件は docs/adr・docs/superpowers の base 系譜既存負債（ミッション文書外）

@@ -28,7 +28,7 @@ Base: origin/main `a46bac6d9d2965a5df8f32bc0430c0bdd7463ca1` (隔離 worktree /m
 - audit 実装修正: 0 バイト file (生 flock) を corrupt-record と誤判定 → 空=レコードなし に修正 + 回帰テスト。
 - 証跡文書: GPU_LEASE_AUDIT.md (実測 lock テーブル: gpu_0.lock=stale-record-live-holder、delegated-slot=record-without-holder、dedicated gpu.lock=holder-without-record)、GPU_LEASE_MIGRATION.md (単一 authority 設計、本番移行 BLOCKED 根拠)、GATEWAY_RECOVERY.md (ProtectSystem=strict×uv cache 読み取り专用 → os error 30 ×5 → burst cap。修復候选 B 推奨、未適用=承認ゲート)。
 - 検証: full pytest exit 0 / ruff pass / mypy pass (12 files) / gitleaks 0+0。保護スタック (Basalt 3094837:19214、GPU ~97%) 無干渉を確認。
-## Judge Round 2 + 修復サイクル2 (2027-01-01、本コミット)
+## Judge Round 2 + 修復サイクル2 (2027-01-01、8fa9e36)
 - Judge Round 2 (別セッション読み取り専用、HEAD 7dffa3c): **PASS_WITH_FINDINGS — P0/P1 ゼロ**。Round 1 Major-1 真修復確認済み。残: Minor 5 (未修復再指摘 Minor-3 + 新規 N1-N4)。rr-judge-output3.txt。
 - 修復サイクル2 (TDD RED 3 確認 → GREEN 61/61):
   - **N2**: `_default_holder_probe` の /proc stat field-22 パースを純関数 `_parse_starttime` に抽出 + 直接テスト 2 件 (合成データ + 実 self pid の pid-reuse 形状)。
@@ -36,9 +36,14 @@ Base: origin/main `a46bac6d9d2965a5df8f32bc0430c0bdd7463ca1` (隔離 worktree /m
   - **Minor-3 (再指摘)**: RECOVERY_STATE_MACHINE.md の「retry budget で制限」誇張を訂正 — RetryBudget は独立 loopguard、state machine 未配線を明記。
   - **N1**: TEST_REPORT.md 47→61 tests + coverage map (authority 11 + cycle-2 3) 更新。
   - **N4**: GATEWAY_RECOVERY.md port 記述訂正 (提案 config は 2026-08 作成・現行は既に 18471、パス記載)。GPU_LEASE_MIGRATION.md release 表現も truncate に同期。
+## Judge Round 3 + Final Acceptance (2027-01-01、最終コミット)
+- Judge Round 3 (別セッション読み取り専用、HEAD 8fa9e36、rr-judge-output4.txt): **PASS_WITH_FINDINGS — P0/P1 ゼロ・Final Acceptance 進行可**。R2 所見 5 件すべて「確認済み」。新規 3 件 (repo 全体 ruff 215 既存 / check_docs missing 5 件・従来記録 6 は誤記 / tests gitleaks 3 件既存合成 fixture) は記述注記で対応。サイクル上限 3・使用 2。
+- 注: R3 初回起動は 590s ハーネスタイムアウトで中断 → 探索限定プロンプトで再起動完走 (RUN_LOG #20)。
+- 最終文書: INDEPENDENT_JUDGE_FINAL.md / FINAL_ACCEPTANCE_REPORT.md (PARTIALLY_VERIFIED) / TASK_DAG.json (13/18=0.722) / FINDINGS_REGISTER.csv (12 件) / EVIDENCE_INDEX.md / GPU_BENCH_PLAN.md / LOAD_UNLOAD_LOOP_REPORT.md (19214 churn 観察・不介入)。
+- CPU-only microbench: lease acquire+release p50=0.601ms/p95=0.742ms、contingency 排他成立。
 ## 未実行・ゲート待ち (正直記録)
 - GPU 実機テスト/ベンチ (§7 GPU, §8): NOT_RUN — 承認ゲート。
 - Router/llama-swap 本体への lease 組み込み、client 設定の自動修復適用、auditd 導入: 承認ゲート対象 (候補のみ)。
 - GPU lease 本番移行 (Basalt/loto-harness ロック設計変更): BLOCKED — 公式実装確認 + GPU モデル停止を伴う (保護スタック無停止必須)。Gateway unit 編集/restart: 承認ゲート (候选 diff のみ)。
 - 実機 service 再起動: 禁止 (正常稼働中モデル保護 — 調査中 19214 で 192K identity 稼働、VRAM 15.1GB)。
-- 独立 Judge: Round 1 PASS_WITH_FINDINGS (Major 1 + Minor 7) → 修復サイクル1 (8d6b4a7)。Round 2 PASS_WITH_FINDINGS (P0/P1 ゼロ、Minor 5) → 修復サイクル2 (本コミット)。Round 3 (再 judge) を修復後に別セッションで実施。
+- 独立 Judge: Round 1 PASS_WITH_FINDINGS (Major 1 + Minor 7) → サイクル1 (8d6b4a7)。Round 2 PASS_WITH_FINDINGS (P0/P1 ゼロ、Minor 5) → サイクル2 (8fa9e36)。Round 3 PASS_WITH_FINDINGS (P0/P1 ゼロ・進行可) — 完了。
