@@ -7,19 +7,19 @@ A-RT-02,UTEP-R-RT-02,UTEP-T-05,fallback applied with recorded reason when prefer
 A-RT-03,UTEP-R-RT-03,UTEP-T-05,unverified tool rejected for correctness-critical class,unit+integration,evidence/T-05-critical,DESIGN_ONLY
 A-EX-01,UTEP-R-EX-01,UTEP-T-08,policy denial blocks spawn with evidence,integration,evidence/T-08-policy,DESIGN_ONLY
 A-EX-02,UTEP-R-EX-02,UTEP-T-08,100% evidence coverage with hashes bound to output,e2e,evidence/T-08-coverage,DESIGN_ONLY
-A-EX-03,UTEP-R-EX-03,UTEP-T-08,timeout killpg leaves zero surviving children,concurrency,stress suite,evidence/T-08-killpg,DESIGN_ONLY
+A-EX-03,UTEP-R-EX-03,UTEP-T-08,timeout killpg leaves zero surviving children,"concurrency, stress suite",evidence/T-08-killpg,DESIGN_ONLY
 A-EX-04,UTEP-R-EX-04,UTEP-T-08,retry budget enforced; no unbounded retries,unit,evidence/T-08-retries,DESIGN_ONLY
 A-AG-01,UTEP-R-AG-01,UTEP-T-06,per-agent hook E2E or explicit unverified marking,contract,evidence/T-06-hooks,DESIGN_ONLY
 A-AG-02,UTEP-R-AG-02,UTEP-T-06,mandatory vs advisory labels enforced in evidence,contract,evidence/T-06-labels,DESIGN_ONLY
 A-AG-03,UTEP-R-AG-03,UTEP-T-08,privileged op blocked without approval artifact,security,evidence/T-08-approval,DESIGN_ONLY
 A-OP-01,UTEP-R-OP-01,UTEP-T-10,SHA-bound cache; version change invalidates,integration,evidence/T-10-cache,DESIGN_ONLY
 A-OP-02,UTEP-R-OP-02,UTEP-T-11,dependency order preserved; makespan < sequential; no cycles,concurrency,evidence/T-11-dag,DESIGN_ONLY
-A-OP-03,UTEP-R-OP-03,UTEP-T-09,compression never hides errors; raw retained,contract,negative controls,evidence/T-09-compression,DESIGN_ONLY
+A-OP-03,UTEP-R-OP-03,UTEP-T-09,compression never hides errors; raw retained,"contract, negative controls",evidence/T-09-compression,DESIGN_ONLY
 A-SEC-01,UTEP-R-SEC-01,UTEP-T-12,injection/path/secret controls pass negative tests,security,evidence/T-12-security,DESIGN_ONLY
 A-SEC-02,UTEP-R-SEC-02,UTEP-T-12,gate failure stops path with evidence,security,evidence/T-12-gates,DESIGN_ONLY
 A-Q-01,UTEP-R-Q-01,UTEP-T-13,benchmark harness with reps/median/negative controls,benchmark,evidence/T-13-bench,DESIGN_ONLY
 A-Q-02,UTEP-R-Q-02,UTEP-T-13,KPI register fields separated; targets never in actuals,e2e,evidence/T-13-kpi,DESIGN_ONLY
-A-Q-03,UTEP-R-Q-03,UTEP-T-02,RTM 100% coverage; unique IDs; validator green,validation,validate_package.py output,DESIGN_ONLY
+A-Q-03,UTEP-R-Q-03,UTEP-T-02,RTM 100% coverage; unique IDs; validator green,validation,evidence/T-02-rtm,DESIGN_ONLY
 A-NFR-01,UTEP-R-NFR-01,UTEP-T-05,router latency p50<50ms p95<200ms,benchmark,evidence/T-05-latency,DESIGN_ONLY
 A-NFR-02,UTEP-R-NFR-02,UTEP-T-08,overhead <=10% p50 vs direct spawn,benchmark,evidence/T-08-overhead,DESIGN_ONLY
 A-NFR-03,UTEP-R-NFR-03,UTEP-T-08,zero surviving children (stress),concurrency,evidence/T-08-stress,DESIGN_ONLY
@@ -27,7 +27,7 @@ A-NFR-04,UTEP-R-NFR-04,UTEP-T-12,atomic evidence; no partial-valid records,fault
 A-NFR-05,UTEP-R-NFR-05,UTEP-T-12,no secrets in logs/evidence,security+scan,evidence/T-12-redaction,DESIGN_ONLY
 A-NFR-06,UTEP-R-NFR-06,UTEP-T-12,no shell interpolation of untrusted input,security,evidence/T-12-injection,DESIGN_ONLY
 A-NFR-07,UTEP-R-NFR-07,UTEP-T-11,>=60 governed commands/min load,benchmark,evidence/T-11-load,DESIGN_ONLY
-A-NFR-08,UTEP-R-NFR-08,UTEP-T-02,traceability validated; unique IDs,validation,validate_package.py output,DESIGN_ONLY
+A-NFR-08,UTEP-R-NFR-08,UTEP-T-02,traceability validated; unique IDs,validation,evidence/T-02-traceability,DESIGN_ONLY
 A-NFR-09,UTEP-R-NFR-09,UTEP-T-08,structured JSONL events with correlation id,integration,evidence/T-08-events,DESIGN_ONLY
 A-NFR-10,UTEP-R-NFR-10,UTEP-T-04,path handling across configured roots,integration,evidence/T-04-paths,DESIGN_ONLY
 A-NFR-11,UTEP-R-NFR-11,UTEP-T-11,CPU<=8/GPU<=1/writers<=1 enforced,policy tests,evidence/T-11-limits,DESIGN_ONLY

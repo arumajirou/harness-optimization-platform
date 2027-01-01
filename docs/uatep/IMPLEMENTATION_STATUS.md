@@ -11,7 +11,8 @@ Distinction required by mission §14/§15: documentation completion ≠ implemen
 | Execution specs | DESIGN_ONLY | registry/router/agent/hooks/engine/compression/cache/DAG specs |
 | Quality/security docs | DESIGN_ONLY | TEST_STRATEGY, PERF, SECURITY, THREAT_MODEL, FMEA, RECOVERY, OBSERVABILITY |
 | PM artifacts | DESIGN_ONLY | roadmap, task DAG, packet template, RTM, acceptance matrix, risk register, decision register, KPI spec |
-| Schemas + validator | see evidence/VALIDATION_REPORT.md | schemas/, validation/validate_package.py |
+| Schemas + validator | see evidence/VALIDATION_REPORT.md, evidence/VALIDATION_REPORT_V11.md | schemas/, validation/validate_package.py (v1.1), validation/negative_tests.py |
+| v1.1 recursive audit | see audit/ (Phases 0–11 DONE; judge NOT independent) | audit/PHASE0_BASELINE_MANIFEST.md … audit/JUDGE_REPORT.md |
 | Implementation (Phases 3–13) | NOT_RUN | no code written; separate authorization required |
 | Benchmarks/KPI actuals | NOT_RUN | historical values labeled historical only |
 

@@ -17,7 +17,7 @@ Status: DESIGN_ONLY. Documentation existence never completes a phase (mission §
 | 10 | Security & reliability | T-12 | 6 | L | all TM-xx control tests; fault injection | security gate suite green; chain verify job running |
 | 11 | Benchmarking & optimization | T-13 | 7,8,9,10 | L | negative controls mandatory | KPI register actuals filled with measurement_method + sample counts |
 | 12 | End-to-end integration | T-14 | 11 | M | full E2E (agent→evidence→KPI) | E2E evidence on fixed SHA |
-| 13 | Independent acceptance & release readiness | T-15 | 12 | M | independent re-run; KPI-07 sampling | independent acceptance report; DOCUMENTATION vs IMPLEMENTATION VERIFIED classification |
+| 13 | Independent acceptance & release readiness | T-15 | 12 | M | independent re-run; KPI-07 sampling | independent acceptance report; classification separates DOCUMENTATION status from IMPLEMENTATION status (never reported VERIFIED without independent acceptance) |
 
 ## Rules
 
