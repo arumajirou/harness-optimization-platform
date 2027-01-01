@@ -297,6 +297,8 @@ def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str,
     specs = cand.get("providers") or {}
     if isinstance(specs, list) or not specs:
         specs = {str(i): {} for i in cand.get("candidates", [])} if isinstance(cand.get("candidates"), list) else specs
+    if not isinstance(specs, dict):
+        return False
     for spec in specs.values():
         if not isinstance(spec, dict):
             return False

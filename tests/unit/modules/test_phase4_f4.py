@@ -142,10 +142,8 @@ def test_f404_alias_rejected_after_canonical_fingerprint_drift():
 
 # ------------------------------------------------------- F4-05 async overlap
 def _ts_cmd(run_dir: Path, name: str, sleep_s: float = 0.4) -> str:
-    return (
-        f"python3 -c \"import time,sys;open('{run_dir}/{name}.start','w').write(str(time.time()));"
-        f"time.sleep({sleep_s});open('{run_dir}/{name}.end','w').write(str(time.time()))\""
-    )
+    # argv-only probe (RP-03/A-03 allowlist): no shell metacharacters needed
+    return f"python3 -m optimizer_platform.ops_probe ts {run_dir}/{name} {sleep_s}"
 
 
 def test_f405_overlap_span_positive_and_makespan_below_sequential(tmp_path):
@@ -180,7 +178,7 @@ def test_f406_resume_never_duplicates_side_effects(tmp_path):
     run = tmp_path
     marker = run / "a.done"
     cp = run / "cp.json"
-    cmd = f"python3 -c \"open('{marker}','w').write('x')\""
+    cmd = f"python3 -m optimizer_platform.ops_probe touch {marker}"
     tasks = {"a": Task(task_id="a", command=cmd, deadline_s=10),
              "b": Task(task_id="b", deps=("a",), command=cmd, deadline_s=10)}
     sup = Supervisor(checkpoint_path=cp, run_dir=run, repo_root=REPO)
@@ -198,8 +196,7 @@ def test_f406_stop_leaves_no_surviving_children(tmp_path):
     run = tmp_path
     pidfile = run / "child.pid"
     # child writes its pid then sleeps far beyond the task deadline
-    cmd = (f"python3 -c \"import time,os;open('{pidfile}','w').write(str(os.getpid()));"
-           "time.sleep(30)\"")
+    cmd = f"python3 -m optimizer_platform.ops_probe spawn {pidfile}"
     cp = run / "cp.json"
     sup = Supervisor(checkpoint_path=cp, run_dir=run, repo_root=REPO)
     sup.tasks = {"slow": Task(task_id="slow", command=cmd, deadline_s=0.5)}
