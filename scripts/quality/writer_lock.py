@@ -318,16 +318,35 @@ def run_scoped(name: str, lock_dir: Path, timeout: float, cmd_timeout: float | N
         else:
             proc.wait()
             rc = proc.returncode
-        return rc
     finally:
         signal.signal(signal.SIGTERM, old_term)
         signal.signal(signal.SIGINT, old_int)
         proc, pgid = state["proc"], state["pgid"]
         if proc is not None and proc.poll() is None and pgid:
             _terminate_group(proc, pgid)
+        quarantined = False
         if pgid:
-            _count_group(pgid)  # bounded: descendants gone before release
-        release(name, lock_dir, record)
+            # R03: never ignore the descendant count.  Ownership is safe to
+            # check here: the group was created by start_new_session below.
+            # SIGTERM-ignoring descendants get one bounded SIGKILL sweep; if
+            # they still live, the lock is quarantined (NOT released).
+            n = _count_group(pgid)
+            if n:
+                try:
+                    os.killpg(pgid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                n = _count_group(pgid)
+                if n:
+                    quarantined = True
+                    print(f"QUARANTINED {n} descendant(s) still in group {pgid}; "
+                          f"lock held until they exit or are reclaimed out-of-band",
+                          file=sys.stderr, flush=True)
+        if not quarantined:
+            release(name, lock_dir, record)
+        else:
+            rc = 144  # quarantined: lock held, caller must not assume success
+    return rc
 
 
 def main() -> int:

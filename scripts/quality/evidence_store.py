@@ -33,3 +33,12 @@ class EvidenceStore:
         if not f.exists():
             return None
         return json.loads(f.read_text(encoding="utf-8"))["evidence"]
+
+    def verify_or_replay(self, inputs: dict, runner) -> dict:
+        """R07: duplicate hook notification with unchanged inputs replays the
+        stored evidence and runs the verification 0 times; changed inputs run
+        and record."""
+        stored = self.replay(inputs)
+        if stored is not None:
+            return stored
+        return self.record(inputs, runner())

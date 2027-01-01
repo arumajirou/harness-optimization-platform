@@ -67,7 +67,7 @@ def test_send_creates_session_then_prompts_waits_and_reads_reply(server, monkeyp
         ("POST", "/api/experimental/session/ses_test/wait"),
         ("GET", "/api/session/ses_test/message?limit=1&order=desc&type=assistant"),
     ]
-    assert reply == "NEED_PERMISSION: push"
+    assert reply.text == "NEED_PERMISSION: push"
     assert json.loads(_Fake.calls[1][3])["text"] == "fix the tests"
 
 
@@ -84,7 +84,7 @@ def test_password_is_sent_as_basic_auth_and_never_in_the_reply(server, monkeypat
     transport = OpenCodeTransport(server)
     reply = transport.send("x")
     assert all(auth and auth.startswith("Basic ") for _, _, auth, _ in _Fake.calls)
-    assert "secret-value" not in reply and "secret-value" not in repr(transport)
+    assert "secret-value" not in reply.text and "secret-value" not in repr(transport)
 
 
 def test_non_loopback_host_is_refused():
@@ -101,4 +101,4 @@ def test_missing_password_is_an_error_not_a_silent_unauthenticated_call(server, 
 def test_reply_skips_non_text_parts_and_ignores_completion_records(server, monkeypatch):
     monkeypatch.setenv("OPENCODE_SERVER_PASSWORD", "secret-value")
     _Fake.reply_text = "OK"
-    assert OpenCodeTransport(server).send("x") == "OK"
+    assert OpenCodeTransport(server).send("x").text == "OK"

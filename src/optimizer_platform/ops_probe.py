@@ -15,6 +15,12 @@ def main(argv: list[str]) -> int:
     action, path = argv[1], Path(argv[2])
     if action == "touch":
         path.write_text("x")
+    elif action == "flood":
+        n = int(argv[3])
+        sys.stdout.write("x" * n)
+        sys.stdout.flush()
+    elif action == "sleep30":
+        time.sleep(30)
     elif action == "spawn":
         path.write_text(str(os.getpid()))
         time.sleep(30)

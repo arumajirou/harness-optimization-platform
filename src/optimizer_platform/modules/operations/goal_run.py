@@ -14,9 +14,9 @@ The controller has no SDK or network dependency.  The agent turn is injected.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Callable
 
 
 class Decision(str, Enum):
@@ -45,6 +45,27 @@ class TurnOutcome:
 
 
 @dataclass
+class WorkerResponse:
+    """R05: structured worker/adapter termination contract (common to OpenCode,
+    Codex, Claude Code, Hermes paths).  Values the provider does not expose stay
+    UNKNOWN — never fabricated.  ``text`` keeps the legacy str-reply contract."""
+
+    text: str = ""
+    run_id: str = "UNKNOWN"
+    session_id: str = "UNKNOWN"
+    request_id: str = "UNKNOWN"
+    model_id: str = "UNKNOWN"
+    provider_id: str = "UNKNOWN"
+    finish_reason: str = "UNKNOWN"
+    tool_status: str = "UNKNOWN"
+    exit_code: int | None = None
+    timeout: bool = False
+    cancellation: bool = False
+    context_compaction: bool = False
+    usage: dict | None = None
+
+
+@dataclass
 class GoalRun:
     goal: str
     criteria: tuple[Criterion, ...]
@@ -57,6 +78,12 @@ class GoalRun:
     recovering: bool = False
     last_finish_reason: str = "UNKNOWN"
     history: list[tuple[int, Decision, tuple[str, ...]]] = field(default_factory=list)
+    # R02: identity/state fields persisted across checkpoints
+    repo_sha: str = ""
+    failure_signature: str = ""
+    approval_state: str = ""
+    manifest_hash: str = ""
+    evidence_identity: str = ""
 
     def __post_init__(self) -> None:
         self.criteria = tuple(self.criteria)
@@ -126,24 +153,36 @@ PERMISSION_MARKER = "NEED_PERMISSION:"
 
 
 def make_turn(
-    send: Callable[[str], str],
+    send: Callable[[str], object],
     snapshot: Callable[[], str],
     ledger: object | None = None,
     operation: str = "",
     scope: str = "",
     target_sha: str = "",
+    read_only: bool = False,
 ) -> Callable[[str], TurnOutcome]:
     """Adapt one agent session into a turn for drive().
 
-    send: sends a prompt to the agent session and returns its reply (transport injected).
-    snapshot: returns a fingerprint of the work state (e.g. the repository's git status and HEAD).
-    Progress is the change of that fingerprint.  The reply text never counts as progress.
-    A failed send is reported as a failed turn so that drive() retries instead of stopping.
-    When a ledger is given, permission decisions come from the ledger (operation+scope+sha,
-    §5.1) and body-text markers are ignored.
+    send: sends a prompt to the agent session and returns its reply (transport
+    injected; str, dict or WorkerResponse).  snapshot: returns a fingerprint of
+    the work state (e.g. the repository's git status and HEAD).  Progress is
+    the change of that fingerprint.  The reply text never counts as progress.
+    A failed send is reported as a failed turn so that drive() retries instead
+    of stopping.
+
+    R01: when a ledger is given, the approval check runs BEFORE send() — an
+    unapproved/expired/scope-mismatched/sha-mismatched operation never reaches
+    the transport (send call count 0).  Read-only operations are explicitly
+    exempt (read_only=True).  Without a ledger, body text alone never decides
+    approval (§3 T04).
     """
 
     def turn(prompt: str) -> TurnOutcome:
+        # R01: verify BEFORE dispatch; no send on refusal.
+        if (ledger is not None and not read_only
+                and not ledger.authorized(operation, scope, target_sha)):  # type: ignore[attr-defined]
+            return TurnOutcome(progressed=False, needs_permission=True,
+                               finish_reason="NOT_AUTHORIZED")
         before = snapshot()
         try:
             reply = send(prompt)
@@ -152,10 +191,10 @@ def make_turn(
         finish_reason = "UNKNOWN"
         if isinstance(reply, dict):
             finish_reason = str(reply.get("finish_reason", "UNKNOWN"))
-        if ledger is not None:
-            needs_permission = not ledger.authorized(operation, scope, target_sha)  # type: ignore[attr-defined]
-        else:
-            needs_permission = False  # §3: body text alone never decides approval
+        elif reply is not None and not isinstance(reply, str):
+            finish_reason = str(getattr(reply, "finish_reason", "UNKNOWN"))
+        needs_permission = bool(ledger is not None and not read_only
+                                and not ledger.authorized(operation, scope, target_sha))  # type: ignore[attr-defined]
         return TurnOutcome(
             progressed=snapshot() != before,
             needs_permission=needs_permission,

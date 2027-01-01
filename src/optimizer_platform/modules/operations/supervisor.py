@@ -58,6 +58,9 @@ class Task:
     max_retries: int = 2
     deadline_s: float = 300.0
     failed_isolated: bool = False
+    # R06: optional structured worker (adapter path).  Returns a WorkerResponse
+    # (or raises); the supervisor consumes its termination fields, never guesses.
+    worker: Callable[[Task], object] | None = None
 
 
 def _graph_hash(tasks: dict[str, Task]) -> str:
@@ -351,8 +354,11 @@ def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str,
 
 def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65536) -> bool:
     """RP-03/A-03: argv-only (shell=False), sanitized env, killpg on timeout,
-    bounded output. Invalid commands are refused even when bind was bypassed."""
+    R04: output drained through a bounded pump (memory cap enforced DURING the
+    read, not after), whole process group reaped.  Invalid commands are refused
+    even when bind was bypassed."""
     import subprocess
+    import threading
     try:
         argv = _validate_command(command)
     except SupervisorError:
@@ -363,44 +369,93 @@ def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65
                                 stderr=subprocess.PIPE, env=env, start_new_session=True)
     except (OSError, ValueError):
         return False
+
+    total = [0]
+    over = [False]
+
+    def _pump(fd: int) -> None:
+        try:
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    return
+                total[0] += len(chunk)
+                if total[0] > max_output_bytes:
+                    over[0] = True
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)  # cap exceeded: reap the group
+                    except OSError:
+                        pass
+                    return
+        except OSError:
+            return
+
+    threads = [threading.Thread(target=_pump, args=(proc.stdout.fileno(),)),  # type: ignore[union-attr]
+               threading.Thread(target=_pump, args=(proc.stderr.fileno(),))]  # type: ignore[union-attr]
+    for t in threads:
+        t.start()
     try:
-        out, err = proc.communicate(timeout=timeout)
+        rc = proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)  # reap the whole process group
         except (OSError, ProcessLookupError):
             pass
         try:
-            proc.communicate(timeout=5)
-        except (subprocess.TimeoutExpired, OSError, ValueError):
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
             pass
+        for t in threads:
+            t.join(timeout=5)
         return False
     except (OSError, ValueError):
         try:
             proc.kill()
         except (OSError, ValueError):
             pass
+        for t in threads:
+            t.join(timeout=5)
         return False
-    return proc.returncode == 0 and len(out) + len(err) <= max_output_bytes
+    for t in threads:
+        t.join(timeout=5)
+    return rc == 0 and not over[0]
 
 
-async def _run_task(sup: Supervisor, task: Task) -> bool:
-    """§5/§8: executor success AND evidence; bounded deadline, cancellation on timeout."""
-    async def body() -> bool:
+async def _run_task(sup: Supervisor, task: Task) -> tuple[bool, object]:
+    """§5/§8: executor success AND evidence; bounded deadline, cancellation on timeout.
+    R06: returns (ok, WorkerResponse-like) so run_async emits the adapter's real
+    termination fields; exceptions are isolated (§9), never fatal."""
+    from optimizer_platform.modules.operations.goal_run import WorkerResponse
+
+    async def body() -> tuple[bool, object]:
         if task.executor == "validate_provider_candidates":
             provider = "hermes" if "hermes" in task.task_id else "opencode"
             ok = await asyncio.to_thread(validate_provider_candidates,
                                          f"{provider}-provider-candidates-verified.json", sup.run_dir, provider)
-        elif task.command:
+            return ok, WorkerResponse(exit_code=0 if ok else 1,
+                                      finish_reason="OK" if ok else "ERROR",
+                                      provider_id=provider)
+        if task.worker is not None:
+            resp = await asyncio.to_thread(task.worker, task)
+            if not isinstance(resp, WorkerResponse):
+                resp = WorkerResponse(exit_code=0, finish_reason="OK") if resp is True else \
+                    WorkerResponse(exit_code=1, finish_reason="ERROR")
+            ok = resp.exit_code == 0 and not resp.timeout and not resp.cancellation
+            return (ok and all(c() for c in task.criteria)), resp
+        if task.command:
             ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s)
-        else:
-            ok = True
-        return ok and all(c() for c in task.criteria)
+            return (ok and all(c() for c in task.criteria)), WorkerResponse(
+                exit_code=0 if ok else 1, finish_reason="OK" if ok else "ERROR")
+        crit = all(c() for c in task.criteria)
+        return crit, WorkerResponse(exit_code=0 if crit else 1,
+                                    finish_reason="OK" if crit else "ERROR")
+
     try:
         async with sup._sem:
             return await asyncio.wait_for(body(), timeout=task.deadline_s)
     except (TimeoutError, OSError, ValueError, RuntimeError, AttributeError, KeyError, TypeError):
-        return False  # §9: a broken task is isolated, never fatal to the supervisor
+        # §9: a broken task is isolated, never fatal to the supervisor
+        return False, WorkerResponse(exit_code=1, finish_reason="ERROR", timeout=False)
 
 
 def validate_graph(tasks: dict[str, Task]) -> None:
@@ -448,8 +503,13 @@ async def run_async(sup: Supervisor) -> str:
             return stop("STOP_BUDGET")
         ready = [t for t in sup.ready_tasks() if t.retries < t.max_retries]
         if not ready:
-            if not [tid for tid in sup.tasks if tid not in sup.completed]:
+            remaining = [tid for tid in sup.tasks if tid not in sup.completed]
+            if not remaining:
                 return stop("STOP_COMPLETE")
+            non_approval = [tid for tid in remaining if not sup.tasks[tid].approval]
+            if not non_approval:
+                # every runnable task is done; only operator-gated tasks remain
+                return stop("STOP_APPROVAL_PENDING")
             sup._idle_sweeps += 1
             if sup._idle_sweeps >= sup.goal.max_no_progress:
                 return stop("STOP_STAGNATION")
@@ -459,18 +519,24 @@ async def run_async(sup: Supervisor) -> str:
         for t in ready:
             sup._emit("task_started", task_id=t.task_id, tool_status="running")
         results = await asyncio.gather(*(_run_task(sup, t) for t in ready))
-        for task, ok in zip(ready, results, strict=True):
+        for task, (ok, resp) in zip(ready, results, strict=True):
             sup.goal.turns += 1
+            extra = {}
+            if resp is not None:
+                extra = {"finish_reason": getattr(resp, "finish_reason", ""),
+                         "exit_code": getattr(resp, "exit_code", None),
+                         "timeout": bool(getattr(resp, "timeout", False)),
+                         "cancellation": bool(getattr(resp, "cancellation", False)),
+                         "provider_id": getattr(resp, "provider_id", ""),
+                         "model_id": getattr(resp, "model_id", "")}
             if ok:
                 sup.completed.add(task.task_id)
                 sup.goal.no_progress = 0
-                sup._emit("task_verified", task_id=task.task_id, tool_status="completed",
-                          finish_reason="OK", exit_code=0)
+                sup._emit("task_verified", task_id=task.task_id, tool_status="completed", **extra)
             else:
                 task.retries += 1
                 task.failed_isolated = True  # §9 isolated, never global stagnation
-                sup._emit("task_failed", task_id=task.task_id, tool_status="failed",
-                          finish_reason="ERROR", exit_code=1)
+                sup._emit("task_failed", task_id=task.task_id, tool_status="failed", **extra)
         sup.save()
 
 
