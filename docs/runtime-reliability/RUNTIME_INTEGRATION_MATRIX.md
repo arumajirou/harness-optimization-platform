@@ -19,3 +19,13 @@ No component in this matrix is classified “production-integrated and verified.
 ## Reassessment — 2027-01-02
 
 No new production caller, credentials, service access, or runtime adapter was established. The boot-order change only hardens the library coordinator contract. OpenCode, Hermes Desktop, Basalt, llama-swap, RequestControl, Thinking Client, GPU Lease, and recovery state-machine production paths retain the classifications above. Real integrations remain BLOCKED/NOT_RUN where access or approval is required.
+
+## F18/F23 implementation reassessment — 2027-01-02
+
+The evidence module now provides a canonical Ed25519 detached-signature API.
+The boot coordinator now supervises checks in spawned worker processes with
+timeouts, cancellation, crash detection and cleanup. Both remain library-only:
+no external signing service/trust-store provider or production boot caller is
+wired. The worker design also requires pickleable callbacks and cannot prove
+interruption of an uninterruptible kernel task or a callback that escapes the
+worker process group. These limits are reflected in the finding statuses.

@@ -53,6 +53,17 @@ uv run --extra dev python -c "from pathlib import Path; from optimizer_platform.
 - dependency audit (pip-audit): TOOL_UNAVAILABLE（未インストール）
 - check_docs.py: exit 1 — missing 6 件は docs/adr・docs/superpowers の base 系譜既存負債（ミッション文書外）
 
+## 7. F18/F23 and review reassessment — 2027-01-02
+
+- `EVIDENCE_AUTHENTICATION.md`: canonical Ed25519 manifest format, detached signatures, external key trust, rotation/revocation, expected inventory and anti-rollback requirements. The API and negative tests use ephemeral test keys only. Production key and trust-store provisioning are NOT_RUN.
+- `tests/unit/modules/test_runtime_evidence_auth.py`: modified artifact/manifest/signature, wrong key, missing signature/artifact, signed-entry removal, external inventory omission, older replay, untrusted/revoked keys, rotation, and unsigned-mode refusal.
+- `BOOT_RECOVERY_SPEC.md`: spawn worker lifecycle and F23 constraints. Five timeout measurements at configured 0.15 s had max elapsed 0.1576 s on tested commit `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9`; this is an environment measurement, not a universal hard-real-time guarantee.
+- Remote PR #69 thread inventory: 33 total; 31 unresolved (8 current, 23 outdated), 2 resolved. Current 8 are F01/F15/F16/F17/F21/F25/F26/F29. No thread was resolved or dismissed during this reassessment.
+- GitHub PR metadata readback matches fixed HEAD `1b046143947383ec05194da12f5b9f1137f9a6ab`. SSH read is blocked by system config mode 777; `gh auth status` reports the existing token invalid. HTTPS readback and `git push --dry-run` succeeded; the dry run made no remote update. Actual push is pending.
+- Rollback review: preserve branch/PR/worktree by default; any remote branch deletion or worktree removal requires explicit approval and a verified backup. The separate Judge confirmed the plan.
+- Current local manifest verification after regeneration: 27 unique entries, all `sha256sum -c` checks OK; `verify_manifest(Path('docs/runtime-reliability/SHA256SUMS'))` returns `[]`. The manifest includes `EVIDENCE_AUTHENTICATION.md`. This SHA256 manifest proves integrity only; it does not replace production signature/trust-anchor provisioning.
+- `FINDINGS_REGISTER.csv` has 49 records and 36 unique runtime finding IDs; two F01 rows are retained because the source register contained a separate duplicate F01 review entry. The pre-existing concatenated N4/F01 row boundary is now split so every CSV record parses without extra fields. All F rows include the current full-suite command, exit code, report path and independent Judge reference.
+
 ## PR #69 continuation evidence — 2027-01-01
 
 - Review register: `FINDINGS_REGISTER.csv` (all 33 inline PR comments and three additional findings).

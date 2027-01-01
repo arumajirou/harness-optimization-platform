@@ -79,6 +79,19 @@ CHECKPOINT.md（v1.0→cycle 2→R3 節）、RUN_LOG.md（var/）。復旧: work
 ## 18. 残作業と次手順
 承認ゲート解除後のみ: GPU bench（GPU_BENCH_PLAN.md）、lease 本番統合（GPU_LEASE_MIGRATION.md）、Gateway 修復適用（GATEWAY_RECOVERY.md 案 B）、Agent 配線（DEPLOYMENT_PLAN.md）。コード側残作業なし。
 
+## Runtime Recovery V5 — current acceptance reassessment (2027-01-02)
+
+**判定: PARTIALLY_VERIFIED.** 42 件を固定分母で再評価。現時点の TASK_DAG は 34 VERIFIED / 6 PARTIALLY_VERIFIED / 1 IN_PROGRESS / 1 BLOCKED。IN_PROGRESS は push/readback・自動 CI 証跡 (P06)。
+
+- Starting SHA, local HEAD and PR #69 head all read as `1b046143947383ec05194da12f5b9f1137f9a6ab` before edits. Initial checkout was clean.
+- Remote review inventory: 33 threads; 8 unresolved/current (3 High, 5 Medium), 23 unresolved/outdated, 2 resolved. All 8 were mapped back to code/tests. No thread was dismissed or resolved.
+- Implementation commit and tested SHA: `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9`. Focused runtime/evidence/readiness/thinking suite: 145 passed in 5.11 s; exit 0. Full repository pytest (`timeout 180s`, fail-fast): 1434 passed, 5 skipped, 3 existing marker warnings in 96.43 s; exit 0. An earlier non-fail-fast attempt emitted failure/error markers and was interrupted with exit 130 without a summary; the immediate bounded rerun passed.
+- Changed-scope Ruff/mypy pass; repo Ruff has 215 findings and repo mypy has 114 errors in 21 files, none in changed scope. Gitleaks on all 20 files changed from the fixed starting SHA found 0; whole-repo scan found 4 in unchanged catalog/test fixtures/generated pyc. `uv lock --check` passes; `pip-audit` is unavailable.
+- `SHA256SUMS` was regenerated with 27 unique evidence entries, including `EVIDENCE_AUTHENTICATION.md`; `sha256sum -c` passes all entries and `verify_manifest` returns `[]`. The independent Judge also confirmed completeness. The legacy manifest is not an authenticity anchor.
+- F18 is PARTIALLY_VERIFIED: authenticated API and required negative tests exist; external production trust provisioning is absent. F23 is BLOCKED: ordinary worker timeouts are measured and cleaned up, but arbitrary callbacks cannot be universally hard-interrupted. Five 0.15 s timeout runs on the tested implementation commit measured max 0.1576 s.
+- The separate read-only Judge found P0=0/P1=0 and retained F23 as P2/BLOCKED. GPU, service, model and production configuration were not touched.
+- SSH reads fail because a system SSH config file is mode 777; `gh auth status` reports the existing token invalid. HTTPS `ls-remote` and an authenticated `git push --dry-run` succeeded. No auth settings changed; actual push/readback/CI remain pending.
+
 ## PR #69 autonomous repair — current acceptance state
 
 Status: PARTIALLY_VERIFIED overall (confirmed repairs, final Judge, authorized push, remote readback and automatic CI verified; repository-wide lint/type and production integration limitations remain). Final Judge: P0/P1 none; P2 residuals recorded. Initial SHA: `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`; local branch remains `design/remediation-20270101`; remote branch is `feat/runtime-reliability-20270101`.

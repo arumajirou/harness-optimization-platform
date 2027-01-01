@@ -1,5 +1,30 @@
 # ROLLBACK_PLAN — Runtime Reliability Platform
-- 本ブランチは本番 service / 設定 / GPU 状態を一切変更していないため、現時点の本番ロールバックは不要。
-- ブランチ取り消し: `git push origin --delete feat/runtime-reliability-20270101` + PR close + `git worktree remove /mnt/e/env/harness/worktrees/runtime-reliability-20270101`。
-- apply 後のロールバック: candidate 適用前の backup (SHA256 記録済み、`propose_fix` が生成) を復元。drop-in override (90-runtime-recovery.conf) は 2026-12-31 に導入済みの別資産であり、本ブランチでは変更しない。
-- 復元後は health と running だけで実モデル ready と判定しない (readiness = health AND load_confirmed)。
+
+## Current state
+
+This branch has not changed production services, settings, databases, models,
+GPU state, or client configuration. No production rollback is required. The
+current F18/F23 work is library code and tests.
+
+## Preserve-first recovery
+
+1. Keep the feature branch, PR, and worktree intact while reviewing or
+   reverting this implementation. Record the branch HEAD, worktree diff, and
+   evidence hashes before any cleanup.
+2. If a source rollback is needed, create an ordinary revert commit on this
+   feature branch after review. Do not reset or force-push shared history.
+3. If the PR should be withdrawn, close the existing PR while retaining the
+   remote branch and local worktree for recovery.
+4. Remote branch deletion and worktree removal discard recovery points. They
+   are separate destructive actions and require explicit authorization after
+   an external backup has been verified. They are not part of this plan's
+   default rollback.
+
+## Production changes
+
+No production change is authorized by this document. If a later approved
+deployment applies a configuration candidate, restore only the recorded
+backup after checking its expected SHA-256. The 90-runtime-recovery drop-in
+was an existing separate asset and must not be changed as part of this
+branch's rollback. After any separately approved recovery, readiness still
+requires health and load confirmation; health alone is insufficient.

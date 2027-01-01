@@ -55,3 +55,14 @@ Read-only recheck: **PARTIALLY_VERIFIED**. P0 none; P1 none. P2 remains for call
 - Result: P0 none, P1 none, P2 synchronous boot callback can still hang indefinitely; P3 none.
 - Judge independently confirmed the canonical nine-step sequence is enforced, shortcut/missing/reordered steps are rejected, and focused runtime tests pass (5 selected, exit 0).
 - Full suite was not verified: sandbox policy denied loopback socket creation in the first contract test.
+- Later on 2027-01-02, a repository-wide CPU run completed successfully on `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9` (1434 passed, 5 skipped, 3 warnings; exit 0). This supersedes the earlier blocked local full-suite attempt; GPU and production work remain NOT_RUN.
+
+### Runtime Recovery V5 read-only Judge — 2027-01-02
+
+- Scope: current worktree diff for F18/F23 and the listed high-priority safety findings. The Judge used a separate read-only session, made no edits, and did not modify GitHub review threads.
+- Verdict: **PARTIALLY_VERIFIED; P0=0; P1=0; P2 remains for F23.** The Judge attempted to falsify signing, inventory/rollback, lease, approval, identity/endpoint, unload admission, and worker-cleanup claims.
+- F18: canonical detached Ed25519 signatures and failure cases are sound. The Judge confirmed expected inventory and minimum sequence are external inputs; production trust-store, signer, inventory, and high-water provisioning remain unverified.
+- F23: spawned workers cover ordinary timeout, cancellation, crash, and cleanup. The Judge found that cleanup failure was initially not observable; implementation now returns a reap result and reports `worker-cleanup-failed`, with a simulated unreapable-worker regression. Recheck found no remaining concrete cleanup-reporting defect. `process.start()` is synchronous, and kernel D-state or process-group escape prevents a universal hard-interruption guarantee. F23 remains **BLOCKED**.
+- Lease: the new real two-process test confirms one acquire and one held result. State approval is authenticated through an injected verifier and tested for denial, expiry, replay, and concurrent single-use. Identity/endpoint comparison reports missing evidence and supplied full-field drift. Existing unload admission and lease guards remain held through unload.
+- Independent verification boundary: the Judge reviewed code/tests read-only but did not independently rerun the full repository suite or quality scanners. Their outputs are recorded in TEST_REPORT.md and SECURITY_REPORT.md as implementation-agent evidence.
+- Rollback/evidence recheck: the Judge confirmed ROLLBACK_PLAN.md preserves the branch/PR/worktree by default and gates destructive cleanup behind explicit approval and verified backup. All 27 current SHA256SUMS entries, including EVIDENCE_AUTHENTICATION.md, verify; `verify_manifest` returns `[]`. Production Ed25519 trust provisioning remains blocked.

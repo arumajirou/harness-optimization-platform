@@ -10,6 +10,27 @@
 - Mission §7 coverage map (更新): 正常ロード/アンロード = state machine + protection; 192K/512K identity = identity tests; adapter sha / context mismatch = identity tests; router mismatch = reconciliation drift; GPU lease 競合/stale/PID再利用/fail-closed = lease tests; **boot id 変更 = previous-boot reclaim tests (新規)**; Active/Streaming unload 拒否 + drain anomaly + **lease 必須 guarded_unload (新規)** = protection tests; **health false positive = readiness tests (新規)**; router/basalt 停止 = boot coordinator tests (simulation, router_down 個別テスト新規); API timeout = state path + retry budget (characterization 新規); WSL/system boot = lease boot_id + RCA-B/C 実測; **SIGTERM/SIGQUIT 区別 = signals tests (新規)**; retry limit/circuit breaker/duplicate recovery = loopguard tests; **recovery crash/rollback/persistence = persistence tests (新規)**; config drift = reconciliation tests; **audit integrity = evidence manifest tests (新規)**; **GPU Lease Authority (flock 排他/generation/fail-closed/race/audit) = authority tests (v1.2 新規 11)**; **holder probe /proc パース + release inode 保持 = cycle-2 tests (新規 3)**; secret leakage = gitleaks (SECURITY_REPORT)。
 - GPU 実機テスト: NOT_RUN — 承認ゲート (§7 明示)。
 
+## Runtime Recovery V5 reassessment — 2027-01-02
+
+| Command | Result |
+|---|---|
+| Focused runtime/evidence/readiness/thinking suite at `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9` | exit 0; 145 passed; 5.11 s |
+| Full repository pytest at `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9` (`timeout 180s`, fail-fast) | exit 0; 1434 passed, 5 skipped, 3 existing PytestUnknownMarkWarning; 96.43 s |
+| Earlier non-fail-fast post-commit attempt | interrupted with exit 130 after failure/error progress markers; no summary, treated as inconclusive. Immediate bounded fail-fast rerun passed all tests. |
+| Changed-scope Ruff | exit 0; all checks passed |
+| Changed-scope mypy (boot/evidence/reconciliation; mypy + cryptography env) | exit 0; 3 source files |
+| Repository Ruff | exit 1; 215 findings, no changed-scope findings |
+| Repository mypy (`mypy src`, tool env with cryptography) | exit 1; 114 errors across 21 source files, no changed-scope errors |
+| `uv lock --check` | exit 0 |
+| `cd docs/runtime-reliability && sha256sum -c SHA256SUMS` + `verify_manifest(Path('docs/runtime-reliability/SHA256SUMS'))` | exit 0; 27 entries OK; result `[]` |
+| Changed-file Gitleaks scan (`--no-git --redact`) | exit 0; 0 findings across 20 files changed from the fixed starting SHA |
+| Whole-repository Gitleaks scan (`--no-git --redact`) | exit 1; 4 baseline findings in unchanged catalog/test-fixture/generated-pyc paths; no changed-file finding |
+| `pip-audit` availability | unavailable; module and CLI absent |
+
+F18 authenticated-manifest tests: **13 passed**. F23 worker regressions cover normal return, callback exception/retry, timeout of a permanently blocked callback, cancellation, worker crash, cleanup/no child leak, repeated timeout/recovery, and failed-reap reporting. On tested commit `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9`, the 150 ms timeout probe ran five times; elapsed values were 0.1576, 0.1533, 0.1524, 0.1529, and 0.1527 s (maximum **0.1576 s**). This is ordinary CPU process behavior, not a universal guarantee against uninterruptible kernel tasks or process-group escape; F23 remains BLOCKED for that universal guarantee.
+
+F01 now has a real two-process contention regression using `spawn`, `Barrier`, and `Queue`; exactly one process acquired while the other timed out with `LeaseHeldError`. Full model identity tests cover client adapter and router engine drift plus missing identity evidence. No GPU tests were run.
+
 
 ## PR #69 CPU acceptance run — 2027-01-01
 

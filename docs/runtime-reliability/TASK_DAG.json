@@ -150,9 +150,9 @@
     "note": "進捗率は固定分母 18 task 中 VERIFIED の割合。BLOCKED/NOT_RUN/PARTIALLY はすべて承認ゲートまたはツール起因でコード側残作業なし。"
   },
   "current_run": {
-    "generated_at": "2027-01-01",
+    "generated_at": "2027-01-02",
     "denominator": 42,
-    "denominator_policy": "fixed list of six acceptance tasks plus 36 findings; no task removal",
+    "denominator_policy": "fixed original denominator of 42; statuses reflect current evidence and may move backward when earlier evidence is stale",
     "tasks": [
       {
         "id": "P01",
@@ -164,7 +164,7 @@
         "id": "P02",
         "phase": "repair",
         "name": "TDD fixes for confirmed lease, persistence, evidence, request, recovery and reconciliation defects",
-        "status": "VERIFIED"
+        "status": "PARTIALLY_VERIFIED"
       },
       {
         "id": "P03",
@@ -188,7 +188,7 @@
         "id": "P06",
         "phase": "delivery",
         "name": "Evidence, commit, fast-forward feature push, and PR/Actions readback",
-        "status": "VERIFIED",
+        "status": "IN_PROGRESS",
         "source_commit_sha": "5f47f723fc2ba49d2093bbbc0a133a3dba0242dc",
         "evidence_commit_sha": "e5cbc96057082af3297cde5859350e57dcb7ee49",
         "pr_head_readback": "e5cbc96057082af3297cde5859350e57dcb7ee49",
@@ -302,7 +302,7 @@
         "id": "F18",
         "phase": "finding",
         "name": "Mutable manifest could hide joint alteration",
-        "status": "BLOCKED"
+        "status": "PARTIALLY_VERIFIED"
       },
       {
         "id": "F19",
@@ -421,13 +421,49 @@
     ],
     "progress": {
       "total": 42,
-      "verified": 36,
-      "partially_verified": 4,
-      "blocked": 2,
-      "in_progress": 0,
+      "verified": 34,
+      "partially_verified": 6,
+      "in_progress": 1,
+      "blocked": 1,
       "not_run": 0,
       "failed": 0,
-      "verified_ratio": 0.857
+      "verified_ratio": 0.81
+    },
+    "session_reassessment": {
+      "run_id": "RRV5-20270102",
+      "starting_sha": "1b046143947383ec05194da12f5b9f1137f9a6ab",
+      "review_threads": {
+        "total": 33,
+        "current_unresolved": 8,
+        "current_high": 3,
+        "current_medium": 5,
+        "outdated_unresolved": 23,
+        "resolved": 2,
+        "remote_thread_changes": 0
+      },
+      "local_checks": {
+        "focused_runtime_and_related": "145 passed in 5.11 s; exit 0",
+        "full_pytest": "1434 passed, 5 skipped, 3 warnings in 96.43 s; exit 0",
+        "changed_scope_ruff": "pass",
+        "changed_scope_mypy": "pass",
+        "repo_ruff": "215 findings; exit 1",
+        "repo_mypy": "114 errors / 21 files; exit 1",
+        "changed_scope_gitleaks": "0 findings; exit 0",
+        "dependency_audit": "pip-audit unavailable",
+        "first_full_attempt": "inconclusive/interrupted exit 130; bounded fail-fast rerun passed",
+        "evidence_manifest": "27 unique entries; sha256sum -c exit 0; verify_manifest=[]"
+      },
+      "f18": "Ed25519 API/tested; external production trust provisioning not run",
+      "f23": "spawned worker tested for ordinary interruption; universal hard interruption remains blocked",
+      "implementation_commit_sha": "8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9",
+      "tested_sha": "8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9",
+      "judge": "PARTIALLY_VERIFIED; P0=0; P1=0; P2 F23 remains",
+      "rollback_review": "Judge passed preserve-first plan; destructive cleanup approval-gated",
+      "git_remote": {
+        "readback_before_push": "1b046143947383ec05194da12f5b9f1137f9a6ab",
+        "https_push_dry_run": "success; no remote update",
+        "actual_push": "pending"
+      }
     }
   }
 }

@@ -88,6 +88,24 @@ Final Judge recheck completed: P0/P1 none; P2 boot-order override, evidence anch
 
 Repair commit: `d0d782a85621469c101f70ad48a662229a2a50e1`. The required local branch name is preserved. 
 
+## Runtime recovery V5 reassessment — 2027-01-02
+
+- Pinned start/local/remote PR #69 head: `1b046143947383ec05194da12f5b9f1137f9a6ab`; checkout was clean before this session. The fixed branch is `feat/runtime-reliability-20270101`.
+- Re-read project policy, README, implementation instructions, dependency files, all requested runtime reports, and the 42-task ledger. Re-read PR #69 through the connected GitHub source: 33 threads = 8 unresolved/current (3 High, 5 Medium), 23 unresolved/outdated, 2 resolved. No remote thread state was changed.
+- F01: existing flock authority was revalidated with a new actual two-process barrier race; one worker acquired and one received `LeaseHeldError`.
+- F15/F16/F17/F21/F25/F26/F29: added/rechecked approval authentication and concurrent single-use tests, full client/router identity comparison with missing-evidence findings, endpoint missing/drift reporting, signal timestamp/parse visibility, idempotency concurrency, and lease-expiry assertions.
+- F18: implemented canonical signed JSON manifests with detached Ed25519 signatures, externally supplied key IDs/public keys/revocations, external inventory and minimum-sequence inputs. Test keys are ephemeral. Legacy `SHA256SUMS` remains explicitly unsigned integrity-only. Production trust-store, signer and durable anti-rollback/inventory provisioning are not present.
+- F23: checks and retries run in a disposable spawned worker with bounded parent wait, cancellation, crash classification, termination/kill, and cleanup. Required cases are covered. Five 0.15 s timeout runs on the tested implementation commit measured 0.1524–0.1576 s (maximum 0.1576 s). Arbitrary universal interruption cannot be guaranteed for uninterruptible kernel tasks or process-group escape; F23 remains BLOCKED under the stated acceptance rule.
+- No GPU, model, router, service or production configuration was touched. Git remote read: anonymous HTTPS succeeded at the fixed SHA. SSH is blocked by `/etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf` mode 777; existing `gh` token is invalid. No credential configuration was changed.
+- Source/test verification and independent Judge evidence are complete. Final remote delivery and evidence hashes remain pending.
+- Implementation commit / tested SHA: `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9`.
+- Post-commit focused suite: 145 passed, exit 0, 5.11 s. Post-commit full repository pytest: 1434 passed, 5 skipped, 3 warnings, exit 0, 96.43 s (bounded 180 s fail-fast command). An earlier attempt emitted failure/error markers and was interrupted (exit 130, no summary); bounded fail-fast rerun passed.
+- Independent Judge recheck: PARTIALLY_VERIFIED, P0=0/P1=0; F23 remains BLOCKED for universal hard interruption. No review thread changes.
+- Rollback Judge recheck: preserve-first plan passes; remote branch deletion and worktree removal require explicit approval plus verified backup.
+- Evidence manifest: regenerated with 27 unique entries including EVIDENCE_AUTHENTICATION.md; `sha256sum -c` all OK and `verify_manifest` returns `[]`. FINDINGS_REGISTER has 49 records, 36 unique F IDs, two retained F01 review rows, and all rows parse within the declared CSV width.
+- Remote write preflight: HTTPS `git push --dry-run` succeeds for current HEAD `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9` against remote `1b046143947383ec05194da12f5b9f1137f9a6ab`; no remote update occurred. Actual push still pending.
+- At this checkpoint, implementation is committed locally. Evidence docs remain uncommitted; push, GitHub branch readback, automatic CI, final evidence hashes and P06 remain pending.
+
 PR #69 automatic CI run `53154182366` passed on `fe2e6b07475e10c96c129da581dbab0102d29e04` (test `164599956743`, oss-contract `164599956466`).
 
 Delivery verified: local branch remains design/remediation-20270101; final PR #69 head is b8a84cc5a0e20ea2eaf1f5060a4749498f8995e0; automatic CI run 53154793932 passed both jobs.
