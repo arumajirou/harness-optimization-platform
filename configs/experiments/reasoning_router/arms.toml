@@ -1,0 +1,42 @@
+# Task 8 比較ベンチマーク準備 — GPU 未承認のため実行しない(prep only)。
+# 同一問題・同一モデル・同一コンテキスト・同一 seed・同一生成設定で A-D を比べる。
+# 腕はタスク仕様どおり: A=既存 / B=+決定論ルーター / C=+ルーター+適応予算 / D=+ルーター+予算+記憶。
+[study]
+id = "reasoning-router-arms"
+model = "swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+seed = 88002
+context = "identical across arms"
+generation = "identical across arms (temperature, top_p, grammar off)"
+gpu_approved = false
+[arms]
+A = "既存 Build/Auto(thinking-depth 状態機械、固定予算 12272)"
+B = "Build/Auto + 決定論ルーター(modules/reasoning/router.py、7モード)"
+C = "Build/Auto + ルーター + 適応予算(budget_policy、候補 512..12272)"
+D = "Build/Auto + ルーター + 予算 + 経験記憶(memory.py、検証済み方針のみ再利用)"
+[metrics]
+list = [
+  "task_success_rate", "reasoning_tokens", "prompt_tokens", "completion_tokens",
+  "wall_clock_s", "ttft_s", "decode_tps", "aggregate_throughput",
+  "tool_calls", "tool_error_rate", "repair_count", "context_consumption",
+  "routing_overhead_s", "accuracy",
+]
+[problems]
+# 既知問題 = 回帰試験(Phase 1/2 の受入値)
+known_regression = [
+  "17 x 23",
+  "multiples of 7 or 13 not 11 up to 100000: count, sum, mean, pop std, sample std",
+  "5 distinct integers from 1..30 summing to 75: count (brute vs DP)",
+  "primes up to 1000000: count, sum, max",
+  "10-step stairs with 1/2/3: number of ways",
+  "min of x^4-12x^3+36x^2-7x+19 on integers -1000..1000",
+  "Protocol vs ABC explanation within 300 chars (language guard regression)",
+]
+# 未知問題 = 独立評価用(答えは記録しない。Phase 1/2 と重複しない新設)
+unknown_independent = [
+  "sum of primes between 200000 and 300000",
+  "6 distinct integers from 1..40 summing to 150: count",
+  "min of x^4-10x^3+35x^2-50x+7 on integers -500..500",
+  "20-step stairs with parts 1/2/3/4: number of ways",
+  "multiples of 5 or 9 up to 50000 not multiples of 7: count, sum, mean, pop std",
+  "derangements of 8 elements: count",
+]
