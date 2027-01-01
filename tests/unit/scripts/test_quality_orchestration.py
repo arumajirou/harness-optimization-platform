@@ -38,8 +38,10 @@ def test_make_target_exists(target):
 def test_targets_invoke_expected_tools():
     body = MAKEFILE.read_text()
     assert "pytest tests" in body or re.search(r"pytest\b.*tests", body), "test target must run pytest tests"
-    assert "ruff check" in body, "lint target must run ruff check"
-    assert "mypy src" in body, "typecheck target must run mypy src"
+    assert "$(RUFF) check" in body, "lint target must run ruff check via RUFF"
+    assert "RUFF :=" in body and "ruff" in body, "RUFF must resolve to ruff"
+    assert "$(MYPY) src" in body, "typecheck target must run mypy src via MYPY"
+    assert "MYPY :=" in body and "mypy" in body, "MYPY must resolve to mypy"
     assert "gitleaks" in body, "security target must run gitleaks"
 
 
@@ -171,11 +173,15 @@ def test_decide_verdict_missing_scanner_blocks():
     assert mod.decide_verdict(new_failures=[], not_run=["bandit"]) == "BLOCKED"
 
 
-def test_security_tools_available_reports_all_three():
+def test_security_tools_available_reports_all_three(monkeypatch):
+    # P3.2-02: unit tests must not require globally installed scanners; probe is mocked.
     mod = _load_check()
+    monkeypatch.setattr(mod.shutil, "which", lambda _x: None)
+    monkeypatch.setattr(mod.importlib.util, "find_spec", lambda _n: None)
     avail = mod.security_tools_available()
     assert set(avail) == {"gitleaks", "bandit", "pip_audit"}
-    assert all(avail.values()), "security scanners must be installed for the gate to run"
+    assert not any(avail.values())
+    assert mod.missing_security_tools(avail) == ["bandit", "gitleaks", "pip_audit"]
 
 
 def test_pip_audit_allowlist_blocks_new_vulns():

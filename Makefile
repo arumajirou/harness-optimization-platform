@@ -6,7 +6,11 @@
 
 RUN_ID ?= $(shell date -u +%Y%m%dT%H%M%SZ)
 QUALITY_DIR ?= var/quality/$(RUN_ID)
-PY := uv run --extra dev python
+# uv when available (local dev), plain python3 in CI runners where uv is absent.
+UV := $(shell command -v uv >/dev/null 2>&1 && echo "uv run --extra dev" || echo "")
+PY := $(if $(UV),$(UV) python,python3)
+RUFF := $(if $(UV),$(UV) ruff,ruff)
+MYPY := $(if $(UV),$(UV) mypy,mypy)
 RUNNER := $(PY) scripts/quality/run_step.py
 MKDIR := mkdir -p $(QUALITY_DIR)
 
@@ -19,10 +23,10 @@ test:
 	@$(MKDIR) && $(RUNNER) --step test --evidence-dir $(QUALITY_DIR) --timeout 900 -- env PYTHONPATH=src $(PY) -m pytest tests -o addopts='' -q
 
 lint:
-	@$(MKDIR) && $(RUNNER) --step lint --evidence-dir $(QUALITY_DIR) --timeout 300 -- uv run --extra dev ruff check .
+	@$(MKDIR) && $(RUNNER) --step lint --evidence-dir $(QUALITY_DIR) --timeout 300 -- $(RUFF) check .
 
 typecheck:
-	@$(MKDIR) && $(RUNNER) --step typecheck --evidence-dir $(QUALITY_DIR) --timeout 600 -- uv run --extra dev mypy src
+	@$(MKDIR) && $(RUNNER) --step typecheck --evidence-dir $(QUALITY_DIR) --timeout 600 -- $(MYPY) src
 
 security:
 	@$(MKDIR) && $(RUNNER) --step security --evidence-dir $(QUALITY_DIR) --timeout 300 -- gitleaks detect --no-banner --redact --report-format json --report-path $(QUALITY_DIR)/gitleaks.json
