@@ -1,6 +1,6 @@
 # SECURITY_REPORT — runtime_reliability (2027-01-01 更新)
 - Scanner: gitleaks detect --no-git 対象 = runtime_reliability modules + docs + tests。結果は commit evidence に記録 (v1.0: 0 findings; 更新分も再実行して記録)。
-- Path traversal: `propose_fix` は backup_dir が元 config の parent 外への escape を拒否 (test GREEN)。`evidence.write_manifest/verify_manifest` は manifest 内の相対パスを base 配下で解決。他モジュールは caller 提供 path のみ。
+- Path traversal: `propose_fix` は backup_dir が元 config の parent 外への escape を拒否 (test GREEN)。`evidence.verify_manifest` は manifest 内の `..`/絶対パス/symlink 経由の base 逸脱を `escape:` として報告し追跡しない (judge round-1 Minor-6 修復、test GREEN)。他モジュールは caller 提供 path のみ。
 - Command injection: 全モジュールは subprocess を起動しない。signals.py はテキスト解析のみ。
 - Log injection: DriftFinding.safe_detail() は CR/LF を escape (test GREEN)。SignalRecord は journal 行から構造化値のみ。
 - PID reuse: lease は (pid, start_time, boot_id) を同一性トリプルとして扱う。expired + 記録 identity 生存 → PidReusedError fail-closed。**前 boot レコードは boot_id 不一致で回収** (再起動後の stale lease 誤使用を防止)。

@@ -1,6 +1,6 @@
 # TEST_REPORT — runtime_reliability (feat/runtime-reliability-20270101, 2027-01-01 更新)
-- Suite: `tests/unit/modules/test_runtime_reliability.py` — **41 tests, CPU-only** (v1.0: 30 + 追加分 11)。
-- TDD: 追加分 11 は RED 確認 (ModuleNotFoundError / LeaseHeldError) → GREEN 41/41。
+- Suite: `tests/unit/modules/test_runtime_reliability.py` — **47 tests, CPU-only** (v1.0: 30 + gap closure 11 + judge round-1 repair 6)。
+- TDD: gap 追加 11 は RED 確認 (ModuleNotFoundError / LeaseHeldError) → GREEN。Judge round-1 修復 6 は RED 5 確認 (holder_probe/heartbeat/persistence/evidence-escape) → GREEN 47/47。
 - 実測 (2027-01-01, 直接実行・pipe 通過なし):
   - target suite: `uv run --extra dev python -m pytest tests/unit/modules/test_runtime_reliability.py -q` → exit 0
   - フル回帰: `uv run --extra dev python -m pytest -q` → exit 0

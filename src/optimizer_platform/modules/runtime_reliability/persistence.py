@@ -15,15 +15,21 @@ class RecoveryStateCorruptError(Exception):
 
 
 class PersistentRecoveryStateMachine(RecoveryStateMachine):
+    MAX_HISTORY = 100
+
     def __init__(self, path: Path, state: str = "STARTING", history: list[str] | None = None):
         super().__init__()
+        if state not in ALLOWED:
+            raise RecoveryStateCorruptError(f"unknown state: {state!r}")
         self.path = Path(path)
         self.state = state
-        self.history: list[str] = list(history or [])
+        self.history: list[str] = list(history or [])[-self.MAX_HISTORY :]
 
     def transition(self, to: str) -> None:
         super().transition(to)
         self.history.append(to)
+        if len(self.history) > self.MAX_HISTORY:
+            self.history = self.history[-self.MAX_HISTORY :]
         self._save()
 
     @classmethod

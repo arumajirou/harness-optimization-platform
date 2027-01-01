@@ -44,7 +44,11 @@ class ActiveRequestRegistry:
         anomaly_sink: Callable[[DrainTimeoutAnomaly], None] | None = None,
     ) -> bool:
         """Cooperative drain check. Returns True when idle. On busy: record
-        anomaly (sink) and return False — the request is left untouched."""
+        anomaly (sink) and return False — the request is left untouched.
+
+        Contract: ``DrainTimeoutAnomaly.waited_s`` records the CONFIGURED
+        drain budget (timeout_s), not measured wall time — this check does
+        not block; real elapsed time must be measured by the caller if needed."""
         if not self._reqs:
             return True
         if anomaly_sink is not None:

@@ -139,29 +139,50 @@ def test_lease_stale_reclaim_only_when_holder_gone(tmp_path):
     m1 = GPULeaseManager(p, proc=holder, ttl_s=10, clock=lambda: clock[0])
     m1.acquire("router")
     clock[0] = 20.0  # lease expired
+    # recorded identity (pytest pid, start 1000, boot-1) does not resolve to a
+    # live process on this boot -> default probe says gone -> reclaim allowed
     m2 = GPULeaseManager(p, proc=FakeProc(), ttl_s=10, clock=lambda: clock[0])
-    l2 = m2.acquire("router-2")  # holder process identity no longer matches
+    l2 = m2.acquire("router-2")
     assert l2.owner == "router-2"
 
 
-def test_lease_pid_reuse_blocks_takeover(tmp_path):
-    # same pid+start+boot but lease expired and lock still present: if the recorded
-    # process identity is still alive (holder proc says alive), takeover must fail
-    # closed rather than steal.
+def test_lease_expired_holder_alive_blocks_takeover(tmp_path):
+    # cross-process case (judge Major-1): recorded holder is a DIFFERENT pid
+    # that the probe confirms alive -> a different owner must not steal it.
     p = tmp_path / "gpu.lease"
     clock = [0.0]
-    holder = FakeProc()
-
-    class AliveProc:
-        alive = True
-
-    m1 = GPULeaseManager(p, proc=holder, ttl_s=10, clock=lambda: clock[0])
-    m1.acquire("router")
+    m1 = GPULeaseManager(p, proc=FakeProc(boot="boot-1"), ttl_s=10, clock=lambda: clock[0])
+    m1.acquire("holder")
+    # simulate: recorded process 99999 still alive per /proc probe
+    rec = json.loads(p.read_text())
+    rec["pid"] = 99999
+    rec["start_time"] = "55555"
+    p.write_text(json.dumps(rec))
     clock[0] = 20.0
-    holder_alive = GPULeaseManager(p, proc=holder, ttl_s=10, clock=lambda: clock[0])
-    holder_alive.proc.alive = True  # pid identity present -> do not steal
+    m2 = GPULeaseManager(
+        p, proc=FakeProc(boot="boot-1"), ttl_s=10, clock=lambda: clock[0],
+        holder_probe=lambda r: True,
+    )
     with pytest.raises(PidReusedError):
-        holder_alive.acquire("other")
+        m2.acquire("thief")
+
+
+def test_lease_expired_holder_gone_allows_reclaim(tmp_path):
+    p = tmp_path / "gpu.lease"
+    clock = [0.0]
+    m1 = GPULeaseManager(p, proc=FakeProc(boot="boot-1"), ttl_s=10, clock=lambda: clock[0])
+    m1.acquire("holder")
+    rec = json.loads(p.read_text())
+    rec["pid"] = 99999
+    rec["start_time"] = "55555"
+    p.write_text(json.dumps(rec))
+    clock[0] = 20.0
+    m2 = GPULeaseManager(
+        p, proc=FakeProc(boot="boot-1"), ttl_s=10, clock=lambda: clock[0],
+        holder_probe=lambda r: False,
+    )
+    l2 = m2.acquire("new-owner")
+    assert l2.owner == "new-owner"
 
 
 def test_lease_corrupt_lock_fails_closed(tmp_path):
@@ -588,3 +609,98 @@ def test_api_timeout_recovery_path_within_retry_budget():
     budget.attempt()
     with pytest.raises(BudgetExhaustedError):
         budget.attempt()
+
+
+# --- judge round-1 findings (repair cycle 1) ----------------------------
+
+def test_state_machine_exhaustive_forbidden_matrix():
+    # meta-test: every state x target pair NOT in ALLOWED must raise;
+    # every pair IN ALLOWED must succeed (judge Minor-5).
+    from optimizer_platform.modules.runtime_reliability.state import ALLOWED
+
+    states = set(ALLOWED)
+    assert len(states) == 12
+    for src in states:
+        for dst in states:
+            sm = RecoveryStateMachine()
+            sm.state = src
+            if dst in ALLOWED[src]:
+                sm.transition(dst)
+                assert sm.state == dst
+            else:
+                with pytest.raises(IllegalTransition):
+                    sm.transition(dst)
+    # BLOCKED -> anything except RECOVERING is operator-gated
+    for dst in states - {"RECOVERING"}:
+        sm = RecoveryStateMachine()
+        sm.state = "BLOCKED"
+        with pytest.raises(IllegalTransition):
+            sm.transition(dst)
+
+
+def test_lease_heartbeat_rejects_non_owner(tmp_path):
+    # judge Minor-8: heartbeat must re-validate the current record owner/pid
+    from optimizer_platform.modules.runtime_reliability.lease import LeaseError
+
+    p = tmp_path / "gpu.lease"
+    clock = [0.0]
+    m = GPULeaseManager(p, proc=FakeProc(), ttl_s=10, clock=lambda: clock[0])
+    rec = m.acquire("router")
+    clock[0] = 1.0
+    l2 = m.heartbeat(rec)
+    assert l2.expires_at > rec.expires_at
+    # simulate another owner taking the lease, then stale heartbeat -> refuse
+    d = json.loads(p.read_text())
+    d["owner"] = "other"
+    d["pid"] = 99999
+    p.write_text(json.dumps(d))
+    with pytest.raises(LeaseError):
+        m.heartbeat(rec)
+
+
+def test_persistence_unknown_state_rejected_and_history_capped(tmp_path):
+    from optimizer_platform.modules.runtime_reliability.persistence import (
+        PersistentRecoveryStateMachine,
+        RecoveryStateCorruptError,
+    )
+
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"state": "BOGUS", "history": []}))
+    with pytest.raises(RecoveryStateCorruptError):
+        PersistentRecoveryStateMachine.load(path)
+    with pytest.raises(RecoveryStateCorruptError):
+        PersistentRecoveryStateMachine(path, state="BOGUS")
+    # history must not grow unboundedly; use a legal cyclic path
+    sm = PersistentRecoveryStateMachine(path)
+    cycle = ["READY", "BUSY", "DRAINING", "UNLOADING", "UNLOADED", "LOADING", "VERIFYING"]
+    for _ in range(5):
+        for step in cycle:
+            sm.transition(step)
+    assert len(sm.history) <= 100
+
+
+def test_evidence_manifest_rejects_path_escape(tmp_path):
+    # judge Minor-6: a manifest entry with ../ must be flagged, not followed
+    from optimizer_platform.modules.runtime_reliability.evidence import verify_manifest
+
+    base = tmp_path / "evidence"
+    base.mkdir()
+    manifest = base / "SHA256SUMS"
+    manifest.write_text("deadbeef  ../outside.txt\n")
+    problems = verify_manifest(manifest)
+    assert any("escape" in p for p in problems)
+
+
+def test_drain_anomaly_records_configured_timeout(tmp_path):
+    # judge Minor-8 (naming): waited_s is the configured drain budget, not
+    # measured elapsed time — the docstring/field contract must say so.
+    from optimizer_platform.modules.runtime_reliability.protection import (
+        ActiveRequestRegistry,
+    )
+
+    reg = ActiveRequestRegistry()
+    reg.enter("r1")
+    seen = []
+    assert reg.drain(5.0, clock=lambda: 0.0, anomaly_sink=seen.append) is False
+    assert seen[0].waited_s == 5.0
+    assert ActiveRequestRegistry.drain.__doc__ is not None

@@ -41,8 +41,28 @@ class ProcInfo(Protocol):
     start: str
 
 
-def _proc_alive(proc: object) -> bool:
-    return bool(getattr(proc, "alive", False))
+def _current_boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def _default_holder_probe(rec: LeaseRecord) -> bool:
+    """True when the RECORDED process identity is alive on this boot.
+
+    Judges the recorded (pid, start_time, boot_id), NOT the caller: a live
+    holder of an expired lease must block takeover. /proc starttime (stat
+    field 22) is compared so PID reuse is detected (judge Major-1)."""
+    if rec.boot_id != _current_boot_id():
+        return False
+    try:
+        stat = Path(f"/proc/{rec.pid}/stat").read_text()
+        rest = stat[stat.rfind(")") + 2:].split()
+        starttime = rest[19]  # field 22; rest[0] is state (field 3)
+    except (OSError, ValueError, IndexError):
+        return False
+    return str(starttime) == str(rec.start_time)
 
 
 class GPULeaseManager:
@@ -52,11 +72,13 @@ class GPULeaseManager:
         proc: ProcInfo,
         ttl_s: float = 300.0,
         clock: Callable[[], float] = time.monotonic,
+        holder_probe: Callable[[LeaseRecord], bool] | None = None,
     ):
         self.path = Path(path)
         self.proc = proc
         self.ttl_s = ttl_s
         self.clock = clock
+        self.holder_probe = holder_probe or _default_holder_probe
 
     def acquire(self, owner: str) -> LeaseRecord:
         rec = self._read_record()
@@ -68,14 +90,17 @@ class GPULeaseManager:
                         LeaseRecord(owner, self._pid(), self.proc.start, self._boot(), now + self.ttl_s)
                     )
                 raise LeaseHeldError(f"lease held by {rec.owner}")
-            # expired same-boot: only reclaim when the recorded process identity is gone
-            if _proc_alive(self.proc) and self._identity_matches(rec):
+            # expired same-boot: the RECORDED process identity decides. A live
+            # holder (even of an expired lease, even a different owner) blocks
+            # takeover; only a confirmed-gone identity allows reclaim (Major-1).
+            if self.holder_probe(rec):
                 raise PidReusedError(
-                    "lease expired but recorded process identity still present; "
+                    "lease expired but recorded process identity still alive; "
                     "refusing takeover (pid-reuse risk)"
                 )
-        # No record, same-boot record expired with holder gone, or a record from a
-        # previous boot (its processes cannot exist on this boot): write fresh.
+        # No record, same-boot record expired with holder confirmed gone, or a
+        # record from a previous boot (its processes cannot exist on this boot):
+        # write fresh.
         return self._write(
             LeaseRecord(owner, self._pid(), self.proc.start, self._boot(), now + self.ttl_s)
         )
@@ -83,6 +108,13 @@ class GPULeaseManager:
     def heartbeat(self, rec: LeaseRecord) -> LeaseRecord:
         if rec.owner is None:
             raise LeaseError("empty owner")
+        cur = self._read_record()
+        if cur is None:
+            raise LeaseError("no current lease record to heartbeat; re-acquire first")
+        if cur.owner != rec.owner or cur.pid != rec.pid:
+            raise LeaseError(
+                f"lease ownership changed under us (current: {cur.owner}/pid {cur.pid})"
+            )
         return self._write(
             LeaseRecord(rec.owner, rec.pid, rec.start_time, rec.boot_id, self.clock() + self.ttl_s)
         )
@@ -99,13 +131,6 @@ class GPULeaseManager:
     def _boot(self) -> str:
         # boot_id preferred; older ProcInfo objects expose .boot
         return getattr(self.proc, "boot_id", None) or getattr(self.proc, "boot", "")
-
-    def _identity_matches(self, rec: LeaseRecord) -> bool:
-        return (rec.pid, rec.start_time, rec.boot_id) == (
-            self._pid(),
-            self.proc.start,
-            self._boot(),
-        )
 
     def _write(self, rec: LeaseRecord) -> LeaseRecord:
         tmp = self.path.with_suffix(".lease.tmp")
