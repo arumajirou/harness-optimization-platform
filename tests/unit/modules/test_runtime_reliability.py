@@ -1,0 +1,408 @@
+"""Runtime reliability platform — CPU-only tests (mission feat/runtime-reliability-20270101).
+
+Covers §7 required test list minus GPU-gated cases: identity (192K vs 512K adapter),
+lease contention/staleness/PID-reuse, active-request protection, state machine legality,
+retry/circuit-breaker/loop detection, boot recovery, config drift, security (traversal,
+log injection), signal attribution.
+"""
+import json
+
+import pytest
+
+from optimizer_platform.modules.runtime_reliability.boot import (
+    BootRecoveryCoordinator,
+)
+from optimizer_platform.modules.runtime_reliability.identity import (
+    IdentityMismatch,
+    ModelIdentity,
+    assert_identity_match,
+)
+from optimizer_platform.modules.runtime_reliability.lease import (
+    GPULeaseManager,
+    LeaseCorruptError,
+    LeaseHeldError,
+    PidReusedError,
+)
+from optimizer_platform.modules.runtime_reliability.loopguard import (
+    BudgetExhaustedError,
+    CircuitBreaker,
+    LoopDetector,
+    RetryBudget,
+)
+from optimizer_platform.modules.runtime_reliability.protection import (
+    ActiveRequestRegistry,
+    DrainTimeoutAnomaly,
+    UnloadBlockedError,
+    unload_guard,
+)
+from optimizer_platform.modules.runtime_reliability.reconciliation import (
+    detect_drift,
+    propose_fix,
+)
+from optimizer_platform.modules.runtime_reliability.signals import attribute_signals
+from optimizer_platform.modules.runtime_reliability.state import (
+    IllegalTransition,
+    RecoveryStateMachine,
+)
+
+
+def make_identity(**overrides):
+    base = {
+        "model_id": "swift-qwen4-35b-a3b-nvfp4-basalt-192k",
+        "model_sha256": "a" * 64,
+        "adapter_sha256": None,
+        "adapter_composition": (),
+        "quantization": "nvfp4",
+        "engine_version": "basalt-0.12.0",
+        "context_window": 196608,
+        "kv_cache_format": "int8",
+        "gpu_offload": "full",
+        "endpoint": "http://127.0.0.1:19214",
+        "runtime_config_sha256": "b" * 64,
+    }
+    base.update(overrides)
+    return ModelIdentity(**base)
+
+
+# --- identity ---------------------------------------------------------
+
+def test_identity_192k_vs_512k_adapter_are_distinct():
+    a = make_identity()
+    b = make_identity(
+        model_id="swift-qwen4-35b-a3b-nvfp4-basalt-512k",
+        adapter_sha256="c" * 64,
+        adapter_composition=("ext-06",),
+        context_window=524288,
+    )
+    assert a.identity_key() != b.identity_key()
+    with pytest.raises(IdentityMismatch):
+        assert_identity_match(a, b)
+
+
+def test_identity_same_config_matches():
+    assert make_identity().identity_key() == make_identity().identity_key()
+    assert_identity_match(make_identity(), make_identity())
+
+
+def test_identity_adapter_sha_mismatch_detected():
+    with pytest.raises(IdentityMismatch) as exc:
+        assert_identity_match(
+            make_identity(), make_identity(adapter_sha256="d" * 64)
+        )
+    assert "adapter_sha256" in str(exc.value)
+
+
+def test_identity_context_mismatch_detected():
+    with pytest.raises(IdentityMismatch) as exc:
+        assert_identity_match(make_identity(), make_identity(context_window=524288))
+    assert "context_window" in str(exc.value)
+
+
+def test_identity_name_only_similarity_is_not_identity():
+    # same display prefix but different engine version -> distinct identity
+    with pytest.raises(IdentityMismatch):
+        assert_identity_match(
+            make_identity(), make_identity(engine_version="basalt-0.11.0")
+        )
+
+
+# --- lease ------------------------------------------------------------
+
+class FakeProc:
+    def __init__(self, boot="boot-1", start="1000"):
+        self.boot, self.start = boot, start
+
+
+def test_lease_mutual_exclusion(tmp_path):
+    p = tmp_path / "gpu.lease"
+    m1, m2 = GPULeaseManager(p, proc=FakeProc()), GPULeaseManager(p, proc=FakeProc())
+    l1 = m1.acquire("opencode-router")
+    with pytest.raises(LeaseHeldError):
+        m2.acquire("hermes-router")
+    m1.release(l1)
+    l2 = m2.acquire("hermes-router")
+    assert l2.owner == "hermes-router"
+
+
+def test_lease_reacquire_by_same_owner_renews(tmp_path):
+    p = tmp_path / "gpu.lease"
+    m = GPULeaseManager(p, proc=FakeProc(), ttl_s=10)
+    m.acquire("router")
+    l2 = m.acquire("router")
+    assert l2.owner == "router"
+
+
+def test_lease_stale_reclaim_only_when_holder_gone(tmp_path):
+    p = tmp_path / "gpu.lease"
+    clock = [0.0]
+    holder = FakeProc()
+    m1 = GPULeaseManager(p, proc=holder, ttl_s=10, clock=lambda: clock[0])
+    m1.acquire("router")
+    clock[0] = 20.0  # lease expired
+    m2 = GPULeaseManager(p, proc=FakeProc(), ttl_s=10, clock=lambda: clock[0])
+    l2 = m2.acquire("router-2")  # holder process identity no longer matches
+    assert l2.owner == "router-2"
+
+
+def test_lease_pid_reuse_blocks_takeover(tmp_path):
+    # same pid+start+boot but lease expired and lock still present: if the recorded
+    # process identity is still alive (holder proc says alive), takeover must fail
+    # closed rather than steal.
+    p = tmp_path / "gpu.lease"
+    clock = [0.0]
+    holder = FakeProc()
+
+    class AliveProc:
+        alive = True
+
+    m1 = GPULeaseManager(p, proc=holder, ttl_s=10, clock=lambda: clock[0])
+    m1.acquire("router")
+    clock[0] = 20.0
+    holder_alive = GPULeaseManager(p, proc=holder, ttl_s=10, clock=lambda: clock[0])
+    holder_alive.proc.alive = True  # pid identity present -> do not steal
+    with pytest.raises(PidReusedError):
+        holder_alive.acquire("other")
+
+
+def test_lease_corrupt_lock_fails_closed(tmp_path):
+    p = tmp_path / "gpu.lease"
+    p.write_text("{{{not json")
+    m = GPULeaseManager(p, proc=FakeProc())
+    with pytest.raises(LeaseCorruptError):
+        m.acquire("x")
+
+
+# --- active request protection ---------------------------------------
+
+def test_unload_blocked_while_request_in_flight():
+    reg = ActiveRequestRegistry()
+    reg.enter("r1")
+    with pytest.raises(UnloadBlockedError):
+        unload_guard(reg)
+
+
+def test_unload_blocked_while_streaming():
+    reg = ActiveRequestRegistry()
+    reg.enter("r1", streaming=True)
+    with pytest.raises(UnloadBlockedError):
+        unload_guard(reg)
+
+
+def test_unload_allowed_when_idle():
+    reg = ActiveRequestRegistry()
+    reg.enter("r1")
+    reg.complete("r1")
+    unload_guard(reg)
+
+
+def test_drain_timeout_records_anomaly_without_kill():
+    reg = ActiveRequestRegistry()
+    reg.enter("r1", streaming=True)
+    anomalies = []
+    result = reg.drain(timeout_s=0.01, clock=lambda: 0.0, anomaly_sink=anomalies.append)
+    assert result is False
+    assert len(anomalies) == 1
+    assert isinstance(anomalies[0], DrainTimeoutAnomaly)
+    assert reg.count("r1") == 1  # request NOT killed
+
+
+# --- state machine ----------------------------------------------------
+
+def test_state_machine_legal_path():
+    sm = RecoveryStateMachine()
+    for s in ("READY", "BUSY", "DRAINING", "UNLOADING", "UNLOADED"):
+        sm.transition(s)
+    assert sm.state == "UNLOADED"
+
+
+def test_state_machine_forbidden_transitions():
+    for path in (
+        ["BUSY"],  # STARTING->BUSY forbidden
+        ["READY", "UNLOADING"],  # READY->UNLOADING forbidden
+        ["READY", "BUSY", "READY", "LOADING"],  # READY->LOADING forbidden
+    ):
+        sm = RecoveryStateMachine()
+        with pytest.raises(IllegalTransition):
+            for s in path:
+                sm.transition(s)
+
+
+def test_state_machine_blocked_is_operator_gated():
+    sm = RecoveryStateMachine()
+    sm.transition("READY")
+    sm.transition("FAILED")
+    with pytest.raises(IllegalTransition):
+        sm.transition("READY")  # FAILED->READY forbidden; requires operator -> RECOVERING
+    sm.transition("RECOVERING")
+
+
+# --- loop guard -------------------------------------------------------
+
+def test_circuit_breaker_opens_after_threshold_and_resets():
+    clock = [0.0]
+    cb = CircuitBreaker(fail_threshold=3, reset_s=60, clock=lambda: clock[0])
+    cb.record_failure()
+    cb.record_failure()
+    assert not cb.is_open()
+    cb.record_failure()
+    assert cb.is_open()
+    clock[0] = 61.0
+    assert not cb.is_open()  # cooldown elapsed -> half-open
+
+
+def test_retry_budget_exhaustion():
+    rb = RetryBudget(max_attempts=2)
+    rb.attempt()
+    rb.attempt()
+    with pytest.raises(BudgetExhaustedError):
+        rb.attempt()
+
+
+def test_load_unload_loop_detection_stops_recovery():
+    clock = [0.0]
+    det = LoopDetector(window_s=60, max_ops=4, clock=lambda: clock[0])
+    for i in range(4):
+        det.record("load:192k")
+        det.record("unload:192k")
+        clock[0] = float(i)
+    # 4 loads + 4 unloads within window exceeds max_ops=4 total -> detected
+    with pytest.raises(RuntimeError):
+        det.record("load:192k")
+
+
+def test_idempotency_key_dedupes():
+    from optimizer_platform.modules.runtime_reliability.loopguard import idempotent
+
+    calls = []
+
+    @idempotent
+    def recover(key):
+        calls.append(key)
+        return key
+
+    assert recover("k1") == "k1"
+    assert recover("k1") == "k1"
+    assert calls == ["k1"]
+
+
+# --- boot recovery ----------------------------------------------------
+
+def test_boot_recovery_runs_steps_in_order():
+    order = []
+    coord = BootRecoveryCoordinator(
+        steps=[(f"s{i}", lambda i=i: order.append(i) or True) for i in range(3)],
+        max_retries=1,
+    )
+    result = coord.run()
+    assert result.status == "READY"
+    assert order == [0, 1, 2]
+
+
+def test_boot_recovery_blocked_at_retry_limit():
+    coord = BootRecoveryCoordinator(
+        steps=[
+            ("gpu-driver", lambda: True),
+            ("lease", lambda: False),  # always fails
+            ("router", lambda: True),
+        ],
+        max_retries=2,
+    )
+    result = coord.run()
+    assert result.status == "BLOCKED"
+    assert result.blocked_at == "lease"
+    assert [s.name for s in result.results][-1] == "lease"
+    # never runs later steps after BLOCKED
+    assert all(r.name != "router" for r in result.results)
+
+
+# --- reconciliation + security ---------------------------------------
+
+def test_detect_drift_context_and_identity():
+    findings = detect_drift(
+        hermes_model="swift-qwen4-35b-a3b-nvfp4-basalt-192k",
+        hermes_context=524288,
+        opencode_model="swift-selected-harness-512k",
+        router_models=[
+            {"id": "swift-qwen4-35b-a3b-nvfp4-basalt-192k", "context_length": 196608},
+            {"id": "swift-selected-harness-512k", "context_length": 524288},
+        ],
+        loaded_identity=make_identity(),
+    )
+    kinds = {f.kind for f in findings}
+    assert "context_mismatch" in kinds
+    assert "client_model_mismatch" in kinds
+
+
+def test_detect_drift_clean():
+    findings = detect_drift(
+        hermes_model="swift-qwen4-35b-a3b-nvfp4-basalt-192k",
+        hermes_context=196608,
+        opencode_model="swift-qwen4-35b-a3b-nvfp4-basalt-192k",
+        router_models=[
+            {"id": "swift-qwen4-35b-a3b-nvfp4-basalt-192k", "context_length": 196608},
+        ],
+        loaded_identity=make_identity(),
+    )
+    assert findings == []
+
+
+def test_propose_fix_writes_backup_and_candidate_with_hashes(tmp_path):
+    original = tmp_path / "client.json"
+    original.write_text(json.dumps({"model": "old"}))
+    proposal = propose_fix(
+        original_config=original,
+        candidate={"model": "new"},
+        backup_dir=tmp_path / "backups",
+    )
+    assert proposal.backup_sha256 == _sha(original.read_text())
+    assert proposal.candidate_path.exists()
+    assert original.read_text() == json.dumps({"model": "old"})  # original untouched
+
+
+def test_propose_fix_rejects_traversal(tmp_path):
+    original = tmp_path / "client.json"
+    original.write_text("{}")
+    with pytest.raises(ValueError):
+        propose_fix(
+            original_config=original,
+            candidate={"model": "x"},
+            backup_dir=tmp_path / "..",
+        )
+
+
+def test_log_injection_sanitized():
+    from optimizer_platform.modules.runtime_reliability.reconciliation import (
+        DriftFinding,
+    )
+
+    f = DriftFinding(kind="x", detail="model\nfake journal line 20:00:48 stopped")
+    assert "\n" not in f.safe_detail()
+    assert "\\n" in f.safe_detail()
+
+
+def _sha(text):
+    import hashlib
+
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+# --- signal attribution -----------------------------------------------
+
+def test_signal_attribution_parses_systemd_line():
+    line = (
+        "12月 31 20:00:48 host systemd[5048]: opencode-llama-swap.service: "
+        "Sent signal SIGQUIT to main process 3503947 (llama-swap) on client request."
+    )
+    recs = attribute_signals([line])
+    assert len(recs) == 1
+    r = recs[0]
+    assert r.signal == "SIGQUIT"
+    assert r.pid == 3503947
+    assert r.unit == "opencode-llama-swap.service"
+    assert r.attribution == "client-request"
+    assert r.requester is None  # not recorded by journal -> UNKNOWN, never guessed
+    assert r.limitation
+
+
+def test_signal_attribution_ignores_non_matching_lines():
+    assert attribute_signals(["random log line", "Sent nothing here"]) == []
