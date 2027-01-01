@@ -92,8 +92,11 @@ def _ref_exists(ref_path: str) -> bool:
 
 
 BASE_COMMIT = "7ebde5e6e6af397fbea2a4916d605bf176b921a1"  # F16完了 HEAD（SHA追跡表）
+# 2027-01-01: refreshed for the main-union merge (d13a6db): uv.lock gained exactly
+# { name = "pydantic" } + { name = "pydantic", specifier = ">=2" } (main's pyproject);
+# prior digest 626518e... was the cb47c9e lock; `uv lock --check --offline` exit 0.
 LOCK_EXPECTED_DIGEST = (
-    "626518e49680d8326c11b54f5942f916037f9223109ebfb11c66b1e5ba98463e"
+    "01bd092d1b9f1f32f12d00b70498e8e17e73fea71e51daec186b8a896e260308"
 )
 TERMINAL_STATUSES = {"SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED"}
 

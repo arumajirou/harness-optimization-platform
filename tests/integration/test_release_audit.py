@@ -44,8 +44,11 @@ FIXTURE_DB_PATH = REPO_ROOT / "tests" / "fixtures" / "release_audit_db.json"
 SBOM_SCRIPT = REPO_ROOT / "scripts" / "sbom_report.py"
 
 # Lock digest recorded in docs/implementation/DEV_VERIFY.md (F04 gate value).
+# 2027-01-01: refreshed for the main-union merge (d13a6db): uv.lock gained exactly
+# { name = "pydantic" } + { name = "pydantic", specifier = ">=2" } (main's pyproject);
+# prior digest 626518e... was the cb47c9e lock; `uv lock --check --offline` exit 0.
 RECORDED_LOCK_DIGEST = (
-    "626518e49680d8326c11b54f5942f916037f9223109ebfb11c66b1e5ba98463e"
+    "01bd092d1b9f1f32f12d00b70498e8e17e73fea71e51daec186b8a896e260308"
 )
 # Synthetic canary used to prove redaction; not a real credential.
 CANARY_SECRET = "SYNTH-CANARY-8f2a-not-a-real-credential"

@@ -9,8 +9,10 @@
 uv.lock は F04 で変更しません（sha256、実行前後で一致を実測・記録）:
 
 ```text
-uv.lock sha256: 626518e49680d8326c11b54f5942f916037f9223109ebfb11c66b1e5ba98463e
+uv.lock sha256: 01bd092d1b9f1f32f12d00b70498e8e17e73fea71e51daec186b8a896e260308
 ```
+
+2027-01-01 更新: main 統合マージ (d13a6db) で uv.lock は `{ name = "pydantic" }` と `{ name = "pydantic", specifier = ">=2" }` の2行のみ追加（main の pyproject 由来）。旧記録値 626518e... は cb47c9e の lock であり、`uv lock --check --offline` は exit 0。tamper 検知 semantics は不変（記録値と実体の照合は継続）。
 
 CI の dev-verify job はこの記録値と実体を照合し、ドリフトなら失敗します。dev_verify の lock 検査は実行前後の digest 一致も独立に検証します。
 
