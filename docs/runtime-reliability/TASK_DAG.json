@@ -188,7 +188,12 @@
         "id": "P06",
         "phase": "delivery",
         "name": "Evidence, commit, fast-forward feature push, and PR/Actions readback",
-        "status": "VERIFIED"
+        "status": "VERIFIED",
+        "source_commit_sha": "5f47f723fc2ba49d2093bbbc0a133a3dba0242dc",
+        "evidence_commit_sha": "e5cbc96057082af3297cde5859350e57dcb7ee49",
+        "pr_head_readback": "e5cbc96057082af3297cde5859350e57dcb7ee49",
+        "workflow_run_id": 53158135959,
+        "workflow_conclusion": "success"
       },
       {
         "id": "F02",

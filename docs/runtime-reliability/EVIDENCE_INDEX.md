@@ -79,3 +79,4 @@ Final PR head `b8a84cc5a0e20ea2eaf1f5060a4749498f8995e0`: automatic CI run `5315
 - Full suite blocked by sandbox loopback socket permission; repository Ruff exit 1 with 215 findings. See `TEST_REPORT.md`.
 - Gitleaks source/test/docs scans each exit 0 with no leaks; `uv lock --check` exits 0.
 - F14 source/test/evidence repair commit: `5f47f723fc2ba49d2093bbbc0a133a3dba0242dc`; tested SHA is this commit's tree, before the evidence-only SHA-reference update.
+- Evidence reference commit / remote PR #69 head: `e5cbc96057082af3297cde5859350e57dcb7ee49`; automatic CI `53158135959` passed test `164612309057` and oss-contract `164612309421`.

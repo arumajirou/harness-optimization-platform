@@ -68,7 +68,8 @@ Base: origin/main `a46bac6d9d2965a5df8f32bc0430c0bdd7463ca1` (隔離 worktree /m
 - Independent read-only Judge: P0=0, P1=0 for this diff; P2 synchronous callback can still hang because callbacks remain synchronous and uninterruptible.
 - Full suite could not complete in the sandbox. First failure: loopback contract test denied socket creation (`PermissionError: Operation not permitted`); a later full run was interrupted after additional failures/errors. Repository-wide Ruff remains 215 findings. No GPU/production action performed.
 - Current 42-task ledger: 36 VERIFIED / 4 PARTIALLY_VERIFIED / 2 BLOCKED. F18 external evidence trust anchor and F23 safe synchronous callback interruption remain unresolved. No remote push or independent full-mission Judge result for this session.
-- Source/test/evidence repair commit: `5f47f723fc2ba49d2093bbbc0a133a3dba0242dc`. Normal fast-forward delivery to PR #69 is pending readback.
+- Source/test/evidence repair commit: `5f47f723fc2ba49d2093bbbc0a133a3dba0242dc`; evidence reference commit: `e5cbc96057082af3297cde5859350e57dcb7ee49`.
+- Normal fast-forward push completed to `feat/runtime-reliability-20270101`; PR #69 readback matches `e5cbc96057082af3297cde5859350e57dcb7ee49`. Automatic CI run `53158135959` passed `test` job `164612309057` and `oss-contract` job `164612309421`.
 
 Base/local branch: `design/remediation-20270101` at `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`; remote feature branch initially matched. Source/test changes are staged for final review; do not rename/switch the local branch. Repair cycles used: 2 of maximum 3.
 
