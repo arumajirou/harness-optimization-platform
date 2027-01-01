@@ -6,3 +6,5 @@ CPU レベルの計測のみ:
 GPU ベンチ (§8: Model Load/Unload Time, TTFT, TPS, P50/P95, Long Context, Streaming, VRAM, Request Failure Rate, Recovery Time, Duplicate Load/Unnecessary Unload/Context Mismatch Count) は **NOT_RUN** — GPU 承認ゲート待ち。
 比較対象 (承認後に設計): 現行 Router 構成 / 統合 Router 構成 / 通常 192K / Adapter 512K。
 過去の token 削減計上 (例: RTK 93.6%) は wall-clock 計測ではない — 混同しない。
+
+2027-01-02: no runtime performance measurement was run. The boot-order validation change does not claim load/unload, TTFT, TPS, latency, VRAM, or recovery improvement. GPU measurements remain NOT_RUN.

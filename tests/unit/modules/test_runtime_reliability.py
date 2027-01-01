@@ -15,6 +15,7 @@ from threading import Barrier
 import pytest
 
 from optimizer_platform.modules.runtime_reliability.boot import (
+    REQUIRED_BOOT_ORDER,
     BootRecoveryCoordinator,
 )
 from optimizer_platform.modules.runtime_reliability.identity import (
@@ -538,36 +539,35 @@ def test_loop_detector_bounds_distinct_operation_keys():
 
 # --- boot recovery ----------------------------------------------------
 
+def _boot_steps(checks=None):
+    checks = checks or {}
+    return [(name, checks.get(name, lambda: True)) for name in REQUIRED_BOOT_ORDER]
+
+
 def test_boot_recovery_runs_steps_in_order():
     order = []
     coord = BootRecoveryCoordinator(
-        steps=[(f"s{i}", lambda i=i: order.append(i) or True) for i in range(3)],
-        required_order=["s0", "s1", "s2"],
+        steps=[(name, lambda name=name: order.append(name) or True) for name in REQUIRED_BOOT_ORDER],
         max_retries=1,
     )
     result = coord.run()
     assert result.status == "READY"
-    assert order == [0, 1, 2]
+    assert order == list(REQUIRED_BOOT_ORDER)
 
 
 def test_boot_recovery_blocked_at_retry_limit():
     calls = []
     coord = BootRecoveryCoordinator(
-        steps=[
-            ("gpu-driver", lambda: True),
-            ("lease", lambda: calls.append("lease") or False),  # always fails
-            ("router", lambda: True),
-        ],
-        required_order=["gpu-driver", "lease", "router"],
+        steps=_boot_steps({"gpu_lease_integrity": lambda: calls.append("lease") or False}),
         max_retries=2,
     )
     result = coord.run()
     assert result.status == "BLOCKED"
-    assert result.blocked_at == "lease"
-    assert [s.name for s in result.results][-1] == "lease"
+    assert result.blocked_at == "gpu_lease_integrity"
+    assert [s.name for s in result.results][-1] == "gpu_lease_integrity"
     assert len(calls) == 3
     # never runs later steps after BLOCKED
-    assert all(r.name != "router" for r in result.results)
+    assert all(r.name != "basalt_health" for r in result.results)
 
 
 def test_boot_check_exception_consumes_retry_budget():
@@ -578,7 +578,7 @@ def test_boot_check_exception_consumes_retry_budget():
             raise OSError("dependency not ready")
         return True
     result = BootRecoveryCoordinator(
-        steps=[("check", flaky)], required_order=["check"], max_retries=2
+        steps=_boot_steps({"boot_id": flaky}), max_retries=2
     ).run()
     assert result.status == "READY"
     assert result.results[0].attempts == 3
@@ -587,13 +587,20 @@ def test_boot_check_exception_consumes_retry_budget():
 def test_boot_coordinator_rejects_incomplete_or_misordered_checks():
     with pytest.raises(ValueError):
         BootRecoveryCoordinator(
-            steps=[("lease", lambda: True)],
+            steps=_boot_steps(),
             required_order=["lease", "router"],
         )
     with pytest.raises(ValueError):
         BootRecoveryCoordinator(steps=[], required_order=[])
     with pytest.raises(ValueError):
         BootRecoveryCoordinator(steps=[("boot_id", lambda: True)])
+
+
+def test_boot_coordinator_rejects_caller_defined_shortcut_order():
+    with pytest.raises(ValueError):
+        BootRecoveryCoordinator(
+            steps=[("boot_id", lambda: True)], required_order=["boot_id"]
+        )
 
 
 # --- reconciliation + security ---------------------------------------
@@ -1016,19 +1023,12 @@ def test_signal_attribution_sigterm_and_sigquit_distinguished():
 # --- characterization: router/basalt down, API timeout (§7) -------------
 
 def test_boot_recovery_blocked_at_router_down():
-    steps = [
-        ("boot_id", lambda: True),
-        ("gpu_driver", lambda: True),
-        ("router_health", lambda: False),
-        ("basalt_health", lambda: True),
-    ]
-    r = BootRecoveryCoordinator(
-        steps, required_order=[name for name, _ in steps], max_retries=1
-    ).run()
+    steps = _boot_steps({"router_health": lambda: False})
+    r = BootRecoveryCoordinator(steps, max_retries=1).run()
     assert r.status == "BLOCKED"
     assert r.blocked_at == "router_health"
     # sequence stops at the failing step; later steps are not executed
-    assert [s.name for s in r.results] == ["boot_id", "gpu_driver", "router_health"]
+    assert [s.name for s in r.results] == list(REQUIRED_BOOT_ORDER[:5])
 
 
 def test_api_timeout_recovery_path_within_retry_budget():

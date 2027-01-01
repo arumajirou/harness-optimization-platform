@@ -94,3 +94,9 @@ Delivery completed by normal fast-forward only. Final implementation and evidenc
 
 
 Automatic PR CI run `53154507609` passed for prior evidence head `e6a9b20cf500d2daf077ee4fa5099e3a8583131b`; final implementation/evidence head `b8a84cc5a0e20ea2eaf1f5060a4749498f8995e0` passed automatic CI run `53154793932` (test `164601871366`, oss-contract `164601871609`).
+
+## Current session reassessment — 2027-01-02
+
+Current local/remote baseline is `99d6b935616aa7bb2a7bdee2ca20314cb6bf5e43`, branch `design/remediation-20270101`; PR #69 is open and automatic CI run `53155102787` succeeded on that SHA. F14 is now VERIFIED after fixing the caller-defined order bypass (RED exit 1, focused suite GREEN: 100 passed). The fixed 42-task denominator is 36 VERIFIED / 4 PARTIALLY_VERIFIED / 2 BLOCKED.
+
+Acceptance remains **PARTIALLY_VERIFIED**. The independent Judge found no P0/P1 in this diff, while synchronous callback hang remains P2. Full local suite is blocked by sandbox loopback socket denial; repository-wide Ruff reports 215 issues. Scoped Ruff/mypy and the focused runtime suite pass. Gitleaks, dependency audit, coverage, external trust-anchor integration, production call paths, the 15 live lifecycle scenarios, and GPU measurements were not verified in this session. This session has not pushed changes or established a new remote readback for them.

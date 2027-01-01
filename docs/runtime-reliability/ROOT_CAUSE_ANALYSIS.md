@@ -68,3 +68,7 @@ client設定ドリフト(D/E) ──> 誤 identity 要求 ──> router 切替�
 ## 本セッション新規観測 (18:0x JST)
 - `loto7-nf-model-registry.service` が 18:00:42 に失敗 (Failed to start) — runtime stack 外だが honest record として記録。原因は未調査 (loto 側 timer)。
 - 現行モデルは adapter なしの素の 192K identity (D の分離方針と整合)。Hermes 524288 drift は残存 (E)。
+
+## 2027-01-02 code/evidence reassessment
+
+The boot coordinator's caller-overridable order was a control-plane defect, not a new production load/unload root cause. It is now constrained to the canonical nine checks and regression-tested. No new production evidence was collected; the lifecycle causes and uncertainties above remain unchanged.

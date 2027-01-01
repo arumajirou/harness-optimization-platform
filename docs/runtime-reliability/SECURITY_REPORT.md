@@ -19,3 +19,7 @@ Changed source, changed test files, and `docs/runtime-reliability` were scanned 
 Confirmed repairs include no-follow lease opens, held-descriptor reads, unique atomic persistence/evidence output, path traversal and symlink rejection for manifest members, full lease holder identity/token checks, serialized same-process authority operations, and admission held closed across guarded unload. No production configuration, service, database, model, or GPU was touched.
 
 Remaining limits: manifest integrity is relative to a mutable manifest; independently authenticating joint evidence+manifest alterations or valid partial manifest truncation requires a trusted external inventory/signature. Synchronous callback timeout/cancellation is not implemented because safely terminating arbitrary Python callbacks is not supported. Production authentication and runtime integration are absent.
+
+## Reassessment — 2027-01-02
+
+F14's caller-defined boot-order bypass is closed and regression-tested. Evidence signing/trust-root lifecycle (F18), safely interrupting hung synchronous checks (F23), and production authentication/runtime wiring remain unresolved. Current Gitleaks runs on changed source, changed test, and runtime-reliability docs each exited 0 with no leaks.

@@ -36,3 +36,7 @@ lease acquisition/release latency と競合は `GPULeaseAuthority` を tmp dir �
 ```
 
 **禁止事項（本計画でも有効）**: GPU ドライバ変更、無断モデルロード/アンロード、既存 lease 強制解除、Basalt/Router 再起動。
+
+## 5. 2027-01-02 status
+
+All GPU and production measurements remain **NOT_RUN**: load latency, unload latency, TTFT, TPS, P50/P95, peak VRAM, VRAM release latency, duplicate load count, unintended unload count, and recovery latency. No manifest command above was executed.

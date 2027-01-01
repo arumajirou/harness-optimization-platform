@@ -15,3 +15,7 @@ Classification distinguishes tested domain code from production call paths. No p
 | Recovery | State machine, persistence, bounded retry coordinator tested | Existing RuntimeSupervisor CLI is separate; PR69 recovery coordinator has no production caller | Implemented and tested; not connected |
 
 No component in this matrix is classified “production-integrated and verified.” GPU execution status: NOT_RUN.
+
+## Reassessment — 2027-01-02
+
+No new production caller, credentials, service access, or runtime adapter was established. The boot-order change only hardens the library coordinator contract. OpenCode, Hermes Desktop, Basalt, llama-swap, RequestControl, Thinking Client, GPU Lease, and recovery state-machine production paths retain the classifications above. Real integrations remain BLOCKED/NOT_RUN where access or approval is required.

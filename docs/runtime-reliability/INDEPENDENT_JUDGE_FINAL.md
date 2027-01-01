@@ -48,3 +48,10 @@ Current known residuals: P2 custom boot-order override; P2 external trust anchor
 ### Final Judge result after heartbeat fix
 
 Read-only recheck: **PARTIALLY_VERIFIED**. P0 none; P1 none. P2 remains for caller-overridable boot order, external evidence trust anchor/inventory, and missing production wiring/authenticator. Judge verified the forged-token heartbeat rejects while the original lease remains valid/releasable; concurrency guard serializes release through unload. Focused suite: 112 passed, exit 0. GPU and production operations not run.
+
+### Read-only reassessment of 2027-01-02 boot-order repair
+
+- Scope: current boot-order source/test diff only; not a re-review of all 42 findings.
+- Result: P0 none, P1 none, P2 synchronous boot callback can still hang indefinitely; P3 none.
+- Judge independently confirmed the canonical nine-step sequence is enforced, shortcut/missing/reordered steps are rejected, and focused runtime tests pass (5 selected, exit 0).
+- Full suite was not verified: sandbox policy denied loopback socket creation in the first contract test.

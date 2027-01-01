@@ -36,3 +36,7 @@ PID は 30–60 秒間隔で入れ替わり、 listener 欠落窓も発生。全
 1. ルーターログ（llama-swap-recovery journal）の読み取り調査で hypothesis (a)/(b) を確定。
 2. `ttl`/idle 設定と healthCheckTimeout の整合確認（設定変更は承認ゲート）。
 3. loop guard の本番配線は DEPLOYMENT_PLAN.md の承認後。
+
+## 6. 2027-01-02 lifecycle test status
+
+The 15 requested live lifecycle scenarios (repeat same-model requests, concurrent sessions, active unload, requests during unload, client disconnect, router timeout, engine crash, lease-holder crash, stale heartbeat, adapter switching, duplicate identity, recovery during concurrent requests, watchdog restart race, repeated timeout/retry, and partial load failure) were **NOT_RUN** against production. Existing CPU unit tests cover selected isolated contracts only; they do not establish end-to-end router/engine/VRAM lifecycle safety. GPU and production access remain gated.

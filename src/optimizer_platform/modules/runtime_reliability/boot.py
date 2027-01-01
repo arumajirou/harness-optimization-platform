@@ -6,6 +6,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+REQUIRED_BOOT_ORDER = (
+    "boot_id", "gpu_driver_health", "gpu_lease_integrity",
+    "basalt_health", "router_health", "model_identity",
+    "endpoint_readiness", "client_configuration", "api_smoke_test",
+)
+
 
 @dataclass(frozen=True)
 class StepResult:
@@ -28,20 +34,11 @@ class BootRecoveryCoordinator:
         required_order: list[str] | None = None,
         max_retries: int = 2,
     ):
-        if required_order is None:
-            required_order = [
-                "boot_id",
-                "gpu_driver_health",
-                "gpu_lease_integrity",
-                "basalt_health",
-                "router_health",
-                "model_identity",
-                "endpoint_readiness",
-                "client_configuration",
-                "api_smoke_test",
-            ]
         names = [name for name, _ in steps]
-        if not required_order or names != required_order or len(set(names)) != len(names):
+        if (
+            (required_order is not None and tuple(required_order) != REQUIRED_BOOT_ORDER)
+            or tuple(names) != REQUIRED_BOOT_ORDER
+        ):
             raise ValueError("boot checks must exactly match the required order")
         if max_retries < 0:
             raise ValueError("max_retries must be non-negative")

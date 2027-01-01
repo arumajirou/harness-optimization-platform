@@ -266,7 +266,14 @@
         "id": "F14",
         "phase": "finding",
         "name": "Incomplete boot sequence could report READY",
-        "status": "PARTIALLY_VERIFIED"
+        "status": "VERIFIED",
+        "commit_sha": "UNCOMMITTED; base 99d6b935616aa7bb2a7bdee2ca20314cb6bf5e43",
+        "test_command": "PYTHONPATH=src python -m pytest tests/unit/modules/test_runtime_reliability.py -q",
+        "test_exit_code": 0,
+        "evidence_path": "docs/runtime-reliability/TEST_REPORT.md",
+        "evidence_hash": "a6e7bf933dffd9853f3dc3cae46d48ccf0dd639c59268d2483f7976bcf838311",
+        "judge_result": "P0=0 P1=0 P2=sync callback hang remains",
+        "blocker": "none for canonical order; F23 remains separate"
       },
       {
         "id": "F15",
@@ -409,13 +416,13 @@
     ],
     "progress": {
       "total": 42,
-      "verified": 35,
-      "partially_verified": 5,
+      "verified": 36,
+      "partially_verified": 4,
       "blocked": 2,
       "in_progress": 0,
       "not_run": 0,
       "failed": 0,
-      "verified_ratio": 0.833
+      "verified_ratio": 0.857
     }
   }
 }

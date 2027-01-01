@@ -28,3 +28,11 @@
 | `pip-audit` | unavailable (command not installed) |
 
 The focused run before the final regression had 111 passed; final full suite includes the added heartbeat regression. Coverage CLI was unavailable in the environment; no coverage percentage is claimed. GPU/CUDA tests were not run.
+
+## Boot-order reassessment — 2027-01-02
+
+- F14 regression: prior code accepted a one-step caller-defined sequence (RED, exit 1). Fixed code rejects it and requires the canonical nine checks in exact order.
+- `PYTHONPATH=src python -m pytest tests/unit/modules/test_runtime_reliability.py -q`: 100 passed, exit 0.
+- Changed-scope Ruff and mypy: exit 0. Repository-wide Ruff: exit 1, 215 findings.
+- Full suite is blocked in this sandbox: the first contract test cannot bind a loopback socket (`PermissionError: Operation not permitted`). A non fail-fast run also produced failures/errors and stalled; it was interrupted. No full-suite pass is claimed.
+- Independent read-only Judge reviewed this diff: P0=0, P1=0; synchronous callback timeout remains P2.
