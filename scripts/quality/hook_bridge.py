@@ -49,7 +49,8 @@ def make_argv_runner(argv: list[str], *, timeout: int = 30, max_output_bytes: in
     def run(_request=None) -> dict:
         proc = subprocess.Popen(argv, shell=False, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, start_new_session=True)
-        total, over, bufs = [0], [False], [[], []]
+        total, over = [0], [False]
+        bufs: list[list[bytes]] = [[], []]
 
         def pump(fd: int, idx: int) -> None:
             try:
@@ -69,6 +70,8 @@ def make_argv_runner(argv: list[str], *, timeout: int = 30, max_output_bytes: in
             except OSError:
                 return
 
+        if proc.stdout is None or proc.stderr is None:
+            raise ValueError("PIPE streams unexpectedly absent")
         threads = [threading.Thread(target=pump, args=(proc.stdout.fileno(), 0)),
                    threading.Thread(target=pump, args=(proc.stderr.fileno(), 1))]
         for t in threads:
