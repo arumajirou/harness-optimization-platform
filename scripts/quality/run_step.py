@@ -14,6 +14,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from pathlib import Path
 
 MAX_JOBS = 8
 GRACE_S = 3.0  # bounded grace between SIGTERM and SIGKILL to a process group
+_NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")  # no traversal / separators
 
 
 def utcnow() -> str:
@@ -44,12 +46,15 @@ def _terminate_group(proc: subprocess.Popen, pgid: int) -> None:
         proc.wait()
 
 
-def _count_group(pgid: int) -> int:
-    """Bounded scan of /proc for processes still in the given process group."""
+def _count_group(pgid: int, proc_root: str = "/proc") -> int:
+    """Bounded scan of /proc for processes still in the given process group.
+    Platforms without /proc report 0 remaining (never crash the runner)."""
+    if not Path(proc_root).is_dir():
+        return 0
     deadline = time.monotonic() + 1.0
     while True:
         n = 0
-        for p in Path("/proc").iterdir():
+        for p in Path(proc_root).iterdir():
             if not p.name.isdigit():
                 continue
             try:
@@ -73,6 +78,10 @@ def main() -> int:
     cmd = args.cmd[1:] if args.cmd and args.cmd[0] == "--" else args.cmd
     if not cmd:
         print("run_step: no command given after --", file=sys.stderr)
+        return 2
+    if not _NAME_OK.match(args.step):
+        print("run_step: invalid step name (path separators / traversal refused)",
+              file=sys.stderr)
         return 2
 
     ev = Path(args.evidence_dir)

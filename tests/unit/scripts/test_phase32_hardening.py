@@ -116,9 +116,11 @@ BASE = {"ruff_errors": 2, "mypy_errors": 62, "gitleaks_findings": 5,
 
 
 def _entry(**over):
+    from datetime import date, timedelta
+    today = date.today()
     e = {"id": "GHSA-old", "package": "mcp", "version": "1.29.0",
-         "path": "semgrep 1.190.0 -> mcp", "reviewed_at": "2027-01-01",
-         "reassess_by": "2027-04-01"}
+         "path": "semgrep 1.190.0 -> mcp", "reviewed_at": today.isoformat(),
+         "reassess_by": (today + timedelta(days=90)).isoformat()}
     e.update(over)
     return e
 

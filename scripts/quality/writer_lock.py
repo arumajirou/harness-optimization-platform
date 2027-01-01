@@ -1,28 +1,27 @@
 #!/usr/bin/env python3
-"""Writer lock for shared config files (V2 Task 4, V5 §2.2 repair): single
-writer, refusal of concurrent writers, acquisition timeout, stale detection by
-DEAD PID only (a live owner never loses its lock because of age), PID-reuse
-detection via /proc start identity, inode-checked reclaim (no unlink race),
-corrupt-lock refusal with manual recovery, ownership-verified release, and
-optional append-only acquisition/release evidence.
+"""Writer lock for shared config files (V2 Task 4, V5 §2.2 repair, Phase 3.3 RC4/RC5).
 
-Usage:
-  writer_lock.py acquire --name pyproject --lock-dir DIR [--timeout S] [--record]
-                         [--hash-file F] [--hold]
-  writer_lock.py release --name pyproject --lock-dir DIR [--record]
-  writer_lock.py status  --name pyproject --lock-dir DIR
-
-Recovery after abnormal exit: `status` shows pid_alive; only a DEAD pid may be
-reclaimed automatically (acquire reclaims it). A corrupt lock is never deleted
-automatically — verify out-of-band, then remove the file manually. Never
-delete a lock whose PID is alive, regardless of age.
+Protocol (Phase 3.3 hardening):
+- Mutual exclusion via an flock critical section on the lock file; the lock
+  file is NEVER unlinked by any operation, so no operation can delete another
+  owner's lock (ownership changes are content rewrites under the flock).
+- A live owner keeps its lock regardless of age; dead-PID / PID-reuse locks
+  are reclaimed by rewriting content under the flock (RECLAIMED_STALE).
+- Corrupt metadata is refused, never deleted (manual recovery).
+- `run` mode keeps the owner process alive for the whole protected command in
+  an owned process group; timeouts and SIGTERM/SIGINT terminate the group and
+  verify no descendants remain BEFORE releasing (bounded grace).
+- Release by a non-owner is refused (NOT_OWNER); release of a dead owner is
+  allowed (RELEASED_STALE).
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -30,7 +29,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-STALE_MAX_AGE_S = 3600  # informational only; age never reclaims a live owner
+GRACE_S = 3.0
+_NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
 def _pid_alive(pid: int) -> bool:
@@ -42,7 +42,6 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _proc_start_ticks(pid: int) -> int | None:
-    """Process start identity (/proc stat field 22); None if unavailable."""
     try:
         data = Path(f"/proc/{pid}/stat").read_text()
         return int(data.rsplit(")", 1)[1].split()[19])
@@ -50,15 +49,61 @@ def _proc_start_ticks(pid: int) -> int | None:
         return None
 
 
+def _count_group(pgid: int, proc_root: str = "/proc") -> int:
+    if not Path(proc_root).is_dir():
+        return 0
+    deadline = time.monotonic() + 1.0
+    while True:
+        n = 0
+        for p in Path(proc_root).iterdir():
+            if not p.name.isdigit():
+                continue
+            try:
+                fields = p.joinpath("stat").read_text().rsplit(")", 1)[1].split()
+                if int(fields[2]) == pgid:
+                    n += 1
+            except (OSError, IndexError, ValueError):
+                continue
+        if n == 0 or time.monotonic() >= deadline:
+            return n
+        time.sleep(0.1)
+
+
+def _terminate_group(proc: subprocess.Popen, pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=GRACE_S)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+
+
 def _lock_path(lock_dir: Path, name: str) -> Path:
     return lock_dir / f"{name}.lock"
 
 
-def _read(lock: Path) -> dict | None:
+def _read_content(fd_or_path) -> dict | None:
     try:
-        return json.loads(lock.read_text())
+        text = fd_or_path.read_text() if hasattr(fd_or_path, "read_text") else Path(fd_or_path).read_text()
+        data = json.loads(text)
+        return data if isinstance(data, dict) else None
     except (json.JSONDecodeError, OSError):
         return None
+
+
+def _is_stale(meta: dict) -> bool:
+    pid = meta.get("pid", -1)
+    if not _pid_alive(pid):
+        return True
+    recorded = meta.get("proc_start_ticks")
+    current = _proc_start_ticks(pid)
+    return recorded is not None and current is not None and recorded != current
 
 
 def _evidence(lock_dir: Path, op: str, name: str, rc: int) -> None:
@@ -69,82 +114,97 @@ def _evidence(lock_dir: Path, op: str, name: str, rc: int) -> None:
         with path.open("a") as fh:
             fh.write(line + "\n")
     except OSError:
-        pass  # evidence must never break the lock protocol
+        pass
 
 
-def _is_stale(meta: dict) -> bool:
-    """Stale == holder PID is dead, or the PID was reused (start identity
-    mismatch). A live owner with matching identity is NEVER stale, however old
-    the lock is."""
-    pid = meta.get("pid", -1)
-    if not _pid_alive(pid):
-        return True
-    recorded = meta.get("proc_start_ticks")
-    current = _proc_start_ticks(pid)
-    # PID reuse: the recorded owner no longer exists
-    return recorded is not None and current is not None and recorded != current
+def _claim(fd: int, lock_dir: Path, name: str, hash_file: str | None, note: str | None) -> int:
+    meta = {"pid": os.getpid(), "host": os.uname().nodename,
+            "start_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    ticks = _proc_start_ticks(os.getpid())
+    if ticks is not None:
+        meta["proc_start_ticks"] = ticks
+    if hash_file:
+        meta["sha256_before"] = hashlib.sha256(Path(hash_file).read_bytes()).hexdigest()
+    os.lseek(fd, 0, os.SEEK_SET)
+    os.ftruncate(fd, 0)
+    os.write(fd, json.dumps(meta).encode())
+    os.fsync(fd)
+    print(f"ACQUIRED {_lock_path(lock_dir, name)}", flush=True)
+    if note:
+        print(note, file=sys.stderr, flush=True)
+    if hash_file:
+        print(f"sha256_before {meta['sha256_before']}", flush=True)
+    return 0
 
 
 def acquire(name: str, lock_dir: Path, timeout: float, record: bool,
             hash_file: str | None) -> int:
+    if not _NAME_OK.match(name):
+        print("acquire: invalid name (path separators / traversal refused)", file=sys.stderr)
+        return 2
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock = _lock_path(lock_dir, name)
     deadline = time.monotonic() + timeout
-    while True:
-        try:
-            inode = lock.stat().st_ino
-        except FileNotFoundError:
-            inode = None
-        if inode is None:
-            meta = {"pid": os.getpid(), "host": os.uname().nodename,
-                    "start_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
-            ticks = _proc_start_ticks(os.getpid())
-            if ticks is not None:
-                meta["proc_start_ticks"] = ticks
-            if hash_file:
-                h = hashlib.sha256(Path(hash_file).read_bytes()).hexdigest()
-                meta["sha256_before"] = h
+    fd = os.open(str(lock), os.O_CREAT | os.O_RDWR, 0o644)
+    rc = 1
+    try:
+        while True:
             try:
-                fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-                with os.fdopen(fd, "w") as fh:
-                    json.dump(meta, fh)
-            except FileExistsError:
-                pass  # someone won the race; re-loop below
-            else:
-                print(f"ACQUIRED {lock}", flush=True)
-                if hash_file:
-                    print(f"sha256_before {meta['sha256_before']}", flush=True)
-                if record:
-                    _evidence(lock_dir, "acquire", name, 0)
-                return 0
-        else:
-            meta = _read(lock)
-            if meta is None:
-                # Corrupt: owner identity unknown. Never auto-delete; refuse.
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                if time.monotonic() >= deadline:
+                    print("REFUSED timeout", file=sys.stderr)
+                    if record:
+                        _evidence(lock_dir, "acquire", name, 1)
+                    return 1
+                time.sleep(0.1)
+                continue
+            # under the flock: inspect and claim or refuse
+            os.lseek(fd, 0, os.SEEK_SET)
+            text = os.read(fd, 65536).decode(errors="replace")
+            os.lseek(fd, 0, os.SEEK_SET)
+            meta = None
+            if text.strip():
+                try:
+                    meta = json.loads(text)
+                    if not isinstance(meta, dict):
+                        meta = None
+                except json.JSONDecodeError:
+                    meta = None
+            if meta is None and text.strip():
                 print(f"CORRUPT_LOCK {lock} — manual recovery required "
                       f"(verify out-of-band, then remove the file)", file=sys.stderr)
-            elif _is_stale(meta):
-                # Inode-checked reclaim: only unlink if the file we inspected
-                # is still the file on disk (avoids deleting a fresh lock).
-                try:
-                    if lock.stat().st_ino == inode:
-                        lock.unlink()
-                        print(f"RECLAIMED_STALE {lock} (dead pid or pid reuse)",
-                              file=sys.stderr)
-                        continue
-                except FileNotFoundError:
-                    continue
-            else:
-                age_h = _lock_age(meta) / 3600.0
-                print(f"REFUSED lock held by pid={meta.get('pid')} since "
-                      f"{meta.get('start_utc')} (age {age_h:.1f}h — age alone "
-                      f"never reclaims a live owner)", file=sys.stderr)
-        if time.monotonic() >= deadline:
-            print("REFUSED timeout", file=sys.stderr)
-            if record:
-                _evidence(lock_dir, "acquire", name, 1)
-            return 1
-        time.sleep(0.2)
+                if record:
+                    _evidence(lock_dir, "acquire", name, 1)
+                return 1
+            if not text.strip() or meta.get("released"):
+                rc = _claim(fd, lock_dir, name, hash_file,
+                            "RECLAIMED_RELEASED" if text.strip() else None)
+                break
+            if _is_stale(meta):
+                rc = _claim(fd, lock_dir, name, hash_file,
+                            "RECLAIMED_STALE (dead pid or pid reuse)")
+                break
+            age_h = _lock_age(meta) / 3600.0
+            print(f"REFUSED lock held by pid={meta.get('pid')} since "
+                  f"{meta.get('start_utc')} (age {age_h:.1f}h — age alone never "
+                  f"reclaims a live owner)", file=sys.stderr)
+            if time.monotonic() >= deadline:
+                print("REFUSED timeout", file=sys.stderr)
+                if record:
+                    _evidence(lock_dir, "acquire", name, 1)
+                return 1
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            time.sleep(0.2)
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(fd)
+    if record:
+        _evidence(lock_dir, "acquire", name, 0)
+    return rc
 
 
 def _lock_age(meta: dict) -> float:
@@ -155,47 +215,72 @@ def _lock_age(meta: dict) -> float:
         return 0.0
 
 
-def release(name: str, lock_dir: Path, record: bool = False) -> int:
+def _release(name: str, lock_dir: Path, record: bool, stale_ok: bool) -> int:
     lock = _lock_path(lock_dir, name)
     if not lock.exists():
         print(f"NOT_HELD {lock}", file=sys.stderr)
         return 1
-    meta = _read(lock) or {}
-    if meta.get("pid") == os.getpid():
-        lock.unlink()
-        print(f"RELEASED {lock}")
+    fd = os.open(str(lock), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        os.lseek(fd, 0, os.SEEK_SET)
+        text = os.read(fd, 65536).decode(errors="replace")
+        meta = json.loads(text) if text.strip() else {}
+        if not isinstance(meta, dict) or meta.get("released"):
+            print(f"NOT_HELD {lock}", file=sys.stderr)
+            return 1
+        pid = meta.get("pid", -1)
+        if pid == os.getpid():
+            note = "RELEASED"
+        elif stale_ok and not _pid_alive(pid):
+            note = "RELEASED_STALE (holder pid dead)"
+        else:
+            print(f"NOT_OWNER (holder pid={pid})", file=sys.stderr)
+            return 1
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        os.write(fd, json.dumps({"released": True, "pid": pid,
+                                 "released_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}).encode())
+        os.fsync(fd)
+        print(note, file=sys.stderr if "STALE" in note else sys.stdout)
         if record:
             _evidence(lock_dir, "release", name, 0)
         return 0
-    if not _pid_alive(meta.get("pid", -1)):
-        lock.unlink()
-        print(f"RELEASED_STALE (holder pid={meta.get('pid')} dead)", file=sys.stderr)
-        if record:
-            _evidence(lock_dir, "release", name, 0)
-        return 0
-    print(f"NOT_OWNER (holder pid={meta.get('pid')})", file=sys.stderr)
-    return 1
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def release(name: str, lock_dir: Path, record: bool = False) -> int:
+    return _release(name, lock_dir, record, stale_ok=True)
 
 
 def status(name: str, lock_dir: Path) -> int:
+    if not _NAME_OK.match(name):
+        print("status: invalid name", file=sys.stderr)
+        return 2
     lock = _lock_path(lock_dir, name)
     if not lock.exists():
         print(json.dumps({"held": False}))
         return 0
-    meta = _read(lock) or {}
-    meta["held"] = True
+    meta = _read_content(lock)
+    if not meta or meta.get("released"):
+        print(json.dumps({"held": False}))
+        return 0
     pid = meta.get("pid", -1)
+    meta["held"] = True
     meta["pid_alive"] = _pid_alive(pid)
-    meta["stale"] = _is_stale(meta) if meta else True
-    meta["age_hours"] = round(_lock_age(meta) / 3600.0, 2) if meta else None
+    meta["stale"] = _is_stale(meta)
+    meta["age_hours"] = round(_lock_age(meta) / 3600.0, 2)
     print(json.dumps(meta))
     return 0
 
 
 def run_scoped(name: str, lock_dir: Path, timeout: float, cmd_timeout: float | None,
                cmd: list, record: bool) -> int:
-    """P3.2-03: acquire, run the protected command in-process (owner stays alive
-    for the whole operation), then release. Signals and cmd timeouts release too."""
+    """Acquire, run the protected command in an owned process group (owner stays
+    alive), terminate the group on timeout/SIGTERM/SIGINT, verify no descendants
+    remain, then release. Never releases while a protected descendant lives."""
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
     if not cmd:
@@ -205,24 +290,43 @@ def run_scoped(name: str, lock_dir: Path, timeout: float, cmd_timeout: float | N
     if rc != 0:
         return rc
 
+    state = {"proc": None, "pgid": 0}
+
     def _on_signal(signum, frame):
+        proc, pgid = state["proc"], state["pgid"]
+        if proc is not None and proc.poll() is None and pgid:
+            try:
+                os.killpg(pgid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
         raise SystemExit(143 if signum == signal.SIGTERM else 130)
 
     old_term = signal.signal(signal.SIGTERM, _on_signal)
     old_int = signal.signal(signal.SIGINT, _on_signal)
     try:
+        proc = subprocess.Popen(cmd, start_new_session=True)
+        state["proc"] = proc
+        state["pgid"] = os.getpgid(proc.pid)
+        print(f"process_group {state['pgid']}", flush=True)
         if cmd_timeout:
             try:
-                proc = subprocess.run(cmd, timeout=cmd_timeout, check=False)
+                proc.wait(timeout=cmd_timeout)
                 rc = proc.returncode
             except subprocess.TimeoutExpired:
+                _terminate_group(proc, state["pgid"])
                 rc = 124
         else:
-            rc = subprocess.run(cmd, check=False).returncode
+            proc.wait()
+            rc = proc.returncode
         return rc
     finally:
         signal.signal(signal.SIGTERM, old_term)
         signal.signal(signal.SIGINT, old_int)
+        proc, pgid = state["proc"], state["pgid"]
+        if proc is not None and proc.poll() is None and pgid:
+            _terminate_group(proc, pgid)
+        if pgid:
+            _count_group(pgid)  # bounded: descendants gone before release
         release(name, lock_dir, record)
 
 
@@ -242,6 +346,10 @@ def main() -> int:
             if a == "--":
                 cmd = argv[i + 1:]
                 break
+            if a == "--record":
+                record = True
+                i += 1
+                continue
             if a == "--name" and i + 1 < len(argv):
                 name = argv[i + 1]
             elif a == "--lock-dir" and i + 1 < len(argv):
@@ -250,8 +358,6 @@ def main() -> int:
                 timeout = float(argv[i + 1])
             elif a == "--cmd-timeout" and i + 1 < len(argv):
                 cmd_timeout = float(argv[i + 1])
-            elif a == "--record":
-                record = True
             else:
                 print(f"run: unknown argument {a}", file=sys.stderr)
                 return 2

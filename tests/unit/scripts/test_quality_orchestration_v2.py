@@ -114,7 +114,11 @@ def test_writer_lock_records_pid_and_start(tmp_path):
     assert "pid" in meta and "start_utc" in meta
     rel = run([sys.executable, str(LOCK), "release", "--name", "makefile", "--lock-dir", str(tmp_path)])
     assert rel.returncode == 0
-    assert not list(tmp_path.glob("*.lock"))
+    # Phase 3.3 protocol: the lock file is never unlinked (never-unlink avoids
+    # deleting another owner's lock); release is observed via status.
+    st = run([sys.executable, str(LOCK), "status", "--name", "makefile",
+              "--lock-dir", str(tmp_path)])
+    assert json.loads(st.stdout)["held"] is False
 
 
 def test_writer_lock_hash_before_after(tmp_path):

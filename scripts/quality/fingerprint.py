@@ -22,11 +22,13 @@ RUFF_LINE = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+):(?P<col>\d+): (?P<rule>[
 MYPY_LINE = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+): error: (?P<msg>.+?) \[(?P<rule>[^\]]+)\]$")
 
 
-def normalize(_tool: str, file_path: str, rule_id: str, message: str) -> str:
+def normalize(_tool: str, file_path: str, rule_id: str, message: str, line: int | None = None) -> str:
     msg = re.sub(r"\bat line \d+\b", "", message)
     msg = re.sub(r"\s+", "-", msg.strip().lower())
     msg = re.sub(r"[^a-z0-9\-|]", "", msg)
-    return f"{_tool}|{file_path}|{rule_id}|{msg}"
+    # gitleaks: distinct findings in one file must not collapse (Phase 3.3 RC12/R13)
+    suffix = f"|{line}" if line is not None and _tool == "gitleaks" else ""
+    return f"{_tool}|{file_path}|{rule_id}|{msg}{suffix}"
 
 
 def parse_ruff(text: str) -> list[dict]:
@@ -57,7 +59,7 @@ def parse_gitleaks(text: str) -> list[dict]:
     out = []
     for f in data:
         out.append({"file_path": f.get("File", ""), "rule_id": f.get("RuleID", ""),
-                    "message": f.get("Description", ""), "line": 0})
+                    "message": f.get("Description", ""), "line": f.get("StartLine", 0)})
     return out
 
 
@@ -78,7 +80,8 @@ def _decorate(tool: str, items: list[dict]) -> list[dict]:
             "tool": tool,
             "file_path": it["file_path"],
             "rule_id": it["rule_id"],
-            "normalized_fingerprint": normalize(tool, it["file_path"], it["rule_id"], it["message"]),
+            "normalized_fingerprint": normalize(tool, it["file_path"], it["rule_id"],
+                                                it["message"], it.get("line")),
             "introduced_sha": _blame_sha(it["file_path"], it["line"]) if it.get("line") else "",
             "first_seen": now,
             "status": "baseline",
@@ -86,20 +89,33 @@ def _decorate(tool: str, items: list[dict]) -> list[dict]:
     return out
 
 
-def build(mode: str = "baseline") -> dict:
-    ruff = subprocess.run(["uv", "run", "--extra", "dev", "ruff", "check", ".", "--output-format", "concise"],
+def _default_runners() -> dict:
+    ruff = subprocess.run(["uv", "run", "--extra", "dev", "ruff", "check", ".",
+                           "--output-format", "concise"],
                           cwd=str(REPO), capture_output=True, text=True, check=False)
     mypy = subprocess.run(["uv", "run", "--extra", "dev", "mypy", "src"],
                           cwd=str(REPO), capture_output=True, text=True, check=False)
-    gk_path = REPO / "var" / "quality" / "orch-20261231" / "gitleaks.json"
-    gitleaks_text = gk_path.read_text() if gk_path.is_file() else "[]"
-    ledger = {
-        "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "mode": mode,
-        "ruff": _decorate("ruff", parse_ruff(ruff.stdout)),
-        "mypy": _decorate("mypy", parse_mypy(mypy.stdout)),
-        "gitleaks": _decorate("gitleaks", parse_gitleaks(gitleaks_text)),
-    }
+    return {"ruff": (ruff.returncode, ruff.stdout), "mypy": (mypy.returncode, mypy.stdout)}
+
+
+def build(mode: str = "baseline", prev: dict | None = None, runners: dict | None = None,
+          gitleaks_path: Path | None = None, gitleaks_text: str | None = None) -> dict:
+    """Phase 3.3 RC3: a failed scanner run never erases reviewed baseline entries;
+    gitleaks findings come from an explicit report (no hard-coded historical path)."""
+    runners = runners if runners is not None else _default_runners()
+    prev = prev or {}
+    ledger = {"generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "mode": mode}
+    for tool in ("ruff", "mypy"):
+        rc, text = runners.get(tool, (1, ""))
+        items = parse_ruff(text) if tool == "ruff" else parse_mypy(text)
+        failed = rc not in (0, 1) or (rc == 1 and not items and text.strip())
+        if failed and prev.get(tool):
+            ledger[tool] = prev[tool]  # preserve reviewed debt on scanner failure
+        else:
+            ledger[tool] = _decorate(tool, items)
+    if gitleaks_text is None:
+        gitleaks_text = gitleaks_path.read_text() if gitleaks_path and gitleaks_path.is_file() else "[]"
+    ledger["gitleaks"] = _decorate("gitleaks", parse_gitleaks(gitleaks_text))
     return ledger
 
 
@@ -137,8 +153,11 @@ def main() -> int:
     if args.selftest:
         return selftest()
     if args.build:
-        ledger = build()
         out = REPO / "scripts" / "quality" / "baseline_fingerprints.json"
+        prev = json.loads(out.read_text()) if out.is_file() else None
+        reports = sorted((REPO / "var" / "quality").glob("*/gitleaks.json"))
+        ledger = build("baseline", prev=prev,
+                       gitleaks_path=reports[-1] if reports else None)
         out.write_text(json.dumps(ledger, indent=1, sort_keys=True) + "\n")
         print(json.dumps({t: len(ledger[t]) for t in ("ruff", "mypy", "gitleaks")}))
         return 0

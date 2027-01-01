@@ -29,6 +29,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fingerprint as fpmod
+
 REPO = Path(__file__).resolve().parents[2]
 RUNNER = REPO / "scripts" / "quality" / "run_step.py"
 BASELINE_FILE = REPO / "scripts" / "quality" / "baseline.json"
@@ -36,7 +39,7 @@ BASELINE_FILE = REPO / "scripts" / "quality" / "baseline.json"
 STEPS = {
     "test": ["env", "PYTHONPATH=src", "uv", "run", "--extra", "dev", "python", "-m",
              "pytest", "tests", "-o", "addopts=", "-q"],
-    "lint": ["uv", "run", "--extra", "dev", "ruff", "check", "."],
+    "lint": ["uv", "run", "--extra", "dev", "ruff", "check", ".", "--output-format", "concise"],
     "typecheck": ["uv", "run", "--extra", "dev", "mypy", "src"],
     "security": ["gitleaks", "detect", "--no-banner", "--redact", "--report-format", "json",
                  "--report-path", "__EVIDENCE__/gitleaks.json"],
@@ -88,8 +91,11 @@ def count_errors(log_text: str) -> int | None:
 
 
 def bandit_fingerprint(r: dict) -> str:
+    # Phase 3.3 RC12: include the line — a new occurrence of an allowlisted
+    # rule/text at another location is a NEW finding, not reviewed debt.
     return hashlib.sha256(
-        f"{r['test_id']}|{r['filename']}|{r['issue_text']}".encode()).hexdigest()
+        f"{r['test_id']}|{r['filename']}|{r.get('line_number', 0)}|{r['issue_text']}".encode()
+    ).hexdigest()
 
 
 def _load_json(path: Path):
@@ -123,32 +129,66 @@ def _exception_metadata_failures(e) -> list:
     return []
 
 
-def analyze_step(name: str, result: dict, ev: Path, baseline: dict):
+def analyze_step(name: str, result: dict, ev: Path, baseline: dict, fp: dict | None = None):
     """Pure failure classifier. Returns (classification, failures, debt).
 
     Never returns PASS-equivalent for unavailable/failed/malformed scanner output.
+    Phase 3.3: identity-based comparison (not counts), stale-report rejection,
+    classification cross-check against the real exit code.
     """
     if (not isinstance(result, dict) or result.get("exit_code") is None
             or not result.get("classification") or not result.get("log_sha256")):
         return "invalid_output", [f"{name}: missing result metadata"], None
     rc = result["exit_code"]
+    expected = "pass" if rc == 0 else ("timeout" if rc == 124 else "fail")
+    if result.get("classification") != expected:
+        return ("invalid_output",
+                [(f"{name}: classification {result.get('classification')} "
+                 f"inconsistent with exit {rc}")], None)
     if result.get("classification") == "timeout" or rc == 124:
         return "timeout", [f"{name}: timeout"], None
     log = ev / f"{name}.log"
     if not log.is_file() or hashlib.sha256(log.read_bytes()).hexdigest() != result["log_sha256"]:
         return "invalid_output", [f"{name}: log sha256 mismatch or missing log"], None
+    artifact = EVIDENCE_ARTIFACT.get(name)
+    if artifact:
+        rep = ev / artifact
+        start = result.get("start_utc")
+        if rep.is_file() and start:
+            try:
+                start_epoch = datetime.datetime.fromisoformat(start).timestamp()
+                if rep.stat().st_mtime < start_epoch - 2:
+                    return ("invalid_output",
+                            [f"{name}: stale {artifact} predates step start"], None)
+            except ValueError:
+                pass
 
     if name in ("lint", "typecheck"):
         if rc == 0:
             return "pass", [], None
         if rc != 1:
             return "execution_failure", [f"{name}: unexpected exit {rc}"], None
-        n = count_errors(log.read_text(errors="replace"))
-        limit = baseline["ruff_errors"] if name == "lint" else baseline["mypy_errors"]
+        text = log.read_text(errors="replace")
+        n = count_errors(text)
         if n is None:
             return "invalid_output", [f"{name}: unparseable output after nonzero exit"], None
+        limit = baseline["ruff_errors"] if name == "lint" else baseline["mypy_errors"]
+        if fp is None:
+            return ("invalid_output",
+                    [(f"{name}: fingerprint ledger unavailable — identity gate "
+                     f"cannot be verified (fail closed)")], None)
+        tool = "ruff" if name == "lint" else "mypy"
+        items = fpmod.parse_ruff(text) if name == "lint" else fpmod.parse_mypy(text)
+        base = {e.get("normalized_fingerprint", "") for e in fp.get(tool, [])}
+        cur = {fpmod.normalize(tool, i["file_path"], i["rule_id"], i["message"], i.get("line"))
+               for i in items}
+        new = cur - base
         if n > limit:
             return "valid_findings", [f"{name}: {n} errors > baseline {limit}"], None
+        if new:
+            return ("valid_findings",
+                    [(f"{name}: {len(new)} unreviewed finding identities "
+                     f"(count comparison cannot mask them)")], len(items))
         return "reviewed_debt", [], n
 
     if name == "security":
@@ -158,11 +198,26 @@ def analyze_step(name: str, result: dict, ev: Path, baseline: dict):
         if not isinstance(data, list):
             return "invalid_output", ["security: gitleaks report missing or invalid"], None
         findings = len(data)
+        if rc == 1 and findings == 0:
+            return ("invalid_output",
+                    ["security: exit 1 with empty report — scanner failure, not clean"], None)
         if findings > baseline["gitleaks_findings"]:
             return ("valid_findings",
                     [f"security: {findings} findings > baseline {baseline['gitleaks_findings']}"],
                     findings)
         if findings:
+            if fp is None:
+                return ("invalid_output",
+                        [("security: fingerprint ledger unavailable — identity gate "
+                         "cannot be verified (fail closed)")], None)
+            base = {e.get("normalized_fingerprint", "") for e in fp.get("gitleaks", [])}
+            cur = {fpmod.normalize("gitleaks", f.get("File", ""), f.get("RuleID", ""),
+                                   f.get("Description", ""), f.get("StartLine", 0))
+                   for f in data}
+            new = cur - base
+            if new:
+                return ("valid_findings",
+                        [f"security: {len(new)} unreviewed gitleaks identities"], findings)
             return "reviewed_debt", [], findings
         return "pass", [], None
 
@@ -193,6 +248,9 @@ def analyze_step(name: str, result: dict, ev: Path, baseline: dict):
         deps = data.get("dependencies") if isinstance(data, dict) else None
         if not isinstance(deps, list):
             return "invalid_output", ["pip_audit: report missing or invalid"], None
+        if rc == 1 and not deps:
+            return ("invalid_output",
+                    ["pip_audit: exit 1 with empty report — scanner failure, not clean"], None)
         entries = baseline.get("pip_audit_allow", [])
         fails: list = []
         for e in entries:
@@ -240,6 +298,8 @@ def main() -> int:
     ev = Path(args.evidence_dir)
     ev.mkdir(parents=True, exist_ok=True)
     baseline = json.loads(BASELINE_FILE.read_text())
+    ledger_path = REPO / "scripts" / "quality" / "baseline_fingerprints.json"
+    fp = json.loads(ledger_path.read_text()) if ledger_path.is_file() else None
 
     summary: dict = {"steps": {}, "new_failures": [], "existing_debt": {}, "not_run": [],
                      "verdict": None}
@@ -258,7 +318,7 @@ def main() -> int:
                        capture_output=True, text=True)
         result_path = ev / f"{name}.result.json"
         result = json.loads(result_path.read_text()) if result_path.is_file() else {}
-        analysis = analyze_step(name, result, ev, baseline)
+        analysis = analyze_step(name, result, ev, baseline, fp=fp)
         classification, failures = analysis[0], analysis[1]
         debt = analysis[2]
         entry = {"exit_code": result.get("exit_code"), "classification": classification,
