@@ -76,3 +76,5 @@ Independent Judge previously found P0/P1 none after the unload mutex fix, then i
 Residual design limits: caller-supplied boot order can override the canonical default; a valid partial manifest deletion or joint evidence+manifest rewrite needs an external immutable/signed trust anchor; arbitrary synchronous boot callbacks cannot be safely cancelled. Production call paths and auth adapters remain unconnected. No production config or service was modified.
 
 Final Judge recheck completed: P0/P1 none; P2 boot-order override, evidence anchor, and production wiring remain. Focused runtime + thinking-control suite: 112 passed, exit 0.
+
+Repair commit: `d0d782a85621469c101f70ad48a662229a2a50e1`. The required local branch name is preserved. Remote push and automatic PR checks remain pending.

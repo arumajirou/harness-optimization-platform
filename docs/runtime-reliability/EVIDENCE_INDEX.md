@@ -63,3 +63,5 @@ uv run --extra dev python -c "from pathlib import Path; from optimizer_platform.
 - Independent adversarial review: `INDEPENDENT_JUDGE_FINAL.md`.
 - Acceptance, residuals, and delivery gates: `FINAL_ACCEPTANCE_REPORT.md`.
 - Initial SHA: `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`. Final commit and remote/Actions evidence are pending.
+
+Repair commit: `d0d782a85621469c101f70ad48a662229a2a50e1`. The required local branch name is preserved. Remote push and automatic PR checks remain pending.

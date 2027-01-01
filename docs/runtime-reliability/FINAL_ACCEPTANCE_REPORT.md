@@ -81,7 +81,7 @@ CHECKPOINT.md（v1.0→cycle 2→R3 節）、RUN_LOG.md（var/）。復旧: work
 
 ## PR #69 autonomous repair — current acceptance state
 
-Status: PARTIALLY_VERIFIED pending commit, normal fast-forward push, remote readback, and automatic PR CI readback. Final independent Judge: P0/P1 none; P2 residuals recorded. Initial SHA: `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`; local branch remains `design/remediation-20270101`; remote branch target is `feat/runtime-reliability-20270101`.
+Status: PARTIALLY_VERIFIED pending normal fast-forward push, remote readback, and automatic PR CI readback. Final independent Judge: P0/P1 none; P2 residuals recorded. Initial SHA: `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`; local branch remains `design/remediation-20270101`; remote branch target is `feat/runtime-reliability-20270101`.
 
 All 33 inline PR review comments were read, plus three additional independent findings (switch authorization replay/wiring and forged heartbeat token). Findings are recorded in `FINDINGS_REGISTER.csv`. Confirmed implementation defects received regression tests and RED/GREEN evidence. Fixed denominator is 42 tasks (six phase tasks plus 36 findings); 34 currently count as VERIFIED. Evidence task statuses are in `TASK_DAG.json`.
 
@@ -90,3 +90,5 @@ Latest full CPU suite: 1409 passed, 5 skipped, 3 warnings, exit 0, 109.29 s. Cha
 Runtime integration is not established: the modules are tested library code with no verified OpenCode, Hermes, Basalt/router, or production auth call path. llama-swap upstream [PR #949](https://github.com/mostlygeek/llama-swap/pull/949) addresses a stop/start process race; it does not provide GPU lease ownership, full model identity, Basalt load confirmation, or local wiring. No production configuration was modified.
 
 Before delivery: record final Judge result; inspect exact changed-file scope; commit only authorized feature work; verify ancestry and push normally (no force); read back remote head, PR head, and automatic CI run IDs. No review thread is to be resolved without evidence.
+
+Repair commit: `d0d782a85621469c101f70ad48a662229a2a50e1`. The required local branch name is preserved. Remote push and automatic PR checks remain pending.
