@@ -1,0 +1,71 @@
+{
+  "properties": {
+    "boot_id": {
+      "minLength": 1,
+      "title": "Boot Id",
+      "type": "string"
+    },
+    "expires_at": {
+      "title": "Expires At",
+      "type": "number"
+    },
+    "generation": {
+      "minimum": 0,
+      "title": "Generation",
+      "type": "integer"
+    },
+    "gpu_uuid": {
+      "minLength": 1,
+      "title": "Gpu Uuid",
+      "type": "string"
+    },
+    "heartbeat_at": {
+      "title": "Heartbeat At",
+      "type": "number"
+    },
+    "issued_at": {
+      "title": "Issued At",
+      "type": "number"
+    },
+    "model_id": {
+      "minLength": 1,
+      "title": "Model Id",
+      "type": "string"
+    },
+    "owner": {
+      "minLength": 1,
+      "title": "Owner",
+      "type": "string"
+    },
+    "request_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Request Id"
+    },
+    "state": {
+      "minLength": 1,
+      "title": "State",
+      "type": "string"
+    }
+  },
+  "required": [
+    "gpu_uuid",
+    "owner",
+    "model_id",
+    "generation",
+    "boot_id",
+    "issued_at",
+    "heartbeat_at",
+    "expires_at",
+    "state"
+  ],
+  "title": "GpuLease",
+  "type": "object"
+}

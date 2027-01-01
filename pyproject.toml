@@ -7,7 +7,10 @@ name = "optimizer-platform"
 version = "0.1.0"
 description = "Harness/LLM auto-optimization platform (fake-backend MVP)"
 requires-python = ">=3.12"
-dependencies = ["PyYAML>=6"]
+dependencies = [
+    "pydantic>=2",
+    "PyYAML>=6",
+]
 
 [project.optional-dependencies]
 dev = [

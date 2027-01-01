@@ -1,0 +1,24 @@
+# Profiles for `adapters.sh choose`. The first one is the default.
+# verified = true only after the profile loaded and answered on the real computer.
+# Without reasoning_effort the depth is left to the thinking-depth plugin.
+
+[[profiles]]
+id = "swift-512k"
+model_id = "swift-qwen4-35b-a3b-nvfp4-basalt-512k"
+reasoning_effort = "low"
+engine_profile = "basalt-0.10-512k-int8"
+verified = true
+tools = true
+max_context = 524288
+
+# Registered only after the approved switch to the shared Basalt 0.12.0 engine; until then nothing chooses it.
+[[profiles]]
+id = "swift-opencode-multi-effort"
+model_id = "swift-opencode-multi-effort"
+adapter_id = "swift-opencode-hub"
+adapter_scale = 1.0
+reasoning_effort = "low"
+engine_profile = "basalt-0.12-192k-int8-adapters"
+fallback_profile = "swift-512k"
+tools = true
+max_context = 196608

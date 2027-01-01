@@ -14,9 +14,12 @@ real validators after checks pass (12).
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import os
+import shlex
+import signal
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,8 +28,17 @@ from pathlib import Path
 from optimizer_platform.modules.operations.goal_run import Criterion, GoalRun
 
 OK_STATUS = {"verified", "passed", "ok", "success", "observed", "complete", "completed"}
+# RP-01/A-01: explicit judge-verdict allowlist. CONDITIONAL_PASS never passes on
+# its own — it requires a separate, bound waiver artifact (see _waiver_valid).
+VERDICT_PASS_ALLOWLIST = frozenset({"PASS"})
+VERDICT_CONDITIONAL = "CONDITIONAL_PASS"
 EXECUTOR_ALLOWLIST = ("evidence", "validate_provider_candidates")
 MAX_CPU = 8
+# RP-03/A-03: argv-only command policy (shell=False everywhere).
+_COMMAND_BASES = frozenset({"sha256sum", "sleep", "git", "python", "python3"})
+_GIT_READONLY = frozenset({"rev-parse", "log", "status", "diff", "merge-base", "cat-file",
+                           "ls-remote", "show", "describe", "rev-list"})
+_SHELL_METACHARS = frozenset(";|&$`><\n\r\\")
 
 
 class SupervisorError(ValueError):
@@ -120,13 +132,10 @@ class Supervisor:
         g = data.get("goal", {})
         sup.goal.turns, sup.goal.no_progress = int(g.get("turns", 0)), int(g.get("no_progress", 0))
         sup.goal.recoveries = int(g.get("recoveries", 0))
-        for tid, td in data["tasks"].items():
-            t = (tasks or {}).get(tid) or Task(task_id=tid, executor=td.get("executor", "evidence"),
-                                               command=td.get("command"), approval=td.get("approval"))
-            t.deps, t.retries = tuple(td.get("deps", ())), int(td.get("retries", 0))
-            t.approval, t.max_retries = td.get("approval"), int(td.get("max_retries", 2))
-            sup.tasks[tid] = t
-        if tasks is not None:  # §10 identity validation on restore
+        # RP-02/A-02: validate the CALLER-provided graph against the checkpoint
+        # identity BEFORE any checkpoint data is merged — tampered deps,
+        # approval, executor or command can no longer be silently reverted.
+        if tasks is not None:
             if manifest_sha256 and manifest_sha256 != sup.manifest_sha256:
                 raise SupervisorError("manifest changed since checkpoint")
             unknown = set(sup.completed) - set(tasks)
@@ -134,6 +143,22 @@ class Supervisor:
                 raise SupervisorError(f"completed ids absent from task graph: {sorted(unknown)}")
             if _graph_hash(tasks) != sup.graph_sha256:
                 raise SupervisorError("task graph differs from checkpoint")
+        for tid, td in data["tasks"].items():
+            base = (tasks or {}).get(tid)
+            if base is not None:
+                # defense in depth: identity fields must equal the verified graph
+                if (tuple(td.get("deps", ())) != base.deps
+                        or td.get("approval") != base.approval
+                        or td.get("executor", "evidence") != base.executor
+                        or td.get("command") != base.command):
+                    raise SupervisorError(f"checkpoint task fields for {tid!r} differ from verified graph")
+                t = copy.deepcopy(base)  # restore into copies; caller objects stay immutable
+            else:
+                t = Task(task_id=tid, executor=td.get("executor", "evidence"),
+                         command=td.get("command"), approval=td.get("approval"))
+                t.deps = tuple(td.get("deps", ()))
+            t.retries, t.max_retries = int(td.get("retries", 0)), int(td.get("max_retries", 2))
+            sup.tasks[tid] = t
         return sup
 
     def ready_tasks(self) -> list[Task]:
@@ -150,8 +175,42 @@ class Supervisor:
                 "remaining": [tid for tid in self.tasks if tid not in self.completed]}
 
 
+def _validate_command(command: str) -> list[str]:
+    """RP-03/A-03 (F04a): argv-only allowlist; shell metacharacters rejected."""
+    if any(ch in command for ch in _SHELL_METACHARS):
+        raise SupervisorError("shell metacharacters are forbidden in commands")
+    try:
+        argv = shlex.split(command)
+    except ValueError as exc:
+        raise SupervisorError(f"command not parseable: {exc}") from exc
+    if not argv:
+        raise SupervisorError("empty command")
+    base = argv[0]
+    if base not in _COMMAND_BASES:
+        raise SupervisorError(f"command {base!r} not in allowlist")
+    if base == "sleep":
+        if len(argv) != 2 or not argv[1].replace(".", "", 1).isdigit():
+            raise SupervisorError("sleep requires a single numeric duration")
+    elif base == "git":
+        if len(argv) < 2 or argv[1] not in _GIT_READONLY:
+            raise SupervisorError("git subcommand not read-only allowlisted")
+    elif base in ("python", "python3"):
+        if len(argv) < 3 or argv[1] != "-m":
+            raise SupervisorError("python requires '-m <module>' (no -c, no script paths)")
+        module = argv[2]
+        if module != "pytest" and not module.startswith("optimizer_platform"):
+            raise SupervisorError(f"module {module!r} not allowlisted")
+    return argv
+
+
 def bind_tasks(manifest: dict, run_dir: Path) -> dict[str, Task]:
-    """§3/§4: allowlisted executors only; missing acceptance criteria rejected."""
+    """§3/§4: allowlisted executors only; missing acceptance criteria rejected.
+
+    RP-01: manifest-level ``expected_sha``/``producer`` (or per-task overrides)
+    are bound into every evidence criterion. RP-03: commands validated at bind.
+    """
+    expected_sha = str(manifest.get("expected_sha") or "") or None
+    default_producer = str(manifest.get("producer") or "") or None
     tasks: dict[str, Task] = {}
     for e in manifest["tasks"]:
         tid = e["task_id"]
@@ -160,18 +219,42 @@ def bind_tasks(manifest: dict, run_dir: Path) -> dict[str, Task]:
         ex = e.get("executor", "evidence")
         if ex not in EXECUTOR_ALLOWLIST:
             raise SupervisorError(f"executor {ex!r} not in allowlist")
-        criteria = tuple(_evidence_criterion(f, run_dir, tuple(e.get("required", ())))
+        command = e.get("command")
+        if command is not None:
+            _validate_command(command)  # F04a: unsafe commands rejected at bind
+        t_expected = str(e.get("expected_sha") or "") or expected_sha
+        t_producer = str(e.get("producer") or "") or default_producer
+        criteria = tuple(_evidence_criterion(f, run_dir, tuple(e.get("required", ())),
+                                             expected_sha=t_expected, producer=t_producer)
                          for f in e.get("evidence", ()))
         if not criteria and ex == "evidence" and not e.get("approval"):
             raise SupervisorError(f"task {tid} has no acceptance criteria")
         tasks[tid] = Task(task_id=tid, deps=tuple(e.get("deps", ())), criteria=criteria, executor=ex,
-                          command=e.get("command"), approval=e.get("approval"),
+                          command=command, approval=e.get("approval"),
                           max_retries=int(e.get("max_retries", 2)))
     return tasks
 
 
-def _evidence_criterion(fname: str, run_dir: Path, required: tuple[str, ...]) -> Callable[[], bool]:
-    """§11: explicit success allowlist + semantic field validation (no blacklist)."""
+def _waiver_valid(data: dict, expected_sha: str | None) -> bool:
+    """RP-01: CONDITIONAL_PASS passes only with an explicit, bound waiver."""
+    w = data.get("waiver")
+    if not isinstance(w, dict) or w.get("approved") is not True:
+        return False
+    if not str(w.get("approved_by") or "").strip() or not str(w.get("reason") or "").strip():
+        return False
+    if expected_sha is not None:
+        waived = str(w.get("waived_sha") or data.get("reviewed_sha") or "")
+        if waived.lower() != expected_sha.lower():
+            return False
+    return True
+
+
+def _evidence_criterion(fname: str, run_dir: Path, required: tuple[str, ...],
+                        expected_sha: str | None = None,
+                        producer: str | None = None) -> Callable[[], bool]:
+    """§11 + RP-01/A-01/A-05/A-06: explicit success allowlist, judge-verdict
+    allowlist (FAIL/BLOCKED never laundered by verified:true), candidate-SHA
+    binding and producer identity enforcement."""
     def check() -> bool:
         p = run_dir / fname
         if p.suffix != ".json":
@@ -182,11 +265,24 @@ def _evidence_criterion(fname: str, run_dir: Path, required: tuple[str, ...]) ->
             return False
         if not isinstance(data, dict) or any(data.get(k) in (None, "", []) for k in required):
             return False
+        if expected_sha is not None and str(data.get("reviewed_sha") or "").lower() != expected_sha.lower():
+            return False  # stale, unrelated or missing candidate SHA
+        if producer is not None and data.get("producer") != producer:
+            return False  # untrusted / self-reported producer
+        verdict = data.get("verdict")
+        if verdict is not None:
+            v = str(verdict).strip().upper()
+            if v in VERDICT_PASS_ALLOWLIST:
+                return True
+            if v == VERDICT_CONDITIONAL:
+                return _waiver_valid(data, expected_sha)
+            return False  # FAIL/BLOCKED/unknown never pass, verified:true does not help
         return str(data.get("status", "")).lower() in OK_STATUS or data.get("verified") is True
     return check
 
 
-def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str) -> bool:
+def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str,
+                                 producer: str = "validate_provider_candidates") -> bool:
     """§12: real read-only validator; writes the sidecar only after checks pass."""
     import urllib.request
     src = run_dir / f"{provider}-provider-candidates.json"
@@ -209,41 +305,58 @@ def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str) -> 
             return False
     out = dict(cand)
     out.update(status="verified", verified=True, validated_against="router /v1/models",
+               producer=producer,  # RP-01: evidence carries producer identity
                validation={"validated_at": time.time(), "providers": list(specs)})
     (run_dir / sidecar).write_text(json.dumps(out, indent=1) + "\n")
     return True
 
 
-def _bounded_subprocess(command: str, timeout: float) -> bool:
-    """Run in an owned process group; on timeout kill the whole group.
+def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65536,
+                        *, cwd=None, cwd_allowlist=()) -> bool:
+    """RP-03/A-03: argv-only (shell=False), sanitized env, killpg on timeout,
+    bounded output. Invalid commands are refused even when bind was bypassed.
 
-    Killing only the direct child (the ``sh -c`` wrapper) leaves descendants
-    alive past the deadline (#53: zero surviving children after stop).
-    """
-    import signal
+    RP-03 residual: when ``cwd_allowlist`` is given, the child cwd is pinned to
+    an allowlisted directory (resolved, so traversal/symlinks cannot escape);
+    a missing or disallowed cwd is refused before spawn."""
     import subprocess
     try:
-        proc = subprocess.Popen(
-            command, shell=True, start_new_session=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-    except OSError:
+        argv = _validate_command(command)
+    except SupervisorError:
+        return False
+    if cwd_allowlist:
+        if cwd is None:
+            return False
+        resolved = Path(cwd).resolve()
+        if not any(resolved == root or root in resolved.parents
+                   for root in (Path(a).resolve() for a in cwd_allowlist)):
+            return False
+    env = {"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"}
+    try:
+        proc = subprocess.Popen(argv, shell=False, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=env, start_new_session=True,
+                                cwd=cwd)
+    except (OSError, ValueError):
         return False
     try:
-        proc.wait(timeout=timeout)
+        out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         try:
-            pgid = os.getpgid(proc.pid)
-            os.killpg(pgid, signal.SIGTERM)
-            try:
-                proc.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                os.killpg(pgid, signal.SIGKILL)
-                proc.wait(timeout=2.0)
-        except (ProcessLookupError, OSError):
-            proc.kill()
+            os.killpg(proc.pid, signal.SIGKILL)  # reap the whole process group
+        except (OSError, ProcessLookupError):
+            pass
+        try:
+            proc.communicate(timeout=5)
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            pass
         return False
-    return proc.returncode == 0
+    except (OSError, ValueError):
+        try:
+            proc.kill()
+        except (OSError, ValueError):
+            pass
+        return False
+    return proc.returncode == 0 and len(out) + len(err) <= max_output_bytes
 
 
 async def _run_task(sup: Supervisor, task: Task) -> bool:
@@ -254,7 +367,10 @@ async def _run_task(sup: Supervisor, task: Task) -> bool:
             ok = await asyncio.to_thread(validate_provider_candidates,
                                          f"{provider}-provider-candidates-verified.json", sup.run_dir, provider)
         elif task.command:
-            ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s)
+            # RP-03 residual: pin the child cwd to the allowlisted run_dir/repo_root
+            ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s,
+                                         cwd=sup.run_dir,
+                                         cwd_allowlist=(sup.run_dir, sup.repo_root))
         else:
             ok = True
         return ok and all(c() for c in task.criteria)

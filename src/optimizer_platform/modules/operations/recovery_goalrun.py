@@ -25,9 +25,12 @@ from optimizer_platform.modules.operations.goal_run import (
     drive,
     make_turn,
 )
+from optimizer_platform.modules.operations.supervisor import OK_STATUS
 
 RECOVERY_GOAL = "Complete P0 model restoration and residency enforcement with objective evidence"
 
+# RP-04/A-04 defense in depth: the blacklist alone let pending/in_progress pass;
+# the shared OK_STATUS allowlist (single source of truth in supervisor) decides.
 _BAD_STATUS = {"failed", "error", "invalid", "rejected"}
 
 
@@ -39,16 +42,25 @@ def _load_json(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def json_criterion(name: str, run_dir: Path, required: Sequence[str]) -> Callable[[], bool]:
-    """§3.2/§2: required fields present; missing status is NOT success — the
-    artifact must carry an explicit non-failed ``status`` or ``verified: true``."""
+def json_criterion(name: str, run_dir: Path, required: Sequence[str],
+                   expected_sha: str | None = None,
+                   producer: str | None = None) -> Callable[[], bool]:
+    """§3.2/§2 + RP-01/RP-04: required fields present; missing status is NOT
+    success — status must be in the shared OK_STATUS allowlist (pending,
+    in_progress and unknown states never pass). Optional candidate-SHA binding
+    and producer identity enforcement."""
 
     def check() -> bool:
         data = _load_json(run_dir / name)
         if data is None or any(data.get(k) in (None, "", []) for k in required):
             return False
+        if expected_sha is not None and str(data.get("reviewed_sha") or "").lower() != expected_sha.lower():
+            return False
+        if producer is not None and data.get("producer") != producer:
+            return False
         if "status" in data:
-            return str(data["status"]).lower() not in _BAD_STATUS
+            status = str(data["status"]).lower()
+            return status in OK_STATUS and status not in _BAD_STATUS
         return data.get("verified") is True
 
     return check
