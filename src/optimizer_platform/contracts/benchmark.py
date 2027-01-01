@@ -197,3 +197,79 @@ class BenchmarkResult:
 
     def to_payload(self) -> dict[str, Any]:
         return {"schema_version": 1, **asdict(self)}
+
+
+@dataclass(frozen=True)
+class ProvenanceRecord:
+    """One provenance axis (dataset/model/engine/environment), revision-bound."""
+
+    kind: str
+    name: str
+    revision: str
+    uri: str | None = None
+    sha256: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"dataset", "model", "engine", "environment"}:
+            raise ValueError(f"unknown provenance kind: {self.kind}")
+        for value in (self.name, self.revision):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("provenance name/revision required")
+
+    def to_payload(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class BenchmarkProvenance:
+    """All four provenance axes must be present (fail closed)."""
+
+    records: tuple[ProvenanceRecord, ...]
+
+    def __post_init__(self) -> None:
+        kinds = {r.kind for r in self.records}
+        missing = {"dataset", "model", "engine", "environment"} - kinds
+        if missing:
+            raise ValueError(f"provenance missing kinds: {sorted(missing)}")
+
+    def to_payload(self) -> dict[str, Any]:
+        return {"schema_version": 1, "records": [r.to_payload() for r in self.records]}
+
+
+@dataclass(frozen=True)
+class RunManifest:
+    """Reproducible run manifest embedding the existing config/result schemas."""
+
+    config: BenchmarkConfig
+    provenance: BenchmarkProvenance
+    result: BenchmarkResult | None = None
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "schema_version": 2,
+            "config": self.config.to_payload(),
+            "provenance": self.provenance.to_payload(),
+            "result": self.result.to_payload() if self.result else None,
+        }
+
+    def manifest_sha256(self) -> str:
+        import hashlib
+        import json
+
+        blob = json.dumps(self.payload(), sort_keys=True, default=str).encode()
+        return hashlib.sha256(blob).hexdigest()
+
+    def write_atomic(self, path: Path) -> None:
+        import os
+        import tempfile
+
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".manifest-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as handle:
+                json.dump(self.payload(), handle, indent=2, sort_keys=True)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
