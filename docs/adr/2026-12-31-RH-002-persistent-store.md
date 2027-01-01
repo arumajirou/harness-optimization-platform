@@ -6,7 +6,7 @@
 
 - GPU lease と lifecycle 状態は `var/db/` 配下の **SQLite**（既存 `infrastructure/persistence/sqlite_store.py` の migration パターンを再利用）に永続化する。イベント監査は追記型 JSONL（`var/logs/`）とする。
 - lease は取得時に **epoch（fencing token）** を発行し、store への全書込みは epoch 一致を要求する。stale epoch の操作は拒否（既存 `GpuLease` の token 検証を store 境界まで引き伸ばす）。
-- ストア実体は port 経由で注入し、domain は SQLite に依存しない（[依存規則](../../../docs/architecture/DIRECTORY_STRUCTURE.md)）。
+- ストア実体は port 経由で注入し、domain は SQLite に依存しない（[依存規則](../../docs/architecture/DIRECTORY_STRUCTURE.md)）。
 
 ## 理由
 

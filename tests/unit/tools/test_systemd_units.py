@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.gen_systemd_units import expand_template, validate_units
+from scripts.gen_systemd_units import expand_template, validate_units  # noqa: E402
 
 DEPLOY_SYSTEMD = REPO_ROOT / "deploy" / "systemd"
 _DANGEROUS = re.compile(r"^(BindsTo|PartOf|Requires|Wants|Requisite)=.*model-worker", re.MULTILINE)

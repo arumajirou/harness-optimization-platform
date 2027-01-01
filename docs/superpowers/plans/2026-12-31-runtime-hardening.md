@@ -4,7 +4,7 @@
 
 **Goal:** Router 再起動が健康なモデル worker を終了させない、supervisor 一点権威・fencing 付き永続 lease・決定論的 CPU テスト付きのローカル LLM ランタイムを既存 residency コア上に構築する。
 
-**Architecture:** 既存 `ResidencyController`/`GpuLease`/`TransitionController`/`ModelResidencyGuard`（[model_residency.py](../../../src/optimizer_platform/modules/operations/model_residency.py)）を中核 reused とし、その外側に Model Registry・永続 lease store・systemd 所有権規約・Health/Recovery・監査 collector・CLI を合成する（[設計文書](../specs/2026-12-31-runtime-hardening-design.md)・[ADR-RH-001](../../../adr/2026-12-31-RH-001-reuse-residency-core.md)）。
+**Architecture:** 既存 `ResidencyController`/`GpuLease`/`TransitionController`/`ModelResidencyGuard`（[model_residency.py](../../../src/optimizer_platform/modules/operations/model_residency.py)）を中核 reused とし、その外側に Model Registry・永続 lease store・systemd 所有権規約・Health/Recovery・監査 collector・CLI を合成する（[設計文書](../specs/2026-12-31-runtime-hardening-design.md)・[ADR-RH-001](../../adr/2026-12-31-RH-001-reuse-residency-core.md)）。
 
 **Tech Stack:** Python ≥3.12、stdlib中心の domain、SQLite永続化（既存 migration パターン）、pytest＋FakeClock、systemd unit テンプレート（静的検証のみ）。
 
@@ -200,7 +200,7 @@ T3(state store)─┘                      └─> T8(audit collector) ───
 
 - [ ] **Step 1: 失敗テスト** — `test_cli_status_fake`、`test_cli_ensure_then_stop`、`test_cli_recover_after_state_written`。
 - [ ] **Step 2-3: 実装（CLI→docs→VERIFICATION テンプレート）→ Step 4: green＋RUN_LOG。**
-- [ ] **Step 5: 全 스위트回帰** `PYTHONPATH=src uv run pytest -q`（既存テスト無劣化を確認。完了基準は [COMPLETION_MATRIX](../../../implementation/COMPLETION_MATRIX.md) 手法に従い CPU 範囲のみ VERIFIED  declarable）。
+- [ ] **Step 5: 全 스위트回帰** `PYTHONPATH=src uv run pytest -q`（既存テスト無劣化を確認。完了基準は [COMPLETION_MATRIX](../../implementation/COMPLETION_MATRIX.md) 手法に従い CPU 範囲のみ VERIFIED  declarable）。
 
 ---
 

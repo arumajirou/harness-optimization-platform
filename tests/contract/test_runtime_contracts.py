@@ -14,10 +14,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-import pytest
-from pydantic import ValidationError
+import pytest  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
 
-from optimizer_platform.contracts.runtime_contracts import (
+from optimizer_platform.contracts.runtime_contracts import (  # noqa: E402
     AdapterSpec,
     EngineIdentity,
     GpuLease,
