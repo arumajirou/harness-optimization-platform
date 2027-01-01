@@ -128,7 +128,9 @@ def test_secrets_and_home_paths_are_not_stored(
 def test_the_database_is_private(store: memory.ExperienceMemory) -> None:
     fail(store, report())
     assert stat.S_IMODE(os.stat(store.path).st_mode) == 0o600
-    assert stat.S_IMODE(os.stat(store.path.parent).st_mode) == 0o700
+    # A setgid tmp root makes children inherit the setgid bit; assert the
+    # permission bits only, as test_context_guard.py does.
+    assert os.stat(store.path.parent).st_mode & 0o777 == 0o700
 
 
 def test_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -1,0 +1,28 @@
+# 提案のみ — 本番設定ではない(未検証機能の本番自動有効化禁止)。
+# Task 3 の候補予算。マッピングは腕比較ベンチマーク(arms.toml)で承認まで検証しない。
+# thinking-depth plugin の状態機械は変更しない: 失敗->増額(DEEP)、成功->減額(NORMAL)、停滞->再計画(STUCK)。
+# 難易度別予算は「初回呼び出しの初期予算」にのみ作用する。
+
+[status]
+production = false
+approved_for = "cpu-analysis-and-benchmark-prep"
+
+[budgets]
+candidates = [512, 1024, 2048, 4096, 8192, 12272]
+flat_baseline = 12272  # 現行 thinking-depth DEEP と同じ
+
+[difficulty_map]
+# router.py の ReasoningMode ごとの初期予算提案
+SIMPLE_NATIVE = 512
+PYTHON_FIRST = 1024
+PYTHON_ASSISTED = 2048
+HYBRID = 4096
+COMPLEX_NATIVE = 12272
+
+[batching]
+# Task 4:  independent な数値課題のみ 1 回の python_reason 呼び出しにまとめる
+max_parallel_python = 1
+timeout_seconds = 20
+output_limit_chars = 20000
+require = "independent tasks and total runtime within timeout"
+verification = ["assert", "independent algorithm", "invariant"]

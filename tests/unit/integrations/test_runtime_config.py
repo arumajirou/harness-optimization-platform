@@ -189,3 +189,102 @@ def test_runtime_config_preserves_model_backend_options_without_connecting(
         frozenset({CAP_REASONING_SETTINGS})
     )
     store.close()
+
+
+def test_runtime_config_wraps_model_backend_with_residency_guard(tmp_path) -> None:
+    from optimizer_platform.integrations.models.residency_guard import (
+        ResidencyGuardedModelBackend,
+    )
+
+    config = _config(tmp_path)
+    config["executor"] = "model_backend"
+    config["model_backend"] = {"base_url": "http://127.0.0.1:8080/v1", "timeout": 2, "api_key_env": None}
+    config["model_residency"] = {
+        "budget_mib": 15000,
+        "ttl_seconds": 600,
+        "queue_maxsize": 4,
+        "bindings": {"default": "mock-model"},
+        "aliases": {"legacy-id": "mock-model"},
+        "model_fingerprints": {"mock-model": "fp-1"},
+        "vram_mib": 8192,
+    }
+    path = _write(tmp_path, config)
+    store = SqliteStore(tmp_path / "residency-runtime.sqlite")
+    store.create_experiment(
+        experiment_id="e",
+        baseline={"model_ref": "base"},
+        candidate={"model_ref": "candidate"},
+        budget_limit=10_000_000,
+        quality_floor=0.5,
+        tolerance=0.0,
+        min_samples=2,
+        baseline_quality=1.0,
+        candidate_quality=1.0,
+    )
+    application = build_executable_application(store, "e", load_runtime_config(path))
+    assert isinstance(application.runner, ModelBackendRunner)
+    assert isinstance(application.runner._backend, ResidencyGuardedModelBackend)
+    store.close()
+
+
+def test_runtime_config_rejects_unknown_residency_settings(tmp_path) -> None:
+    config = _config(tmp_path)
+    config["executor"] = "model_backend"
+    config["model_backend"] = {"base_url": "http://127.0.0.1:8080/v1", "timeout": 2, "api_key_env": None}
+    config["model_residency"] = {"budget_mib": 100, "quiet_mode": True}
+    path = _write(tmp_path, config)
+    store = SqliteStore(tmp_path / "residency-bad.sqlite")
+    store.create_experiment(
+        experiment_id="e",
+        baseline={"model_ref": "base"},
+        candidate={"model_ref": "candidate"},
+        budget_limit=10_000_000,
+        quality_floor=0.5,
+        tolerance=0.0,
+        min_samples=2,
+        baseline_quality=1.0,
+        candidate_quality=1.0,
+    )
+    with pytest.raises(RuntimeConfigError, match="unknown model_residency"):
+        build_executable_application(store, "e", load_runtime_config(path))
+    store.close()
+
+
+def _residency_store(tmp_path, name: str):
+    store = SqliteStore(tmp_path / name)
+    store.create_experiment(
+        experiment_id="e",
+        baseline={"model_ref": "base"},
+        candidate={"model_ref": "candidate"},
+        budget_limit=10_000_000,
+        quality_floor=0.5,
+        tolerance=0.0,
+        min_samples=2,
+        baseline_quality=1.0,
+        candidate_quality=1.0,
+    )
+    return store
+
+
+def test_runtime_config_require_model_residency_fails_closed_without_section(tmp_path) -> None:
+    # P0-01: protected production paths must not run unguarded
+    config = _config(tmp_path)
+    config["executor"] = "model_backend"
+    config["model_backend"] = {"base_url": "http://127.0.0.1:8080/v1", "timeout": 2, "api_key_env": None}
+    config["require_model_residency"] = True
+    store = _residency_store(tmp_path, "residency-required.sqlite")
+    with pytest.raises(RuntimeConfigError, match="require_model_residency"):
+        build_executable_application(store, "e", load_runtime_config(_write(tmp_path, config)))
+    store.close()
+
+
+def test_runtime_config_enforce_rejects_zero_vram_reservation(tmp_path) -> None:
+    # P0-03: a zero reservation would bypass the GPU lease entirely
+    config = _config(tmp_path)
+    config["executor"] = "model_backend"
+    config["model_backend"] = {"base_url": "http://127.0.0.1:8080/v1", "timeout": 2, "api_key_env": None}
+    config["model_residency"] = {"enforce": True, "vram_mib": 0, "model_fingerprints": {"mock-model": "fp-1"}}
+    store = _residency_store(tmp_path, "residency-zerovram.sqlite")
+    with pytest.raises(RuntimeConfigError, match="vram_mib"):
+        build_executable_application(store, "e", load_runtime_config(_write(tmp_path, config)))
+    store.close()
