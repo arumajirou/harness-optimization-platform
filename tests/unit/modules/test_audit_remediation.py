@@ -165,6 +165,59 @@ def test_rp03_sanitized_env_and_no_shell(tmp_path):
         os.environ.pop("RP03_SENTINEL", None)
 
 
+def test_rp03_cwd_allowlist_enforced(tmp_path):
+    """RP-03 residual: child cwd must be pinned to an allowlisted directory."""
+    allowed = tmp_path / "run"
+    allowed.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    # cwd outside the allowlist is rejected even for an otherwise-succeeding command
+    assert supervisor._bounded_subprocess(
+        "sleep 0.05", 5.0, cwd=outside, cwd_allowlist=(allowed,)) is False
+    # cwd inside the allowlist is accepted
+    assert supervisor._bounded_subprocess(
+        "sleep 0.05", 5.0, cwd=allowed, cwd_allowlist=(allowed,)) is True
+
+
+def test_rp03_cwd_actually_passed_to_child(tmp_path):
+    """The child observes the pinned cwd: sha256sum resolves relative to cwd."""
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "marker.txt").write_text("m")
+    other = tmp_path / "other"
+    other.mkdir()
+    assert supervisor._bounded_subprocess(
+        "sha256sum marker.txt", 5.0, cwd=run_dir, cwd_allowlist=(run_dir,)) is True
+    # same command, pinned cwd without the marker -> fails (proves not parent cwd)
+    assert supervisor._bounded_subprocess(
+        "sha256sum marker.txt", 5.0, cwd=other, cwd_allowlist=(run_dir, other)) is False
+
+
+def test_rp03_cwd_traversal_outside_allowlist_rejected(tmp_path):
+    """Traversal/symlink-resolved paths are checked, not just the literal string."""
+    allowed = tmp_path / "run"
+    allowed.mkdir()
+    traversal = allowed / ".." / "escape"
+    traversal.mkdir(exist_ok=True)
+    assert supervisor._bounded_subprocess(
+        "sleep 0.05", 5.0, cwd=traversal, cwd_allowlist=(allowed,)) is False
+
+
+def test_rp03_run_task_pins_cwd_to_run_dir(tmp_path):
+    """_run_task executes command tasks with cwd=run_dir (allowlisted)."""
+    import asyncio
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "marker.txt").write_text("m")
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    sup = Supervisor(checkpoint_path=tmp_path / "cp.json", run_dir=run_dir, repo_root=repo_root)
+    task = Task(task_id="t", command="sha256sum marker.txt", criteria=(), deadline_s=30.0)
+    # marker exists ONLY in run_dir -> success proves the child cwd is run_dir
+    assert asyncio.run(supervisor._run_task(sup, task)) is True
+
+
 # ---------------------------------------------------------------- RP-04 (A-04)
 @pytest.mark.parametrize("status", ["pending", "in_progress", "running", "queued", "unknown",
                                     "blocked", "unverified", "prepared_not_active"])

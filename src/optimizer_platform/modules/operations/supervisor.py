@@ -311,18 +311,31 @@ def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str,
     return True
 
 
-def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65536) -> bool:
+def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65536,
+                        *, cwd=None, cwd_allowlist=()) -> bool:
     """RP-03/A-03: argv-only (shell=False), sanitized env, killpg on timeout,
-    bounded output. Invalid commands are refused even when bind was bypassed."""
+    bounded output. Invalid commands are refused even when bind was bypassed.
+
+    RP-03 residual: when ``cwd_allowlist`` is given, the child cwd is pinned to
+    an allowlisted directory (resolved, so traversal/symlinks cannot escape);
+    a missing or disallowed cwd is refused before spawn."""
     import subprocess
     try:
         argv = _validate_command(command)
     except SupervisorError:
         return False
+    if cwd_allowlist:
+        if cwd is None:
+            return False
+        resolved = Path(cwd).resolve()
+        if not any(resolved == root or root in resolved.parents
+                   for root in (Path(a).resolve() for a in cwd_allowlist)):
+            return False
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"}
     try:
         proc = subprocess.Popen(argv, shell=False, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, env=env, start_new_session=True)
+                                stderr=subprocess.PIPE, env=env, start_new_session=True,
+                                cwd=cwd)
     except (OSError, ValueError):
         return False
     try:
@@ -354,7 +367,10 @@ async def _run_task(sup: Supervisor, task: Task) -> bool:
             ok = await asyncio.to_thread(validate_provider_candidates,
                                          f"{provider}-provider-candidates-verified.json", sup.run_dir, provider)
         elif task.command:
-            ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s)
+            # RP-03 residual: pin the child cwd to the allowlisted run_dir/repo_root
+            ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s,
+                                         cwd=sup.run_dir,
+                                         cwd_allowlist=(sup.run_dir, sup.repo_root))
         else:
             ok = True
         return ok and all(c() for c in task.criteria)
