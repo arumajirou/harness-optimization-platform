@@ -1,0 +1,11 @@
+# TEST_REPORT — runtime_reliability (feat/runtime-reliability-20270101, 2027-01-01 更新)
+- Suite: `tests/unit/modules/test_runtime_reliability.py` — **41 tests, CPU-only** (v1.0: 30 + 追加分 11)。
+- TDD: 追加分 11 は RED 確認 (ModuleNotFoundError / LeaseHeldError) → GREEN 41/41。
+- 実測 (2027-01-01, 直接実行・pipe 通過なし):
+  - target suite: `uv run --extra dev python -m pytest tests/unit/modules/test_runtime_reliability.py -q` → exit 0
+  - フル回帰: `uv run --extra dev python -m pytest -q` → exit 0
+  - ruff check → "All checks passed!" exit 0
+  - mypy (12 files) → "Success: no issues found" exit 0
+- v1.0 内訳: RED (collection error) → GREEN 30/30。
+- Mission §7 coverage map (更新): 正常ロード/アンロード = state machine + protection; 192K/512K identity = identity tests; adapter sha / context mismatch = identity tests; router mismatch = reconciliation drift; GPU lease 競合/stale/PID再利用/fail-closed = lease tests; **boot id 変更 = previous-boot reclaim tests (新規)**; Active/Streaming unload 拒否 + drain anomaly + **lease 必須 guarded_unload (新規)** = protection tests; **health false positive = readiness tests (新規)**; router/basalt 停止 = boot coordinator tests (simulation, router_down 個別テスト新規); API timeout = state path + retry budget (characterization 新規); WSL/system boot = lease boot_id + RCA-B/C 実測; **SIGTERM/SIGQUIT 区別 = signals tests (新規)**; retry limit/circuit breaker/duplicate recovery = loopguard tests; **recovery crash/rollback/persistence = persistence tests (新規)**; config drift = reconciliation tests; **audit integrity = evidence manifest tests (新規)**; secret leakage = gitleaks (SECURITY_REPORT)。
+- GPU 実機テスト: NOT_RUN — 承認ゲート (§7 明示)。

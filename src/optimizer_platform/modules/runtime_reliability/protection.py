@@ -63,3 +63,12 @@ def unload_guard(registry: ActiveRequestRegistry) -> None:
         raise UnloadBlockedError(
             f"unload refused: active requests {registry.active()}"
         )
+
+
+def guarded_unload(registry: ActiveRequestRegistry, lease_held: bool) -> None:
+    """C3 x C4 integration: unload requires BOTH an idle registry and a lease
+    held by the unloading party. lease_held=False (or unknown, modeled as
+    False) fails closed."""
+    if not lease_held:
+        raise UnloadBlockedError("unload refused: GPU lease not held (fail-closed)")
+    unload_guard(registry)

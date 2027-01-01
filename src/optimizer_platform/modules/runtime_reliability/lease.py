@@ -61,19 +61,23 @@ class GPULeaseManager:
     def acquire(self, owner: str) -> LeaseRecord:
         rec = self._read_record()
         now = self.clock()
-        if rec is not None:
+        if rec is not None and rec.boot_id == self._boot():
             if rec.expires_at > now:
                 if rec.owner == owner:
-                    return self._write(LeaseRecord(owner, self._pid(), self.proc.start, self.proc.boot_id if hasattr(self.proc, "boot_id") else self.proc.boot, now + self.ttl_s))
+                    return self._write(
+                        LeaseRecord(owner, self._pid(), self.proc.start, self._boot(), now + self.ttl_s)
+                    )
                 raise LeaseHeldError(f"lease held by {rec.owner}")
-            # expired: only reclaim when the recorded process identity is gone
+            # expired same-boot: only reclaim when the recorded process identity is gone
             if _proc_alive(self.proc) and self._identity_matches(rec):
                 raise PidReusedError(
                     "lease expired but recorded process identity still present; "
                     "refusing takeover (pid-reuse risk)"
                 )
+        # No record, same-boot record expired with holder gone, or a record from a
+        # previous boot (its processes cannot exist on this boot): write fresh.
         return self._write(
-            LeaseRecord(owner, self._pid(), self.proc.start, getattr(self.proc, "boot", ""), now + self.ttl_s)
+            LeaseRecord(owner, self._pid(), self.proc.start, self._boot(), now + self.ttl_s)
         )
 
     def heartbeat(self, rec: LeaseRecord) -> LeaseRecord:
@@ -92,11 +96,15 @@ class GPULeaseManager:
     def _pid(self) -> int:
         return os.getpid()
 
+    def _boot(self) -> str:
+        # boot_id preferred; older ProcInfo objects expose .boot
+        return getattr(self.proc, "boot_id", None) or getattr(self.proc, "boot", "")
+
     def _identity_matches(self, rec: LeaseRecord) -> bool:
         return (rec.pid, rec.start_time, rec.boot_id) == (
             self._pid(),
             self.proc.start,
-            getattr(self.proc, "boot", ""),
+            self._boot(),
         )
 
     def _write(self, rec: LeaseRecord) -> LeaseRecord:

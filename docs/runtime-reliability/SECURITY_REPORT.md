@@ -1,0 +1,12 @@
+# SECURITY_REPORT — runtime_reliability (2027-01-01 更新)
+- Scanner: gitleaks detect --no-git 対象 = runtime_reliability modules + docs + tests。結果は commit evidence に記録 (v1.0: 0 findings; 更新分も再実行して記録)。
+- Path traversal: `propose_fix` は backup_dir が元 config の parent 外への escape を拒否 (test GREEN)。`evidence.write_manifest/verify_manifest` は manifest 内の相対パスを base 配下で解決。他モジュールは caller 提供 path のみ。
+- Command injection: 全モジュールは subprocess を起動しない。signals.py はテキスト解析のみ。
+- Log injection: DriftFinding.safe_detail() は CR/LF を escape (test GREEN)。SignalRecord は journal 行から構造化値のみ。
+- PID reuse: lease は (pid, start_time, boot_id) を同一性トリプルとして扱う。expired + 記録 identity 生存 → PidReusedError fail-closed。**前 boot レコードは boot_id 不一致で回収** (再起動後の stale lease 誤使用を防止)。
+- Lock ownership: release は owner+pid 一致時のみ。破損 lock → LeaseCorruptError (fail-closed、黙った acquire 禁止)。recovery state 破損 → RecoveryStateCorruptError (fail-closed)。
+- Symlink/privilege: lease/state/manifest は tmp+rename 原子的書込。setuid なし、権限操作なし。
+- Secrets: code/tests/lease record に credentials なし。
+- Untrusted configuration: reconciliation は検出と提案のみ; 設定変更の適用は明示承認必須 (by design 未実装)。
+- Audit tampering: evidence.py の SHA256SUMS manifest で tamper/missing を検証 (テスト新規)。
+- 未実行 (記録): auditd ルール導入 (候補のみ)、実 GPU 競合テスト (承認ゲート)。

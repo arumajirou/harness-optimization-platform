@@ -406,3 +406,185 @@ def test_signal_attribution_parses_systemd_line():
 
 def test_signal_attribution_ignores_non_matching_lines():
     assert attribute_signals(["random log line", "Sent nothing here"]) == []
+
+
+# --- gap slice 2027-01-01: boot-id invalidation (mission §3-C) ---------
+
+def test_lease_from_previous_boot_is_reclaimed(tmp_path):
+    # After a reboot, processes of the previous boot cannot exist; a lease
+    # record from an older boot must be reclaimable even while unexpired
+    # and even when the new owner differs.
+    p = tmp_path / "gpu.lease"
+    m1 = GPULeaseManager(p, proc=FakeProc(boot="boot-old"), ttl_s=600)
+    l1 = m1.acquire("router-old")
+    assert l1.boot_id == "boot-old"
+    m2 = GPULeaseManager(p, proc=FakeProc(boot="boot-new"), ttl_s=600)
+    l2 = m2.acquire("router-new")  # must NOT raise LeaseHeldError
+    assert l2.owner == "router-new"
+    assert l2.boot_id == "boot-new"
+
+
+def test_lease_same_owner_different_boot_not_blindly_renewed(tmp_path):
+    p = tmp_path / "gpu.lease"
+    m1 = GPULeaseManager(p, proc=FakeProc(boot="boot-old"), ttl_s=600)
+    m1.acquire("router")
+    m2 = GPULeaseManager(p, proc=FakeProc(boot="boot-new"), ttl_s=600)
+    l2 = m2.acquire("router")
+    assert l2.boot_id == "boot-new"
+
+
+# --- gap slice: health false positive (mission §7) ----------------------
+
+def test_health_200_during_loading_is_not_ready():
+    from optimizer_platform.modules.runtime_reliability.readiness import (
+        ReadinessError,
+        require_ready,
+        verify_ready,
+    )
+
+    assert verify_ready(health_ok=True, load_confirmed=False) is False
+    assert verify_ready(health_ok=False, load_confirmed=True) is False
+    assert verify_ready(health_ok=True, load_confirmed=True) is True
+    with pytest.raises(ReadinessError):
+        require_ready(health_ok=True, load_confirmed=False)
+    require_ready(health_ok=True, load_confirmed=True)
+
+
+# --- gap slice: recovery state persistence / crash / rollback (§7) ------
+
+def test_recovery_state_persists_across_crash(tmp_path):
+    from optimizer_platform.modules.runtime_reliability.persistence import (
+        PersistentRecoveryStateMachine,
+    )
+
+    path = tmp_path / "recovery-state.json"
+    sm = PersistentRecoveryStateMachine(path)
+    sm.transition("READY")
+    sm.transition("BUSY")
+    # crash: a fresh instance must resume from the persisted state
+    sm2 = PersistentRecoveryStateMachine.load(path)
+    assert sm2.state == "BUSY"
+    sm2.transition("DRAINING")
+    with pytest.raises(IllegalTransition):
+        sm2.transition("LOADING")  # DRAINING -> LOADING is forbidden
+
+
+def test_recovery_state_corrupt_fails_closed(tmp_path):
+    from optimizer_platform.modules.runtime_reliability.persistence import (
+        PersistentRecoveryStateMachine,
+        RecoveryStateCorruptError,
+    )
+
+    path = tmp_path / "recovery-state.json"
+    path.write_text("not json")
+    with pytest.raises(RecoveryStateCorruptError):
+        PersistentRecoveryStateMachine.load(path)
+
+
+def test_recovery_crash_mid_recovery_resumes_and_completes(tmp_path):
+    from optimizer_platform.modules.runtime_reliability.persistence import (
+        PersistentRecoveryStateMachine,
+    )
+
+    path = tmp_path / "recovery-state.json"
+    sm = PersistentRecoveryStateMachine(path)
+    sm.transition("READY")
+    sm.transition("BUSY")
+    sm.transition("RECOVERING")
+    # crash mid-recovery, then resume on the legal path
+    sm2 = PersistentRecoveryStateMachine.load(path)
+    assert sm2.state == "RECOVERING"
+    sm2.transition("VERIFYING")
+    sm2.transition("READY")
+    assert PersistentRecoveryStateMachine.load(path).state == "READY"
+
+
+# --- gap slice: unload requires lease (C3 x C4 integration) -------------
+
+def test_guarded_unload_requires_lease():
+    from optimizer_platform.modules.runtime_reliability.protection import (
+        guarded_unload,
+    )
+
+    reg = ActiveRequestRegistry()
+    with pytest.raises(UnloadBlockedError):
+        guarded_unload(reg, lease_held=False)  # fail-closed without lease
+    guarded_unload(reg, lease_held=True)
+    reg.enter("r1")
+    with pytest.raises(UnloadBlockedError):
+        guarded_unload(reg, lease_held=True)
+
+
+# --- gap slice: evidence integrity (mission §7 audit integrity) ---------
+
+def test_evidence_manifest_detects_tamper_and_missing(tmp_path):
+    from optimizer_platform.modules.runtime_reliability.evidence import (
+        verify_manifest,
+        write_manifest,
+    )
+
+    a = tmp_path / "a.txt"
+    b = tmp_path / "b.txt"
+    a.write_text("x")
+    b.write_text("y")
+    manifest = tmp_path / "SHA256SUMS"
+    write_manifest([a, b], manifest)
+    assert verify_manifest(manifest) == []
+    a.write_text("tampered")
+    problems = verify_manifest(manifest)
+    assert any("a.txt" in p for p in problems)
+    assert not any("b.txt" in p for p in problems)
+    b.unlink()
+    problems = verify_manifest(manifest)
+    assert any("b.txt" in p for p in problems)
+
+
+# --- characterization: SIGTERM/SIGQUIT distinction (§7) -----------------
+
+def test_signal_attribution_sigterm_and_sigquit_distinguished():
+    lines = [
+        ("12月 31 20:00:48 host systemd[5048]: opencode-llama-swap.service: "
+         "Sent signal SIGQUIT to main process 3503947 (llama-swap) on client request."),
+        ("1月 01 10:00:49 host systemd[1]: hermes-gateway.service: "
+         "Sent signal SIGTERM to main process 42 (hermes) on client request."),
+        "1月 01 10:00:49 host systemd[1]: Stopping opencode-llama-swap.service...",
+    ]
+    recs = attribute_signals(lines)
+    assert len(recs) == 2
+    assert {r.signal for r in recs} == {"SIGQUIT", "SIGTERM"}
+    assert all(r.requester is None for r in recs)
+
+
+# --- characterization: router/basalt down, API timeout (§7) -------------
+
+def test_boot_recovery_blocked_at_router_down():
+    steps = [
+        ("boot_id", lambda: True),
+        ("gpu_driver", lambda: True),
+        ("router_health", lambda: False),
+        ("basalt_health", lambda: True),
+    ]
+    r = BootRecoveryCoordinator(steps, max_retries=1).run()
+    assert r.status == "BLOCKED"
+    assert r.blocked_at == "router_health"
+    # sequence stops at the failing step; later steps are not executed
+    assert [s.name for s in r.results] == ["boot_id", "gpu_driver", "router_health"]
+
+
+def test_api_timeout_recovery_path_within_retry_budget():
+    sm = RecoveryStateMachine()
+    sm.transition("READY")
+    sm.transition("BUSY")
+    sm.transition("RECOVERING")
+    sm.transition("VERIFYING")
+    sm.transition("FAILED")  # API timeout during verification
+    sm.transition("RECOVERING")
+    sm.transition("VERIFYING")
+    sm.transition("READY")
+    assert sm.state == "READY"
+    # retry budget must bound this path
+    budget = RetryBudget(max_attempts=2)
+    budget.attempt()
+    budget.attempt()
+    with pytest.raises(BudgetExhaustedError):
+        budget.attempt()
