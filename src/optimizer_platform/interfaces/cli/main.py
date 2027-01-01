@@ -191,6 +191,19 @@ def build_parser() -> argparse.ArgumentParser:
     rt_sub.add_parser("recover", help="crash recovery: sweep stale leases, reclaim orphan workers")
     rt_audit = rt_sub.add_parser("audit", help="show runtime audit events")
     rt_audit.add_argument("--tail", type=int, default=None)
+    vc = sub.add_parser("verify-cache", help="SHA-bound verification evidence cache")
+    vc_sub = vc.add_subparsers(dest="vc_command", required=True)
+    _vc_statuses = ["passed", "failed", "skipped", "not_run", "stale"]
+    vc_rec = vc_sub.add_parser("record", help="record a verification result for this tree")
+    vc_rec.add_argument("--repo", type=Path, required=True)
+    vc_rec.add_argument("--selection", nargs="*", default=[])
+    vc_rec.add_argument("--status", default="passed", choices=_vc_statuses)
+    vc_rec.add_argument("--cache-dir", type=Path, default=None)
+    vc_chk = vc_sub.add_parser("check", help="check a cached verification result")
+    vc_chk.add_argument("--repo", type=Path, required=True)
+    vc_chk.add_argument("--selection", nargs="*", default=[])
+    vc_chk.add_argument("--expect", default=None, choices=_vc_statuses)
+    vc_chk.add_argument("--cache-dir", type=Path, default=None)
     for _rt_parser in rt_sub.choices.values():
         _rt_parser.add_argument("--config", required=True, help="runtime JSON config path")
     return parser
@@ -612,6 +625,78 @@ def _runtime(args) -> int:
     return 2
 
 
+def _verify_cache_from_args(args: Any) -> int:
+    """CLI adapter for the verification cache: gather facts, record or check.
+
+    Fact gathering (git SHA, lock/config/input hashes, env fingerprint, tool
+    versions) lives at the interface boundary; the domain service stays pure.
+    """
+    import hashlib
+    import os
+    import platform
+    import subprocess
+
+    from optimizer_platform.modules.operations.verification_cache import (
+        CacheKey,
+        CorruptionError,
+        FileCacheStore,
+        VerificationCacheService,
+    )
+
+    repo: Path = args.repo.resolve()
+
+    def _file_sha(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else "absent"
+
+    git_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    selection = sorted(args.selection)
+    input_hashes = hashlib.sha256(
+        "\n".join(f"{p}:{_file_sha(repo / p)}" for p in selection).encode()
+    ).hexdigest()
+    env_fp = ";".join(
+        f"{k}={os.environ.get(k, '')}"
+        for k in ("CUDA_VISIBLE_DEVICES", "HF_HUB_OFFLINE", "OMP_NUM_THREADS")
+    )
+    tools = []
+    for tool in ("pytest", "ruff", "mypy"):
+        try:
+            out = subprocess.run(
+                [tool, "--version"], capture_output=True, text=True, check=True
+            ).stdout
+            tools.append(f"{tool}={out.strip().splitlines()[0][:60]}")
+        except (OSError, subprocess.SubprocessError):
+            tools.append(f"{tool}=unknown")
+    key = CacheKey(
+        git_sha=git_sha,
+        lock_sha256=_file_sha(repo / "uv.lock"),
+        python_version=platform.python_version(),
+        tool_versions=";".join(tools),
+        test_selection="|".join(selection),
+        test_config_sha256=_file_sha(repo / "pyproject.toml"),
+        env_fingerprint=env_fp,
+        scanner_config_sha256="none",
+        input_file_hashes=input_hashes,
+    )
+    cache_dir: Path = args.cache_dir or (repo / "var" / "cache" / "verify")
+    service = VerificationCacheService(FileCacheStore(cache_dir))
+    if args.vc_command == "record":
+        service.record(key, args.status)
+        print(f"recorded {args.status} key={key.fingerprint()[:12]}")
+        return 0
+    try:
+        entry = service.check(key, expect=args.expect)
+    except CorruptionError:
+        print("CORRUPT cache envelope rejected")
+        return 2
+    if entry is None:
+        print("MISS/STALE")
+        return 1
+    print(service.explain_hit(entry))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "benchmark":
@@ -688,6 +773,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "runtime":
         return _runtime(args)
+    if args.command == "verify-cache":
+        return _verify_cache_from_args(args)
 
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = SqliteStore(args.db)
