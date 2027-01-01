@@ -188,7 +188,7 @@
         "id": "P06",
         "phase": "delivery",
         "name": "Evidence, commit, fast-forward feature push, and PR/Actions readback",
-        "status": "IN_PROGRESS"
+        "status": "VERIFIED"
       },
       {
         "id": "F02",
@@ -409,13 +409,13 @@
     ],
     "progress": {
       "total": 42,
-      "verified": 34,
+      "verified": 35,
       "partially_verified": 5,
       "blocked": 2,
-      "in_progress": 1,
+      "in_progress": 0,
       "not_run": 0,
       "failed": 0,
-      "verified_ratio": 0.81
+      "verified_ratio": 0.833
     }
   }
 }
