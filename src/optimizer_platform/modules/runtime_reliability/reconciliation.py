@@ -58,9 +58,15 @@ def detect_drift(
                     f"{client} default {model} != loaded {loaded_identity.model_id}",
                 )
             )
+        elif client not in (client_identities or {}):
+            findings.append(
+                DriftFinding("client_identity_unavailable", f"{client}: full model identity was not supplied")
+            )
     if expected_router_endpoint is not None:
         for client, endpoint in (("hermes", hermes_endpoint), ("opencode", opencode_endpoint)):
-            if endpoint is not None and endpoint.rstrip("/") != expected_router_endpoint.rstrip("/"):
+            if endpoint is None:
+                findings.append(DriftFinding("endpoint_unavailable", f"{client}: endpoint was not supplied"))
+            elif endpoint.rstrip("/") != expected_router_endpoint.rstrip("/"):
                 findings.append(
                     DriftFinding("endpoint_mismatch", f"{client} endpoint {endpoint} != expected {expected_router_endpoint}")
                 )
@@ -76,6 +82,10 @@ def detect_drift(
                 "router_missing_model",
                 f"loaded {loaded_identity.model_id} absent from router catalogue",
             )
+        )
+    elif not router_identities:
+        findings.append(
+            DriftFinding("router_identity_unavailable", "loaded router model has no full identity record")
         )
     for index, identity in enumerate(router_identities or []):
         try:

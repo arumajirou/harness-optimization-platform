@@ -6,10 +6,12 @@ retry/circuit-breaker/loop detection, boot recovery, config drift, security (tra
 log injection), signal attribution.
 """
 import json
+import multiprocessing
 import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from threading import Barrier
 
 import pytest
@@ -119,6 +121,40 @@ def test_identity_name_only_similarity_is_not_identity():
 class FakeProc:
     def __init__(self, boot="boot-1", start="1000"):
         self.boot, self.start = boot, start
+
+
+def _multiprocess_lease_contender(path, barrier, results):
+    authority = GPULeaseAuthority(path, proc=FakeProc())
+    try:
+        barrier.wait(timeout=5)
+        record = authority.acquire("multiprocess-test", timeout_s=0.2, poll_s=0.01)
+    except LeaseHeldError:
+        results.put("held")
+    else:
+        results.put("acquired")
+        time.sleep(0.4)
+        authority.release(record)
+
+
+def test_lease_acquisition_is_mutually_exclusive_across_processes(tmp_path):
+    context = multiprocessing.get_context("spawn")
+    path = tmp_path / "gpu.multiprocess"
+    barrier = context.Barrier(2)
+    results = context.Queue()
+    workers = [
+        context.Process(target=_multiprocess_lease_contender, args=(path, barrier, results))
+        for _ in range(2)
+    ]
+    for worker in workers:
+        worker.start()
+    observed = [results.get(timeout=5) for _ in workers]
+    for worker in workers:
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+        assert worker.exitcode == 0
+    assert sorted(observed) == ["acquired", "held"]
+    results.close()
+    results.join_thread()
 
 
 def test_lease_mutual_exclusion(tmp_path):
@@ -442,6 +478,31 @@ def test_recovery_approval_expires():
     assert authority.consume(token, "BLOCKED", "RECOVERING") is False
 
 
+def test_recovery_approval_rejects_unauthenticated_operator():
+    from optimizer_platform.modules.runtime_reliability.state import (
+        RecoveryApprovalAuthority,
+    )
+
+    authority = RecoveryApprovalAuthority(lambda _actor, _reason: False)
+    with pytest.raises(PermissionError):
+        authority.issue("untrusted-operator", "resume")
+
+
+def test_recovery_approval_is_single_use_under_concurrent_consumption():
+    from optimizer_platform.modules.runtime_reliability.state import (
+        RecoveryApprovalAuthority,
+    )
+
+    authority = RecoveryApprovalAuthority(lambda _actor, _reason: True)
+    token = authority.issue("operator", "reviewed")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        accepted = list(pool.map(
+            lambda _: authority.consume(token, "BLOCKED", "RECOVERING"), range(2)
+        ))
+    assert accepted.count(True) == 1
+    assert accepted.count(False) == 1
+
+
 # --- loop guard -------------------------------------------------------
 
 def test_circuit_breaker_opens_after_threshold_and_resets():
@@ -539,49 +600,176 @@ def test_loop_detector_bounds_distinct_operation_keys():
 
 # --- boot recovery ----------------------------------------------------
 
+def _boot_check_ok():
+    return True
+
+
+def _boot_check_false():
+    return False
+
+
+def _flaky_shared(attempts):
+    with attempts.get_lock():
+        attempts.value += 1
+        current = attempts.value
+    if current < 3:
+        raise OSError("dependency not ready")
+    return True
+
+
 def _boot_steps(checks=None):
     checks = checks or {}
-    return [(name, checks.get(name, lambda: True)) for name in REQUIRED_BOOT_ORDER]
+    return [(name, checks.get(name, _boot_check_ok)) for name in REQUIRED_BOOT_ORDER]
 
 
 def test_boot_recovery_runs_steps_in_order():
-    order = []
     coord = BootRecoveryCoordinator(
-        steps=[(name, lambda name=name: order.append(name) or True) for name in REQUIRED_BOOT_ORDER],
+        steps=_boot_steps(),
         max_retries=1,
     )
     result = coord.run()
     assert result.status == "READY"
-    assert order == list(REQUIRED_BOOT_ORDER)
+    assert [step.name for step in result.results] == list(REQUIRED_BOOT_ORDER)
 
 
 def test_boot_recovery_blocked_at_retry_limit():
-    calls = []
     coord = BootRecoveryCoordinator(
-        steps=_boot_steps({"gpu_lease_integrity": lambda: calls.append("lease") or False}),
+        steps=_boot_steps({"gpu_lease_integrity": _boot_check_false}),
         max_retries=2,
     )
     result = coord.run()
     assert result.status == "BLOCKED"
     assert result.blocked_at == "gpu_lease_integrity"
     assert [s.name for s in result.results][-1] == "gpu_lease_integrity"
-    assert len(calls) == 3
+    assert result.results[-1].attempts == 3
     # never runs later steps after BLOCKED
     assert all(r.name != "basalt_health" for r in result.results)
 
 
 def test_boot_check_exception_consumes_retry_budget():
-    calls = []
-    def flaky():
-        calls.append(1)
-        if len(calls) < 3:
-            raise OSError("dependency not ready")
-        return True
+    attempts = multiprocessing.get_context("spawn").Value("i", 0)
     result = BootRecoveryCoordinator(
-        steps=_boot_steps({"boot_id": flaky}), max_retries=2
+        steps=_boot_steps({"boot_id": partial(_flaky_shared, attempts)}), max_retries=2
     ).run()
     assert result.status == "READY"
     assert result.results[0].attempts == 3
+    assert attempts.value == 3
+
+
+def _blocked_check():
+    while True:
+        time.sleep(60)
+
+
+def _crashing_check():
+    os._exit(23)
+
+
+def _raising_check():
+    raise RuntimeError("expected worker exception")
+
+
+def test_boot_worker_normal_completion_and_exception():
+    completed = BootRecoveryCoordinator(_boot_steps(), timeout_s=1).run()
+    assert completed.status == "READY"
+    assert all(step.failure is None for step in completed.results)
+    failed = BootRecoveryCoordinator(
+        _boot_steps({"boot_id": _raising_check}), max_retries=1, timeout_s=1
+    ).run()
+    assert failed.status == "BLOCKED"
+    assert failed.results[0].attempts == 2
+    assert failed.results[0].failure == "checks-failed"
+
+
+def test_boot_worker_times_out_permanently_blocked_callback_and_cleans_child():
+    before = {child.pid for child in multiprocessing.active_children()}
+    started = time.monotonic()
+    result = BootRecoveryCoordinator(
+        _boot_steps({"boot_id": _blocked_check}), timeout_s=0.15, cleanup_timeout_s=0.1
+    ).run()
+    elapsed = time.monotonic() - started
+    assert result.status == "BLOCKED"
+    assert result.results[0].failure == "timeout"
+    assert elapsed < 1.0
+    assert {child.pid for child in multiprocessing.active_children()} <= before
+
+
+def test_boot_worker_reports_failed_reap_after_kill(monkeypatch):
+    from optimizer_platform.modules.runtime_reliability.boot import (
+        BootRecoveryCoordinator,
+    )
+
+    class UnreapableWorker:
+        pid = 12345
+
+        def is_alive(self):
+            return True
+
+        def join(self, _timeout):
+            return None
+
+        def terminate(self):
+            return None
+
+        def kill(self):
+            return None
+
+    monkeypatch.setattr("optimizer_platform.modules.runtime_reliability.boot.os.killpg", lambda *_args: None)
+    coordinator = BootRecoveryCoordinator(_boot_steps(), cleanup_timeout_s=0.01)
+    assert coordinator._stop_worker(UnreapableWorker()) is False
+
+
+def test_boot_worker_surfaces_failed_cleanup_with_timeout_reason(monkeypatch):
+    from optimizer_platform.modules.runtime_reliability.boot import (
+        BootRecoveryCoordinator,
+    )
+
+    stop_worker = BootRecoveryCoordinator._stop_worker
+
+    def stop_then_report_unreaped(coordinator, process):
+        stop_worker(coordinator, process)
+        return False
+
+    monkeypatch.setattr(BootRecoveryCoordinator, "_stop_worker", stop_then_report_unreaped)
+    result = BootRecoveryCoordinator(
+        _boot_steps({"boot_id": _blocked_check}), timeout_s=0.1, cleanup_timeout_s=0.1
+    ).run()
+    assert result.status == "BLOCKED"
+    assert result.results[0].failure == "worker-cleanup-failed: timeout"
+
+
+def test_boot_worker_cancellation_and_crash_are_reported():
+    cancellation = threading.Event()
+    result_box = []
+    coordinator = BootRecoveryCoordinator(
+        _boot_steps({"boot_id": _blocked_check}),
+        timeout_s=2,
+        cleanup_timeout_s=0.1,
+        cancel_event=cancellation,
+    )
+    runner = threading.Thread(target=lambda: result_box.append(coordinator.run()))
+    runner.start()
+    time.sleep(0.1)
+    cancellation.set()
+    runner.join(timeout=1)
+    assert not runner.is_alive()
+    assert result_box[0].results[0].failure == "cancelled"
+
+    crashed = BootRecoveryCoordinator(
+        _boot_steps({"boot_id": _crashing_check}), timeout_s=1
+    ).run()
+    assert crashed.status == "BLOCKED"
+    assert crashed.results[0].failure.startswith("worker-crashed:")
+
+
+def test_boot_worker_repeated_timeout_does_not_prevent_later_recovery():
+    timeout_coordinator = BootRecoveryCoordinator(
+        _boot_steps({"boot_id": _blocked_check}), timeout_s=0.1, cleanup_timeout_s=0.1
+    )
+    assert timeout_coordinator.run().results[0].failure == "timeout"
+    assert timeout_coordinator.run().results[0].failure == "timeout"
+    recovered = BootRecoveryCoordinator(_boot_steps(), timeout_s=1).run()
+    assert recovered.status == "READY"
 
 
 def test_boot_coordinator_rejects_incomplete_or_misordered_checks():
@@ -622,14 +810,17 @@ def test_detect_drift_context_and_identity():
 
 
 def test_detect_drift_clean():
+    identity = make_identity()
     findings = detect_drift(
-        hermes_model="swift-qwen4-35b-a3b-nvfp4-basalt-192k",
-        hermes_context=196608,
-        opencode_model="swift-qwen4-35b-a3b-nvfp4-basalt-192k",
+        hermes_model=identity.model_id,
+        hermes_context=identity.context_window,
+        opencode_model=identity.model_id,
         router_models=[
-            {"id": "swift-qwen4-35b-a3b-nvfp4-basalt-192k", "context_length": 196608},
+            {"id": identity.model_id, "context_length": 196608},
         ],
-        loaded_identity=make_identity(),
+        loaded_identity=identity,
+        client_identities={"hermes": identity, "opencode": identity},
+        router_identities=[identity],
     )
     assert findings == []
 
@@ -644,6 +835,8 @@ def test_detect_drift_reports_client_and_router_endpoint_mismatch():
         expected_router_endpoint="http://127.0.0.1:18081",
         hermes_endpoint="http://127.0.0.1:19091",
         opencode_endpoint="http://127.0.0.1:18081",
+        client_identities={"hermes": make_identity(), "opencode": make_identity()},
+        router_identities=[make_identity()],
     )
     assert any(f.kind == "endpoint_mismatch" for f in findings)
 
@@ -656,9 +849,43 @@ def test_detect_drift_compares_full_router_identity():
         opencode_model=loaded.model_id,
         router_models=[{"id": loaded.model_id}],
         loaded_identity=loaded,
+        client_identities={"hermes": loaded, "opencode": loaded},
         router_identities=[make_identity(context_window=524288)],
     )
     assert any("context_window" in f.detail for f in findings)
+
+
+def test_detect_drift_requires_and_compares_full_client_and_router_identity():
+    loaded = make_identity()
+    changed_client = make_identity(adapter_sha256="c" * 64, adapter_composition=("adapter-c",))
+    changed_router = make_identity(engine_version="basalt-0.13.0")
+    findings = detect_drift(
+        hermes_model=loaded.model_id,
+        hermes_context=loaded.context_window,
+        opencode_model=loaded.model_id,
+        router_models=[{"id": loaded.model_id}],
+        loaded_identity=loaded,
+        client_identities={"hermes": changed_client, "opencode": loaded},
+        router_identities=[changed_router],
+    )
+    assert any(f.kind == "client_identity_mismatch" and "adapter_sha256" in f.detail for f in findings)
+    assert any(f.kind == "router_identity_mismatch" and "engine_version" in f.detail for f in findings)
+
+
+def test_detect_drift_surfaces_missing_full_identity_evidence():
+    loaded = make_identity()
+    findings = detect_drift(
+        hermes_model=loaded.model_id,
+        hermes_context=loaded.context_window,
+        opencode_model=loaded.model_id,
+        router_models=[{"id": loaded.model_id}],
+        loaded_identity=loaded,
+        expected_router_endpoint=loaded.endpoint,
+    )
+    kinds = {finding.kind for finding in findings}
+    assert "client_identity_unavailable" in kinds
+    assert "router_identity_unavailable" in kinds
+    assert "endpoint_unavailable" in kinds
 
 
 def test_propose_fix_writes_backup_and_candidate_with_hashes(tmp_path):
