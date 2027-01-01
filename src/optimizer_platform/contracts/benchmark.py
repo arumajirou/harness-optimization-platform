@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import os
 import re
+import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Mapping
@@ -253,16 +257,10 @@ class RunManifest:
         }
 
     def manifest_sha256(self) -> str:
-        import hashlib
-        import json
-
         blob = json.dumps(self.payload(), sort_keys=True, default=str).encode()
         return hashlib.sha256(blob).hexdigest()
 
     def write_atomic(self, path: Path) -> None:
-        import os
-        import tempfile
-
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".manifest-", suffix=".tmp")
