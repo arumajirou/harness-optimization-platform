@@ -271,3 +271,50 @@ class RunManifest:
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
+
+
+@dataclass(frozen=True)
+class AdapterSpec:
+    """Benchmark adapter contract. repo/revision/license stay None until investigated."""
+
+    name: str
+    repo: str | None
+    revision: str | None
+    license: str | None
+    deps: tuple[str, ...] = ()
+    offline_supported: bool = False
+    live_required: bool = True
+    status: str = "INVESTIGATION_REQUIRED"
+
+
+ADAPTER_CATALOG: tuple[AdapterSpec, ...] = tuple(
+    AdapterSpec(name=n, repo=None, revision=None, license=None)
+    for n in (
+        "evalscope",
+        "aiperf",
+        "inspect_ai",
+        "harbor",
+        "evalplus",
+        "bfcl",
+        "ruler",
+        "helmet",
+    )
+)
+
+
+def normalize_adapter_payload(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """B03 ingestion: require 4-axis provenance + numeric metrics; fail closed."""
+    prov = raw.get("provenance") if isinstance(raw, Mapping) else None
+    if not isinstance(prov, Mapping):
+        raise ValueError("provenance required")
+    missing = {"dataset", "model", "engine", "environment"} - set(prov)
+    if missing:
+        raise ValueError(f"provenance missing kinds: {sorted(missing)}")
+    for kind in ("dataset", "model", "engine", "environment"):
+        rec = prov[kind]
+        if not isinstance(rec, Mapping) or not rec.get("name") or not rec.get("revision"):
+            raise ValueError(f"provenance {kind} requires name+revision")
+    metrics = raw.get("metrics")
+    if not isinstance(metrics, Mapping):
+        raise ValueError("metrics required")
+    return {"provenance": dict(prov), "metrics": {k: float(v) for k, v in metrics.items()}}
