@@ -554,7 +554,7 @@ def request_stop(sup: Supervisor) -> bool:
 def main(argv: list[str] | None = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(prog="python -m optimizer_platform.modules.operations.supervisor")
-    parser.add_argument("command", choices=("status", "resume", "dry-run", "stop", "approval-report"))
+    parser.add_argument("command", choices=("start", "status", "resume", "dry-run", "stop", "approval-report"))
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--run-dir", type=Path, default=Path("."))
@@ -574,7 +574,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "stop":
         return 0 if request_stop(load(None, None)) else 1
     if args.manifest is None:
-        parser.error("--manifest is required for resume/dry-run")
+        parser.error("--manifest is required for start/resume/dry-run")
+    if args.command == "start" and args.checkpoint.exists():
+        parser.error("checkpoint exists — use 'resume' (start refuses to clobber)")
     raw = args.manifest.read_bytes()
     msha = hashlib.sha256(raw).hexdigest()
     tasks = bind_tasks(json.loads(raw), args.run_dir)

@@ -160,6 +160,7 @@ def make_turn(
     scope: str = "",
     target_sha: str = "",
     read_only: bool = False,
+    requires_approval: bool = False,
 ) -> Callable[[str], TurnOutcome]:
     """Adapt one agent session into a turn for drive().
 
@@ -170,14 +171,19 @@ def make_turn(
     A failed send is reported as a failed turn so that drive() retries instead
     of stopping.
 
-    R01: when a ledger is given, the approval check runs BEFORE send() — an
+    R01/F01: when a ledger is given, the approval check runs BEFORE send() — an
     unapproved/expired/scope-mismatched/sha-mismatched operation never reaches
-    the transport (send call count 0).  Read-only operations are explicitly
-    exempt (read_only=True).  Without a ledger, body text alone never decides
-    approval (§3 T04).
+    the transport (send call count 0).  Operations declared requires_approval
+    are refused WITHOUT a ledger (no silent ledger-less execution).  Read-only
+    operations are explicitly exempt (read_only=True).  Without a ledger and
+    without requires_approval, body text alone never decides approval (§3 T04).
     """
 
     def turn(prompt: str) -> TurnOutcome:
+        # F01: approval-required operations refuse ledger-less execution.
+        if requires_approval and ledger is None:
+            return TurnOutcome(progressed=False, needs_permission=True,
+                               finish_reason="NO_LEDGER")
         # R01: verify BEFORE dispatch; no send on refusal.
         if (ledger is not None and not read_only
                 and not ledger.authorized(operation, scope, target_sha)):  # type: ignore[attr-defined]

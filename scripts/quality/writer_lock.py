@@ -60,6 +60,8 @@ def _count_group(pgid: int, proc_root: str = "/proc") -> int:
                 continue
             try:
                 fields = p.joinpath("stat").read_text().rsplit(")", 1)[1].split()
+                if fields[0] == "Z":
+                    continue  # zombies are dead; they must not block reclamation
                 if int(fields[2]) == pgid:
                     n += 1
             except (OSError, IndexError, ValueError):
@@ -84,13 +86,45 @@ def _terminate_group(proc: subprocess.Popen, pgid: int) -> None:
         proc.wait()
 
 
+def _mark_quarantined(name: str, lock_dir: Path, pgid: int) -> None:
+    """F03: persist quarantine state so later acquires/releases see it."""
+    lock = _lock_path(lock_dir, name)
+    try:
+        fd = os.open(str(lock), os.O_RDWR)
+    except OSError:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        meta = _read_content(fd) or {}
+        meta.update({"quarantined": True, "pgid": pgid,
+                     "quarantine_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        os.write(fd, json.dumps(meta).encode())
+        os.fsync(fd)
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(fd)
+
+
 def _lock_path(lock_dir: Path, name: str) -> Path:
     return lock_dir / f"{name}.lock"
 
 
 def _read_content(fd_or_path) -> dict | None:
     try:
-        text = fd_or_path.read_text() if hasattr(fd_or_path, "read_text") else Path(fd_or_path).read_text()
+        if isinstance(fd_or_path, int):
+            os.lseek(fd_or_path, 0, os.SEEK_SET)
+            text = os.read(fd_or_path, 65536).decode(errors="replace")
+        elif hasattr(fd_or_path, "read_text"):
+            text = fd_or_path.read_text()
+        else:
+            text = Path(fd_or_path).read_text()
         data = json.loads(text)
         return data if isinstance(data, dict) else None
     except (json.JSONDecodeError, OSError):
@@ -98,6 +132,12 @@ def _read_content(fd_or_path) -> dict | None:
 
 
 def _is_stale(meta: dict) -> bool:
+    # F03: a quarantined lock is never reclaimed merely because the owner pid
+    # vanished; while its descendants live, it is not stale.
+    if meta.get("quarantined"):
+        pgid = int(meta.get("pgid", 0) or 0)
+        if pgid and _count_group(pgid) > 0:
+            return False
     pid = meta.get("pid", -1)
     if not _pid_alive(pid):
         return True
@@ -181,6 +221,16 @@ def acquire(name: str, lock_dir: Path, timeout: float, record: bool,
                 rc = _claim(fd, lock_dir, name, hash_file,
                             "RECLAIMED_RELEASED" if text.strip() else None)
                 break
+            # F03: refuse acquisition while a quarantined lock's descendants live.
+            if meta is not None and meta.get("quarantined"):
+                pgid = int(meta.get("pgid", 0) or 0)
+                if pgid and _count_group(pgid) > 0:
+                    print(f"REFUSED quarantined lock {lock}: descendant(s) still "
+                          f"live in group {pgid}", file=sys.stderr)
+                    if record:
+                        _evidence(lock_dir, "acquire", name, 1)
+                    return 1
+                # group drained: fall through to the stale/reclaim path.
             if _is_stale(meta):
                 rc = _claim(fd, lock_dir, name, hash_file,
                             "RECLAIMED_STALE (dead pid or pid reuse)")
@@ -229,6 +279,14 @@ def _release(name: str, lock_dir: Path, record: bool, stale_ok: bool) -> int:
         if not isinstance(meta, dict) or meta.get("released"):
             print(f"NOT_HELD {lock}", file=sys.stderr)
             return 1
+        # F03: a quarantined lock is not released while descendants live,
+        # even for the recorded owner.
+        if meta.get("quarantined"):
+            pgid = int(meta.get("pgid", 0) or 0)
+            if pgid and _count_group(pgid) > 0:
+                print(f"REFUSED_RELEASE quarantined: descendants live in group {pgid}",
+                      file=sys.stderr)
+                return 1
         pid = meta.get("pid", -1)
         if pid == os.getpid():
             note = "RELEASED"
@@ -339,6 +397,7 @@ def run_scoped(name: str, lock_dir: Path, timeout: float, cmd_timeout: float | N
                 n = _count_group(pgid)
                 if n:
                     quarantined = True
+                    _mark_quarantined(name, lock_dir, pgid)
                     print(f"QUARANTINED {n} descendant(s) still in group {pgid}; "
                           f"lock held until they exit or are reclaimed out-of-band",
                           file=sys.stderr, flush=True)

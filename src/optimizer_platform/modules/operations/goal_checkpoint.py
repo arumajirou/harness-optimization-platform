@@ -112,21 +112,24 @@ def save_goal_checkpoint(goal: GoalRun, path: Path, registry: CriterionRegistry 
     os.replace(tmp, path)
 
 
-def load_goal_checkpoint(path: Path, registry: CriterionRegistry | None = None) -> GoalRun | None:
+def load_goal_checkpoint(path: Path, registry: CriterionRegistry | None = None) -> GoalRun:
     path = Path(path)
-    if not path.exists():
-        return None
     data = json.loads(path.read_text(encoding="utf-8"))
+    names = [str(n) for n in data["criteria"]]
     saved_manifest = str(data.get("manifest_hash", ""))
-    if registry is not None:
-        # R02: rebind executable checks; manifest drift is fail-closed.
+    if registry is None:
+        # F02: a goal that needs criteria never continues with always-False
+        # stand-ins; registry-less restore is an explicit refusal.
+        if names:
+            raise GoalCheckpointError(
+                f"checkpoint requires a CriterionRegistry ({len(names)} criteria); "
+                "refusing registry-less restore (no always-False stand-ins)")
+        criteria: tuple[Criterion, ...] = ()
+    else:
+        # R02/F02: rebind executable checks; manifest drift is fail-closed.
         if saved_manifest and saved_manifest != registry.manifest_hash:
             raise GoalCheckpointError("criteria manifest changed since checkpoint (fail-closed)")
-        criteria = tuple(Criterion(name=str(n), passed=registry.get(str(n)))
-                         for n in data["criteria"])
-    else:
-        # No registry: fail-closed predicates (never silently permissive).
-        criteria = tuple(Criterion(name=str(n), passed=lambda: False) for n in data["criteria"])
+        criteria = tuple(Criterion(name=n, passed=registry.get(n)) for n in names)
     goal = GoalRun(
         goal=str(data["goal"]),
         criteria=criteria,

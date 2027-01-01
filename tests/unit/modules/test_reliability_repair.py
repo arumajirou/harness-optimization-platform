@@ -277,9 +277,13 @@ def test_t11_manifest_and_goal_state_reload(tmp_path):
     from optimizer_platform.modules.operations import goal_checkpoint
     g = GoalRun(goal="goal-x", criteria=(Criterion("c", lambda: True),), max_turns=5)
     g.record_turn(TurnOutcome(True))
-    p = tmp_path / "goal_ckpt.json"
-    goal_checkpoint.save_goal_checkpoint(g, p)
-    g2 = goal_checkpoint.load_goal_checkpoint(p)
+    p = tmp_path / "goal_checkpoint.json"
+    manifest = tmp_path / "c_manifest.json"
+    manifest.write_text(json.dumps({"criteria": {"c": {"kind": "file", "path": str(tmp_path / "c.txt")}}}))
+    (tmp_path / "c.txt").write_text("x")
+    registry = goal_checkpoint.CriterionRegistry(manifest)
+    goal_checkpoint.save_goal_checkpoint(g, p, registry=registry)
+    g2 = goal_checkpoint.load_goal_checkpoint(p, registry=registry)
     assert g2 is not None
     assert g2.goal == "goal-x"
     assert g2.turns == g.turns == 1
