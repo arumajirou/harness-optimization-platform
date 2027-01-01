@@ -13,7 +13,7 @@ Mission: UATEP-V12-20270101 / Branch: `feat/uatep-v12-autonomous-acceptance` / B
 | T-V12-04 security pins | done | 5/5 (regression pins, honestly not RED-first) |
 | T-V12-05 validator v1.2 | done | validate_v12.py + selftest |
 | T-V12-06 CPU benchmark | done | bench_router.py |
-| T-V12-07 independent review | in_progress | judge round 1 (llm-reviewer, read-only): PASS_WITH_FINDINGS N-01..N-06; remediation + round 2 pending |
+| T-V12-07 independent review | done | judge r1 PASS_WITH_FINDINGS (proc_7a24441c4434) → N-01..06 fixed (db16bdf) → r2 PASS (proc_72184b2eb361); N-07 P3 recorded |
 | T-V12-08 GPU benchmark | not_run | approval gate |
 | T-V12-09 OpenCode live | blocked | F-V12-02 binary absent |
 

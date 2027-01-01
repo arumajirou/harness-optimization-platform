@@ -10,7 +10,7 @@
     {"id": "T-V12-04", "desc": "Security tests: PATH spoofing, symlink, arg injection on router/registry", "deps": ["T-V12-02"], "status": "done", "owner": "author-agent"},
     {"id": "T-V12-05", "desc": "Validator v1.2 adversarial checks", "deps": ["T-V12-00"], "status": "done", "owner": "author-agent"},
     {"id": "T-V12-06", "desc": "CPU benchmark: router dispatch latency (p50/p95)", "deps": ["T-V12-02"], "status": "done", "owner": "author-agent"},
-    {"id": "T-V12-07", "desc": "Independent review + Final Acceptance", "deps": ["T-V12-01", "T-V12-02", "T-V12-03", "T-V12-04", "T-V12-05", "T-V12-06"], "status": "in_progress", "owner": "llm-reviewer-session", "note": "judge round 1 (llm-reviewer profile, read-only) returned PASS_WITH_FINDINGS N-01..N-06; remediation in progress; round 2 re-review required for closure"},
+    {"id": "T-V12-07", "desc": "Independent review + Final Acceptance", "deps": ["T-V12-01", "T-V12-02", "T-V12-03", "T-V12-04", "T-V12-05", "T-V12-06"], "status": "done", "owner": "llm-reviewer-session", "note": "judge round 1 PASS_WITH_FINDINGS (N-01..06, proc_7a24441c4434) → remediation db16bdf → round 2 PASS (proc_72184b2eb361); F-V12-01 resolved; N-07 P3 follow-up recorded"},
     {"id": "T-V12-08", "desc": "GPU benchmarks", "deps": [], "status": "not_run", "note": "approval gate required"},
     {"id": "T-V12-09", "desc": "OpenCode live enforcement verification", "deps": [], "status": "blocked", "note": "binary ABSENT (v1.1 TOOL_INVENTORY)"}
   ]
