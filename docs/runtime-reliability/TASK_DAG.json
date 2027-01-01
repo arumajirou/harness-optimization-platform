@@ -188,12 +188,16 @@
         "id": "P06",
         "phase": "delivery",
         "name": "Evidence, commit, fast-forward feature push, and PR/Actions readback",
-        "status": "IN_PROGRESS",
+        "status": "VERIFIED",
         "source_commit_sha": "5f47f723fc2ba49d2093bbbc0a133a3dba0242dc",
-        "evidence_commit_sha": "e5cbc96057082af3297cde5859350e57dcb7ee49",
-        "pr_head_readback": "e5cbc96057082af3297cde5859350e57dcb7ee49",
-        "workflow_run_id": 53158135959,
-        "workflow_conclusion": "success"
+        "evidence_commit_sha": "9db9fdc95ebb882b33edee39586228bb74ef7e43",
+        "pr_head_readback": "9db9fdc95ebb882b33edee39586228bb74ef7e43",
+        "workflow_run_id": 53164213112,
+        "workflow_conclusion": "success",
+        "workflow_jobs": {
+          "test": 164631432074,
+          "oss-contract": 164631431756
+        }
       },
       {
         "id": "F02",
@@ -421,13 +425,13 @@
     ],
     "progress": {
       "total": 42,
-      "verified": 34,
+      "verified": 35,
       "partially_verified": 6,
-      "in_progress": 1,
+      "in_progress": 0,
       "blocked": 1,
       "not_run": 0,
       "failed": 0,
-      "verified_ratio": 0.81
+      "verified_ratio": 0.833
     },
     "session_reassessment": {
       "run_id": "RRV5-20270102",
@@ -462,7 +466,10 @@
       "git_remote": {
         "readback_before_push": "1b046143947383ec05194da12f5b9f1137f9a6ab",
         "https_push_dry_run": "success; no remote update",
-        "actual_push": "pending"
+        "actual_push": "exit 0; ordinary fast-forward",
+        "pr_head_readback": "9db9fdc95ebb882b33edee39586228bb74ef7e43",
+        "workflow_run_id": 53164213112,
+        "workflow_conclusion": "success"
       }
     }
   }

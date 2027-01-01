@@ -91,3 +91,10 @@ Final PR head `b8a84cc5a0e20ea2eaf1f5060a4749498f8995e0`: automatic CI run `5315
 - Gitleaks source/test/docs scans each exit 0 with no leaks; `uv lock --check` exits 0.
 - F14 source/test/evidence repair commit: `5f47f723fc2ba49d2093bbbc0a133a3dba0242dc`; tested SHA is this commit's tree, before the evidence-only SHA-reference update.
 - Evidence reference commit / remote PR #69 head: `e5cbc96057082af3297cde5859350e57dcb7ee49`; automatic CI `53158135959` passed test `164612309057` and oss-contract `164612309421`.
+
+## Final Recovery V5 delivery — 2027-01-02
+
+- Evidence commit and PR #69 remote head: `9db9fdc95ebb882b33edee39586228bb74ef7e43` (ordinary fast-forward; PR remains OPEN/unmerged).
+- Automatic CI: run `53164213112`, conclusion success; test `164631432074` and oss-contract `164631431756` both success.
+- Current local verification and limitations: `TEST_REPORT.md`, `SECURITY_REPORT.md`, `INDEPENDENT_JUDGE_FINAL.md`, and `FINAL_ACCEPTANCE_REPORT.md`.
+- `SHA256SUMS` contains 27 entries and passes both `sha256sum -c` and `verify_manifest`; it is an integrity list, not an authenticity anchor.

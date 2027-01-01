@@ -113,3 +113,10 @@ Automatic PR CI run `53154507609` passed for prior evidence head `e6a9b20cf500d2
 Baseline and automatic CI: `99d6b935616aa7bb2a7bdee2ca20314cb6bf5e43`, run `53155102787` succeeded. F14 repair commit: `5f47f723fc2ba49d2093bbbc0a133a3dba0242dc` on local branch `design/remediation-20270101`. PR #69 remains open. F14 is VERIFIED after fixing the caller-defined order bypass (RED exit 1, focused suite GREEN: 100 passed). The fixed 42-task denominator is 36 VERIFIED / 4 PARTIALLY_VERIFIED / 2 BLOCKED.
 
 Acceptance remains **PARTIALLY_VERIFIED**. The independent Judge found no P0/P1 in this diff, while synchronous callback hang remains P2. Full local suite is blocked by sandbox loopback socket denial; repository-wide Ruff reports 215 issues. Scoped Ruff/mypy and the focused runtime suite pass. Gitleaks is clean for source/test/docs; `uv lock --check` passes. Dependency audit and coverage are unavailable. External trust-anchor integration, production call paths, the 15 live lifecycle scenarios, and GPU measurements remain NOT_RUN/BLOCKED. Normal fast-forward push and PR readback succeeded at `e5cbc96057082af3297cde5859350e57dcb7ee49`; automatic CI run `53158135959` passed both jobs.
+
+### Recovery V5 final remote acceptance — 2027-01-02
+
+- Final PR #69 head and local branch commit: `9db9fdc95ebb882b33edee39586228bb74ef7e43`; ordinary fast-forward push exit 0; PR OPEN and unmerged.
+- Automatic CI run `53164213112` passed both jobs: test `164631432074`, oss-contract `164631431756`.
+- Current fixed denominator 42: 35 VERIFIED, 6 PARTIALLY_VERIFIED, 0 IN_PROGRESS, 1 BLOCKED. Overall PARTIALLY_VERIFIED because F23 universal cancellation and external production trust provisioning remain blocked; repository-wide lint/type and dependency-audit limitations are recorded above.
+- No review thread was changed. No GPU, model, service, system or production configuration was touched.

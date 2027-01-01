@@ -58,3 +58,9 @@ The focused run before the final regression had 111 passed; final full suite inc
 - Full suite is blocked in this sandbox: the first contract test cannot bind a loopback socket (`PermissionError: Operation not permitted`). A non fail-fast run also produced failures/errors and stalled; it was interrupted. No full-suite pass is claimed.
 - Independent read-only Judge reviewed this diff: P0=0, P1=0; synchronous callback timeout remains P2.
 - Automatic PR CI on remote head `e5cbc96057082af3297cde5859350e57dcb7ee49`: run `53158135959`, test `164612309057` and oss-contract `164612309421`, both success.
+
+## Final remote CI readback — 2027-01-02
+
+- Normal fast-forward push: exit 0; remote branch and PR #69 head both read back as `9db9fdc95ebb882b33edee39586228bb74ef7e43`.
+- Automatic PR CI run `53164213112`: conclusion `success`; `test` job `164631432074` success; `oss-contract` job `164631431756` success. No workflow was manually started or rerun.
+- The evidence-only commit changes no code. The tested implementation SHA remains `8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9`.

@@ -109,3 +109,9 @@ Repair commit: `d0d782a85621469c101f70ad48a662229a2a50e1`. The required local br
 PR #69 automatic CI run `53154182366` passed on `fe2e6b07475e10c96c129da581dbab0102d29e04` (test `164599956743`, oss-contract `164599956466`).
 
 Delivery verified: local branch remains design/remediation-20270101; final PR #69 head is b8a84cc5a0e20ea2eaf1f5060a4749498f8995e0; automatic CI run 53154793932 passed both jobs.
+
+## Final remote delivery — 2027-01-02
+- Evidence commit `9db9fdc95ebb882b33edee39586228bb74ef7e43` was pushed by ordinary fast-forward (exit 0). `git ls-remote` and PR #69 metadata both returned this SHA; PR remains OPEN and unmerged.
+- Automatic CI run `53164213112` concluded success: test job `164631432074`, oss-contract job `164631431756`.
+- Evidence manifest was regenerated after documentation updates; all 27 entries pass `sha256sum -c`, and `verify_manifest` returns `[]`. Manifest file SHA256 is recorded in the final response because including it in the manifest would be circular.
+- Overall remains PARTIALLY_VERIFIED: F23 universal hard interruption and production trust provisioning remain blocked; GPU/production work is NOT_RUN.
