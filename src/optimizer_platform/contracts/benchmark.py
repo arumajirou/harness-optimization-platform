@@ -183,6 +183,11 @@ class TaskScore:
         ):
             raise ValueError("cost_micro_usd must be a nonnegative integer or unknown")
 
+    @classmethod
+    def from_payload(cls, data: dict[str, Any]) -> "TaskScore":
+        payload = {k: v for k, v in data.items() if k != "schema_version"}
+        return cls(**payload)
+
 
 @dataclass(frozen=True)
 class BenchmarkResult:
@@ -201,6 +206,12 @@ class BenchmarkResult:
 
     def to_payload(self) -> dict[str, Any]:
         return {"schema_version": 1, **asdict(self)}
+
+    @classmethod
+    def from_payload(cls, data: dict[str, Any]) -> "BenchmarkResult":
+        payload = {k: v for k, v in data.items() if k != "schema_version"}
+        payload["tasks"] = tuple(TaskScore.from_payload(t) for t in payload.get("tasks", ()))
+        return cls(**payload)
 
 
 @dataclass(frozen=True)
