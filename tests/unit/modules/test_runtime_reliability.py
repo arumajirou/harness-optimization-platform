@@ -861,3 +861,57 @@ def test_audit_consistent_and_free(tmp_path):
     assert report["verdict"] == "consistent"
     assert report["holder_pid"] == os.getpid()
     a.release(r)
+
+
+# --- Repair cycle 2 (judge round-2 N2/N3) ---------------------------------
+
+
+def test_holder_probe_starttime_parse_pure():
+    # judge N2: /proc/<pid>/stat field-22 parse needs direct unit tests
+    # (comm may contain spaces and parentheses; rfind(")") anchors the split).
+    from optimizer_platform.modules.runtime_reliability.lease import _parse_starttime
+
+    parts = ["S"] + ["0"] * 18 + ["987654"]  # field3 state, then fields 4..21, field22
+    line = f"123 (a b) c) {' '.join(parts)}"
+    assert _parse_starttime(line) == "987654"
+    assert _parse_starttime("123 (comm") is None  # no closing paren -> malformed
+    assert _parse_starttime("") is None
+
+
+def test_holder_probe_live_pid_identity():
+    # judge N2: end-to-end probe on the real self pid — pid-reuse shape
+    # (same pid, different starttime) must report gone; match must report alive.
+    from dataclasses import replace
+    from pathlib import Path
+
+    from optimizer_platform.modules.runtime_reliability.lease import (
+        LeaseRecord,
+        _current_boot_id,
+        _default_holder_probe,
+        _parse_starttime,
+    )
+
+    real_start = _parse_starttime(Path(f"/proc/{os.getpid()}/stat").read_text())
+    assert real_start is not None and real_start.isdigit()
+    rec = LeaseRecord("t", os.getpid(), real_start, _current_boot_id(), time.time() + 100)
+    assert _default_holder_probe(rec) is True
+    assert _default_holder_probe(replace(rec, start_time="1")) is False
+    assert _default_holder_probe(replace(rec, boot_id="not-current")) is False
+
+
+def test_authority_release_truncate_preserves_inode(tmp_path):
+    # judge N3: release must NOT unlink while the flock is held (flock-on-
+    # unlinked-file race window); truncate keeps the inode and closes it.
+    p = tmp_path / "gpu.auth"
+    a = GPULeaseAuthority(p, proc=FakeProc())
+    r = a.acquire("owner", timeout_s=0.0)
+    ino_before = p.stat().st_ino
+    a.release(r)
+    assert p.exists()
+    assert p.stat().st_ino == ino_before
+    assert p.stat().st_size == 0
+    assert GPULeaseAuthority.audit(p)["verdict"] == "free"
+    a2 = GPULeaseAuthority(p, proc=FakeProc())
+    r2 = a2.acquire("next", timeout_s=0.0)
+    assert r2.generation == 1  # released record is gone: fresh generation
+    a2.release(r2)

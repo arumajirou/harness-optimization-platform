@@ -28,9 +28,17 @@ Base: origin/main `a46bac6d9d2965a5df8f32bc0430c0bdd7463ca1` (隔離 worktree /m
 - audit 実装修正: 0 バイト file (生 flock) を corrupt-record と誤判定 → 空=レコードなし に修正 + 回帰テスト。
 - 証跡文書: GPU_LEASE_AUDIT.md (実測 lock テーブル: gpu_0.lock=stale-record-live-holder、delegated-slot=record-without-holder、dedicated gpu.lock=holder-without-record)、GPU_LEASE_MIGRATION.md (単一 authority 設計、本番移行 BLOCKED 根拠)、GATEWAY_RECOVERY.md (ProtectSystem=strict×uv cache 読み取り专用 → os error 30 ×5 → burst cap。修復候选 B 推奨、未適用=承認ゲート)。
 - 検証: full pytest exit 0 / ruff pass / mypy pass (12 files) / gitleaks 0+0。保護スタック (Basalt 3094837:19214、GPU ~97%) 無干渉を確認。
+## Judge Round 2 + 修復サイクル2 (2027-01-01、本コミット)
+- Judge Round 2 (別セッション読み取り専用、HEAD 7dffa3c): **PASS_WITH_FINDINGS — P0/P1 ゼロ**。Round 1 Major-1 真修復確認済み。残: Minor 5 (未修復再指摘 Minor-3 + 新規 N1-N4)。rr-judge-output3.txt。
+- 修復サイクル2 (TDD RED 3 確認 → GREEN 61/61):
+  - **N2**: `_default_holder_probe` の /proc stat field-22 パースを純関数 `_parse_starttime` に抽出 + 直接テスト 2 件 (合成データ + 実 self pid の pid-reuse 形状)。
+  - **N3**: `GPULeaseAuthority.release` の unlink → **truncate** (保持中ハンドル経由、inode 保持) — flock-on-unlinked-file 競合窓を閉じる + テスト 1 件 (inode 一致 + audit free + 再取得)。
+  - **Minor-3 (再指摘)**: RECOVERY_STATE_MACHINE.md の「retry budget で制限」誇張を訂正 — RetryBudget は独立 loopguard、state machine 未配線を明記。
+  - **N1**: TEST_REPORT.md 47→61 tests + coverage map (authority 11 + cycle-2 3) 更新。
+  - **N4**: GATEWAY_RECOVERY.md port 記述訂正 (提案 config は 2026-08 作成・現行は既に 18471、パス記載)。GPU_LEASE_MIGRATION.md release 表現も truncate に同期。
 ## 未実行・ゲート待ち (正直記録)
 - GPU 実機テスト/ベンチ (§7 GPU, §8): NOT_RUN — 承認ゲート。
 - Router/llama-swap 本体への lease 組み込み、client 設定の自動修復適用、auditd 導入: 承認ゲート対象 (候補のみ)。
 - GPU lease 本番移行 (Basalt/loto-harness ロック設計変更): BLOCKED — 公式実装確認 + GPU モデル停止を伴う (保護スタック無停止必須)。Gateway unit 編集/restart: 承認ゲート (候选 diff のみ)。
 - 実機 service 再起動: 禁止 (正常稼働中モデル保護 — 調査中 19214 で 192K identity 稼働、VRAM 15.1GB)。
-- 独立 Judge: Round 1 完了 (PASS_WITH_FINDINGS)。修復後 Round 2 を別セッションで実施予定 (mission §11/§12)。
+- 独立 Judge: Round 1 PASS_WITH_FINDINGS (Major 1 + Minor 7) → 修復サイクル1 (8d6b4a7)。Round 2 PASS_WITH_FINDINGS (P0/P1 ゼロ、Minor 5) → 修復サイクル2 (本コミット)。Round 3 (再 judge) を修復後に別セッションで実施。

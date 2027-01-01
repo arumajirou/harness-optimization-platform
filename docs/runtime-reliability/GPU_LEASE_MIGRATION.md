@@ -6,7 +6,7 @@
 2. **JSON レコード = 識別メタデータ**: {owner, pid, start_time, boot_id, expires_at, generation, acquired_at}。audit / stale 検出 / heartbeat 用にのみ参照。
 3. **generation**: 同一 boot 内のレコード continuation（+1）、前 boot レコードは generation 1 に再開（boot 跨ぎの generation 誤継続防止）。
 4. **矛盾時 fail-closed**: レコードが「生存・未期限の holder」を主張するのに flock が取得可能 = レコード虚偽（pid reuse 疑い）→ `PidReusedError`。schema 不正 → `LeaseCorruptError`。`owner` キーなしの legacy/foreign レコード（loto-harness 形式）は informational として無視し、acquire が上書き。
-5. **owner 束縛**: heartbeat / release は現行レコードの owner+pid（+generation）一致のみ許可。他人のレコードへの操作は拒否。release = owner 一致時の unlink + flock 解放（ロックファイルの「削除による修復」は禁止 — 正常解放経路のみ）。
+5. **owner 束縛**: heartbeat / release は現行レコードの owner+pid（+generation）一致のみ許可。他人のレコードへの操作は拒否。release = 保持中ハンドルでレコードを truncate（inode 保持・unlink 競合窓を閉じる — judge round-2 N3）し、close 時に flock 解放（ロックファイルの「削除による修復」は禁止 — 正常解放経路のみ）。
 6. **recovery race**: flock 取得の原子的性により単一 winner のみ成立（テストで race-a 単独 winner を確認）。crash（handle close のみ）後は flock 解放済み → 現行 boot のレコードから generation 継続で再取得。
 7. **audit(path)（読み取り専用）**: レコード vs /proc/locks（dev major:minor hex / inode dec 実測書式）を突合。判定: free / holder-without-record / record-without-holder / consistent / stale-record-live-holder / corrupt-record。
 

@@ -7,7 +7,7 @@
 2. `scripts/harness/run_gateway.sh` は `exec uv run --extra harness loto-harness serve` → uv は キャッシュ `~/.cache/uv` に書き込む必要がある。
 3. sandbox により `/home/az/.cache/uv` が読み取り専用 → journal 実測（10:02:14 / 10:02:19 / 10:02:24、計 5 回）:
    `error: Could not acquire lock` / `Caused by: Read-only file system (os error 30) at path "/home/az/.cache/uv/.tmpXXXX"` → exit 2 → burst cap → failed。
-4. 副次所見（同一 unit）: (a) WorkingDirectory / EnvironmentFile / ExecStart 引数が旧 worktree パス（実在確認済み）を指す; (b) unit 注释は port 17200 が beellama_manager と競合と指摘、提案 config（PROPOSED_GATEWAY_CONFIG.yaml）は port を 18471 へ変更予定 — unit 自体は port を設定していない。
+4. 副次所見（同一 unit）: (a) WorkingDirectory / EnvironmentFile / ExecStart 引数が旧 worktree パス（実在確認済み）を指す; (b) unit 注释は port 17200 が beellama_manager と競合と指摘。提案 config は 2026-08 に作成されており（`artifacts/harness/runtime-enable-resume/20260805-003151/PROPOSED_GATEWAY_CONFIG.yaml`、`port: 18471`）、現行 `gateway.yaml` は 2026-08-05 時点で既に 18471 — port 変更は本 mission の変更ではない（judge round-2 N4 で訂正）。unit 自体は port を設定していない。
 
 ## 修復候选（提示のみ・未適用）
 **承認ゲート: unit 編集・サービス restart は未実行（無承認の systemd restart 禁止）。他健康サービス（beellama_manager 等）も無停止。**
