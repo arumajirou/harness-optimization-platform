@@ -81,18 +81,16 @@ CHECKPOINT.md（v1.0→cycle 2→R3 節）、RUN_LOG.md（var/）。復旧: work
 
 ## PR #69 autonomous repair — current acceptance state
 
-Status: PARTIALLY_VERIFIED normal fast-forward push and remote readback completed; automatic PR CI passed for the final implementation head. Final independent Judge: P0/P1 none; P2 residuals recorded. Initial SHA: `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`; local branch remains `design/remediation-20270101`; remote branch target is `feat/runtime-reliability-20270101`.
+Status: PARTIALLY_VERIFIED overall (confirmed repairs, final Judge, authorized push, remote readback and automatic CI verified; repository-wide lint/type and production integration limitations remain). Final Judge: P0/P1 none; P2 residuals recorded. Initial SHA: `ca502f3f7ce06d6d8b05b06b963732fe9d748bee`; local branch remains `design/remediation-20270101`; remote branch is `feat/runtime-reliability-20270101`.
 
-All 33 inline PR review comments were read, plus three additional independent findings (switch authorization replay/wiring and forged heartbeat token). Findings are recorded in `FINDINGS_REGISTER.csv`. Confirmed implementation defects received regression tests and RED/GREEN evidence. Fixed denominator is 42 tasks (six phase tasks plus 36 findings); 34 currently count as VERIFIED. Evidence task statuses are in `TASK_DAG.json`.
+All 33 inline PR review comments were read, plus three independent Judge findings (unload/release race, switch authorization replay/wiring, forged heartbeat token). Findings are recorded in `FINDINGS_REGISTER.csv`. Confirmed implementation defects received regression tests and RED/GREEN evidence. Fixed denominator is 42 tasks (six phase tasks plus 36 findings); 35 currently count as VERIFIED. Evidence task statuses are in `TASK_DAG.json`.
 
 Latest full CPU suite: 1409 passed, 5 skipped, 3 warnings, exit 0, 109.29 s. Changed-scope Ruff/mypy pass. Repo-wide Ruff fails on 215 repository findings; repo-wide mypy fails on 112 errors in 19 files. Gitleaks changed scopes clean; dependency audit unavailable. GPU/CUDA NOT_RUN.
 
 Runtime integration is not established: the modules are tested library code with no verified OpenCode, Hermes, Basalt/router, or production auth call path. llama-swap upstream [PR #949](https://github.com/mostlygeek/llama-swap/pull/949) addresses a stop/start process race; it does not provide GPU lease ownership, full model identity, Basalt load confirmation, or local wiring. No production configuration was modified.
 
-Before delivery: record final Judge result; inspect exact changed-file scope; commit only authorized feature work; verify ancestry and push normally (no force); read back remote head, PR head, and automatic CI run IDs. No review thread is to be resolved without evidence.
+Delivery completed by normal fast-forward only. Final implementation and evidence head `b8a84cc5a0e20ea2eaf1f5060a4749498f8995e0` is read back on PR #69; local branch name is preserved; no review threads were resolved.
 
-Repair commit: `d0d782a85621469c101f70ad48a662229a2a50e1`. The required local branch name is preserved. Remote push and automatic PR checks remain pending.
 
-Automatic PR CI run `53154182366` for head `fe2e6b07475e10c96c129da581dbab0102d29e04` completed successfully: test job `164599956743` and oss-contract job `164599956466`.
 
-Final implementation/evidence head before this DAG status refresh: `e6a9b20cf500d2daf077ee4fa5099e3a8583131b`; automatic CI run `53154507609` passed (test `164600968225`, oss-contract `164600967940`). This final evidence-only update will receive its own automatic CI run.
+Automatic PR CI run `53154507609` passed for prior evidence head `e6a9b20cf500d2daf077ee4fa5099e3a8583131b`; final implementation/evidence head `b8a84cc5a0e20ea2eaf1f5060a4749498f8995e0` passed automatic CI run `53154793932` (test `164601871366`, oss-contract `164601871609`).
