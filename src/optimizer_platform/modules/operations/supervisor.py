@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -64,6 +65,30 @@ def _pid_alive(pid: object) -> bool:
         return False
 
 
+def validate_graph(tasks: dict[str, Task]) -> None:
+    """§5.2: reject cycles and unknown deps before any task starts."""
+    unknown = {d for t in tasks.values() for d in t.deps if d not in tasks}
+    if unknown:
+        raise SupervisorError(f"unknown dependencies: {sorted(unknown)}")
+    indeg = {tid: 0 for tid in tasks}
+    for t in tasks.values():
+        for d in t.deps:
+            indeg[t.task_id] += 1
+    queue = [tid for tid, n in indeg.items() if n == 0]
+    seen = 0
+    while queue:
+        tid = queue.pop()
+        seen += 1
+        for t in tasks.values():
+            if tid in t.deps:
+                indeg[t.task_id] -= 1
+                if indeg[t.task_id] == 0:
+                    queue.append(t.task_id)
+    if seen != len(tasks):
+        cyclic = sorted(tid for tid, n in indeg.items() if n > 0)
+        raise SupervisorError(f"task graph has a cycle involving: {cyclic}")
+
+
 @dataclass
 class Supervisor:
     checkpoint_path: Path
@@ -76,6 +101,10 @@ class Supervisor:
     manifest_sha256: str = ""
     graph_sha256: str = ""
     repo_sha: str = ""
+    failure_signature: str = ""
+    approval_state: str = ""
+    events_path: Path | None = None
+    run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     started_at: float = field(default_factory=time.time)
     _idle_sweeps: int = 0
     goal: GoalRun = field(default_factory=lambda: GoalRun(
@@ -92,6 +121,10 @@ class Supervisor:
                    "manifest_sha256": self.manifest_sha256, "graph_sha256": self.graph_sha256,
                    "repo_sha": self.repo_sha, "completed": sorted(self.completed),
                    "blocked": self.blocked, "idle_sweeps": self._idle_sweeps,
+                   "denominator": len(self.tasks),
+                   "failure_signature": self.failure_signature,
+                   "approval_state": self.approval_state,
+                   "run_id": self.run_id,
                    "max_wall_time_s": self.max_wall_time_s,
                    "goal": {"turns": self.goal.turns, "no_progress": self.goal.no_progress,
                             "recoveries": self.goal.recoveries},
@@ -117,6 +150,9 @@ class Supervisor:
                   max_wall_time_s=float(data.get("max_wall_time_s", 14400.0)))
         sup.manifest_sha256, sup.graph_sha256, sup.repo_sha = (str(data.get(k, "")) for k in
                                                                ("manifest_sha256", "graph_sha256", "repo_sha"))
+        sup.failure_signature = str(data.get("failure_signature", ""))
+        sup.approval_state = str(data.get("approval_state", ""))
+        sup.run_id = str(data.get("run_id", sup.run_id))
         g = data.get("goal", {})
         sup.goal.turns, sup.goal.no_progress = int(g.get("turns", 0)), int(g.get("no_progress", 0))
         sup.goal.recoveries = int(g.get("recoveries", 0))
@@ -134,12 +170,35 @@ class Supervisor:
                 raise SupervisorError(f"completed ids absent from task graph: {sorted(unknown)}")
             if _graph_hash(tasks) != sup.graph_sha256:
                 raise SupervisorError("task graph differs from checkpoint")
+            denom = data.get("denominator")
+            if denom is not None and int(denom) != len(tasks):
+                raise SupervisorError(f"denominator changed: {denom} != {len(tasks)}")
+            validate_graph(tasks)
         return sup
 
     def ready_tasks(self) -> list[Task]:
         return [t for t in self.tasks.values()
                 if t.task_id not in self.completed and not t.approval
                 and all(d in self.completed for d in t.deps)]
+
+    def remaining_task_ids(self) -> list[str]:
+        return [tid for tid in self.tasks if tid not in self.completed]
+
+    def _emit(self, event: str, task_id: str = "", **extra: object) -> None:
+        """§4 structured control-path event; only written when events_path is set."""
+        if self.events_path is None:
+            return
+        rec = {"event": event, "run_id": self.run_id, "task_id": task_id,
+               "session_id": f"session-{task_id}" if task_id else "",
+               "request_id": uuid.uuid4().hex, "model_id": "", "provider_id": "",
+               "finish_reason": "", "tool_status": "", "exit_code": None,
+               "timeout": False, "cancellation": self.stop_flag.exists(),
+               "context_compaction": False,
+               "remaining_tasks": len(self.remaining_task_ids()),
+               "checkpoint_id": self.graph_sha256}
+        rec.update(extra)
+        with self.events_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, sort_keys=True) + "\n")
 
     def status(self) -> dict:
         return {"turns": self.goal.turns, "no_progress": self.goal.no_progress,
@@ -167,6 +226,7 @@ def bind_tasks(manifest: dict, run_dir: Path) -> dict[str, Task]:
         tasks[tid] = Task(task_id=tid, deps=tuple(e.get("deps", ())), criteria=criteria, executor=ex,
                           command=e.get("command"), approval=e.get("approval"),
                           max_retries=int(e.get("max_retries", 2)))
+    validate_graph(tasks)
     return tasks
 
 
@@ -267,33 +327,46 @@ async def _run_task(sup: Supervisor, task: Task) -> bool:
 
 async def run_async(sup: Supervisor) -> str:
     """Dependency-aware async loop; failed tasks isolated; cooperative stop."""
+    if sup.tasks:
+        validate_graph(sup.tasks)
+
+    def stop(reason: str) -> str:
+        sup._emit("run_stopped", reason=reason)
+        return reason
+
     while True:
         if sup.stop_flag.exists():
             sup.stop_flag.unlink()
-            return "STOP_REQUESTED"
+            return stop("STOP_REQUESTED")
         if time.time() - sup.started_at > sup.max_wall_time_s:
-            return "STOP_WALL_TIME"
+            return stop("STOP_WALL_TIME")
         if sup.goal.turns >= sup.goal.max_turns:
-            return "STOP_BUDGET"
+            return stop("STOP_BUDGET")
         ready = [t for t in sup.ready_tasks() if t.retries < t.max_retries]
         if not ready:
             if not [tid for tid in sup.tasks if tid not in sup.completed]:
-                return "STOP_COMPLETE"
+                return stop("STOP_COMPLETE")
             sup._idle_sweeps += 1
             if sup._idle_sweeps >= sup.goal.max_no_progress:
-                return "STOP_STAGNATION"
+                return stop("STOP_STAGNATION")
             await asyncio.sleep(0.2)
             continue
         sup._idle_sweeps = 0
+        for t in ready:
+            sup._emit("task_started", task_id=t.task_id, tool_status="running")
         results = await asyncio.gather(*(_run_task(sup, t) for t in ready))
         for task, ok in zip(ready, results, strict=True):
             sup.goal.turns += 1
             if ok:
                 sup.completed.add(task.task_id)
                 sup.goal.no_progress = 0
+                sup._emit("task_verified", task_id=task.task_id, tool_status="completed",
+                          finish_reason="OK", exit_code=0)
             else:
                 task.retries += 1
                 task.failed_isolated = True  # §9 isolated, never global stagnation
+                sup._emit("task_failed", task_id=task.task_id, tool_status="failed",
+                          finish_reason="ERROR", exit_code=1)
         sup.save()
 
 

@@ -24,6 +24,7 @@ class Decision(str, Enum):
     COMPLETE = "COMPLETE"
     STOP_BUDGET = "STOP_BUDGET"
     STOP_NO_PROGRESS = "STOP_NO_PROGRESS"
+    STOP_CANCELLED = "STOP_CANCELLED"
     ASK_PERMISSION = "ASK_PERMISSION"
 
 
@@ -38,6 +39,9 @@ class TurnOutcome:
     progressed: bool
     failed: bool = False
     needs_permission: bool = False
+    # §5.1 structured termination contract.  Provider metadata that is not
+    # mapped stays UNKNOWN; stop reasons are never guessed from body text.
+    finish_reason: str = "UNKNOWN"
 
 
 @dataclass
@@ -51,6 +55,7 @@ class GoalRun:
     no_progress: int = 0
     recoveries: int = 0
     recovering: bool = False
+    last_finish_reason: str = "UNKNOWN"
     history: list[tuple[int, Decision, tuple[str, ...]]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -68,6 +73,7 @@ class GoalRun:
     def record_turn(self, outcome: TurnOutcome, agent_says_done: bool = False) -> Decision:
         # agent_says_done is recorded for the log only; it never completes a run.
         self.turns += 1
+        self.last_finish_reason = outcome.finish_reason
         decision = self._decide(outcome)
         self.history.append((self.turns, decision, self.unmet()))
         return decision
@@ -75,6 +81,8 @@ class GoalRun:
     def _decide(self, outcome: TurnOutcome) -> Decision:
         if outcome.needs_permission:
             return Decision.ASK_PERMISSION
+        if outcome.finish_reason == "CANCELLED":
+            return Decision.STOP_CANCELLED
         if not self.unmet():
             return Decision.COMPLETE
         if self.turns >= self.max_turns:
@@ -120,6 +128,10 @@ PERMISSION_MARKER = "NEED_PERMISSION:"
 def make_turn(
     send: Callable[[str], str],
     snapshot: Callable[[], str],
+    ledger: object | None = None,
+    operation: str = "",
+    scope: str = "",
+    target_sha: str = "",
 ) -> Callable[[str], TurnOutcome]:
     """Adapt one agent session into a turn for drive().
 
@@ -127,6 +139,8 @@ def make_turn(
     snapshot: returns a fingerprint of the work state (e.g. the repository's git status and HEAD).
     Progress is the change of that fingerprint.  The reply text never counts as progress.
     A failed send is reported as a failed turn so that drive() retries instead of stopping.
+    When a ledger is given, permission decisions come from the ledger (operation+scope+sha,
+    §5.1) and body-text markers are ignored.
     """
 
     def turn(prompt: str) -> TurnOutcome:
@@ -134,10 +148,18 @@ def make_turn(
         try:
             reply = send(prompt)
         except Exception:  # noqa: BLE001 - any transport failure is a retryable turn
-            return TurnOutcome(progressed=False, failed=True)
+            return TurnOutcome(progressed=False, failed=True, finish_reason="TRANSPORT_ERROR")
+        finish_reason = "UNKNOWN"
+        if isinstance(reply, dict):
+            finish_reason = str(reply.get("finish_reason", "UNKNOWN"))
+        if ledger is not None:
+            needs_permission = not ledger.authorized(operation, scope, target_sha)  # type: ignore[attr-defined]
+        else:
+            needs_permission = False  # §3: body text alone never decides approval
         return TurnOutcome(
             progressed=snapshot() != before,
-            needs_permission=PERMISSION_MARKER in reply,
+            needs_permission=needs_permission,
+            finish_reason=finish_reason,
         )
 
     return turn
