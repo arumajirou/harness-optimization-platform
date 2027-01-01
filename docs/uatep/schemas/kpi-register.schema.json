@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kpi-register.schema.json",
+  "title": "UTEP KPI register",
+  "type": "object",
+  "required": ["kpis"],
+  "properties": {
+    "kpis": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["kpi_id", "name", "target", "baseline", "actual", "measurement_method", "sample_count", "verification_status"],
+        "properties": {
+          "kpi_id": {"type": "string", "pattern": "^UTEP-KPI-[0-9]{2}$"},
+          "name": {"type": "string"},
+          "target": {"type": ["string", "number"]},
+          "baseline": {"type": ["string", "number", "null"]},
+          "actual": {"type": ["string", "number", "null"], "description": "measured value only; never a target"},
+          "measurement_method": {"type": "string"},
+          "sample_count": {"type": ["integer", "null"], "minimum": 0},
+          "verification_status": {"enum": ["NOT_RUN", "PARTIALLY_VERIFIED", "VERIFIED", "FAILED"]},
+          "historical_note": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}
