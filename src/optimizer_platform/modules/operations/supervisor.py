@@ -348,6 +348,8 @@ def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str,
     specs = cand.get("providers") or {}
     if isinstance(specs, list) or not specs:
         specs = {str(i): {} for i in cand.get("candidates", [])} if isinstance(cand.get("candidates"), list) else specs
+    if not isinstance(specs, dict):
+        return False
     for spec in specs.values():
         if not isinstance(spec, dict):
             return False
@@ -362,23 +364,36 @@ def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str,
     return True
 
 
-def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65536) -> bool:
+def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65536,
+                        *, cwd=None, cwd_allowlist=()) -> bool:
     """RP-03/A-03: argv-only (shell=False), sanitized env, killpg on timeout,
     R04: output drained through a bounded pump (memory cap enforced DURING the
     read, not after), whole process group reaped.  Invalid commands are refused
-    even when bind was bypassed."""
+    even when bind was bypassed.
+
+    RP-03 residual: when ``cwd_allowlist`` is given, the child cwd is pinned to
+    an allowlisted directory (resolved, so traversal/symlinks cannot escape);
+    a missing or disallowed cwd is refused before spawn."""
     import subprocess
     import threading
     try:
         argv = _validate_command(command)
     except SupervisorError:
         return False
+    if cwd_allowlist:
+        if cwd is None:
+            return False
+        resolved = Path(cwd).resolve()
+        if not any(resolved == root or root in resolved.parents
+                   for root in (Path(a).resolve() for a in cwd_allowlist)):
+            return False
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"}
     if os.environ.get("PYTHONPATH"):
         env["PYTHONPATH"] = os.environ["PYTHONPATH"]
     try:
         proc = subprocess.Popen(argv, shell=False, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, env=env, start_new_session=True)
+                                stderr=subprocess.PIPE, env=env, start_new_session=True,
+                                cwd=cwd)
     except (OSError, ValueError):
         return False
 
@@ -455,7 +470,10 @@ async def _run_task(sup: Supervisor, task: Task) -> tuple[bool, object]:
             ok = resp.exit_code == 0 and not resp.timeout and not resp.cancellation
             return (ok and all(c() for c in task.criteria)), resp
         if task.command:
-            ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s)
+            # RP-03 residual: pin the child cwd to the allowlisted run_dir/repo_root
+            ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s,
+                                         cwd=sup.run_dir,
+                                         cwd_allowlist=(sup.run_dir, sup.repo_root))
             return (ok and all(c() for c in task.criteria)), WorkerResponse(
                 exit_code=0 if ok else 1, finish_reason="OK" if ok else "ERROR")
         crit = all(c() for c in task.criteria)
