@@ -15,6 +15,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _DYNAMIC_RE = re.compile(r"import_module\(\s*['\"]([\w.]+)['\"]")
+_SECURITY_TOKENS = ("security", "auth", "secret")
+
+
+class GraphError(RuntimeError):
+    """Raised when the dependency graph cannot be built (fail closed)."""
 
 
 @dataclass
@@ -50,7 +55,10 @@ def build_graph(repo: Path) -> Graph:
         rel = tf.relative_to(repo).as_posix()
         all_tests.append(rel)
         mods: set[str] = set()
-        tree = ast.parse(tf.read_text())
+        try:
+            tree = ast.parse(tf.read_text())
+        except SyntaxError as exc:  # invalid graph → fail closed
+            raise GraphError(f"cannot parse {rel}: {exc}") from exc
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module:
                 base = _resolve(repo, node.module)
@@ -80,6 +88,45 @@ def build_graph(repo: Path) -> Graph:
         for m in mods:
             m2t.setdefault(m, set()).add(rel)
     return Graph(test_to_modules=t2m, module_to_tests=m2t, unresolvable=unres, all_tests=tuple(all_tests))
+
+
+def apply_policy(graph: Graph, selection: Selection, changed_paths: list[str]) -> Selection:
+    """Safety rules layered on top of raw selection (never narrows it)."""
+    tests = set(selection.tests)
+    reasons = [selection.reason]
+    level = selection.level
+    escalated = selection.escalated
+
+    changed_lower = [p.lower() for p in changed_paths]
+    if any(any(tok in p for tok in _SECURITY_TOKENS) for p in changed_lower):
+        for t in graph.all_tests:
+            if any(tok in t.lower() for tok in _SECURITY_TOKENS):
+                tests.add(t)
+        reasons.append("security change → mandatory security tests")
+
+    if any(p == "uv.lock" or p.endswith(".lock") for p in changed_paths):
+        for t in graph.all_tests:
+            if t.startswith("tests/contract/") or t.startswith("tests/integration/"):
+                tests.add(t)
+        reasons.append("dependency lock change → contract/integration checks")
+
+    if any(p.endswith("pyproject.toml") for p in changed_paths):
+        escalated = True
+        level = max(level, 3)
+        tests = set(graph.all_tests)
+        reasons.append("test-configuration change → full suite")
+    elif any(p.endswith("Makefile") or p.startswith(".github/") for p in changed_paths):
+        for t in graph.all_tests:
+            if t.startswith("tests/contract/"):
+                tests.add(t)
+        reasons.append("configuration change → integration checks")
+
+    return Selection(
+        tests=sorted(tests),
+        level=level,
+        escalated=escalated,
+        reason="; ".join(reasons),
+    )
 
 
 def select_for_changes(graph: Graph, changed_paths: list[str]) -> Selection:

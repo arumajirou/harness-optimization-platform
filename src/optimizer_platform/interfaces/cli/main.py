@@ -204,6 +204,10 @@ def build_parser() -> argparse.ArgumentParser:
     vc_chk.add_argument("--selection", nargs="*", default=[])
     vc_chk.add_argument("--expect", default=None, choices=_vc_statuses)
     vc_chk.add_argument("--cache-dir", type=Path, default=None)
+    st = sub.add_parser("select-tests", help="incremental test selection (P04)")
+    st.add_argument("--repo", type=Path, required=True)
+    st.add_argument("--changed", nargs="+", required=True)
+    st.add_argument("--evidence", type=Path, default=None)
     for _rt_parser in rt_sub.choices.values():
         _rt_parser.add_argument("--config", required=True, help="runtime JSON config path")
     return parser
@@ -697,6 +701,47 @@ def _verify_cache_from_args(args: Any) -> int:
     return 0
 
 
+def _select_tests_from_args(args: Any) -> int:
+    """CLI adapter for incremental selection: graph → selection → policy → evidence."""
+    import hashlib
+    import json
+
+    from optimizer_platform.modules.operations.test_selection import (
+        GraphError,
+        apply_policy,
+        build_graph,
+        select_for_changes,
+    )
+
+    repo: Path = args.repo.resolve()
+    try:
+        graph = build_graph(repo)
+    except GraphError as exc:
+        print(f"fail-closed: {exc}")
+        return 2
+    selection = apply_policy(graph, select_for_changes(graph, args.changed), args.changed)
+    fingerprint = hashlib.sha256(
+        json.dumps(selection.tests, sort_keys=True).encode()
+    ).hexdigest()
+    print(f"level={selection.level} escalated={selection.escalated} tests={len(selection.tests)}")
+    print(f"reason: {selection.reason}")
+    if args.evidence:
+        args.evidence.write_text(
+            json.dumps(
+                {
+                    "changed": args.changed,
+                    "tests": selection.tests,
+                    "level": selection.level,
+                    "escalated": selection.escalated,
+                    "reason": selection.reason,
+                    "selection_fingerprint": fingerprint,
+                },
+                indent=2,
+            )
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "benchmark":
@@ -775,6 +820,8 @@ def main(argv: list[str] | None = None) -> int:
         return _runtime(args)
     if args.command == "verify-cache":
         return _verify_cache_from_args(args)
+    if args.command == "select-tests":
+        return _select_tests_from_args(args)
 
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = SqliteStore(args.db)
