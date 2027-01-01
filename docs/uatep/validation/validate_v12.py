@@ -79,6 +79,27 @@ def check_findings(path: Path) -> list[str]:
     return errs
 
 
+def check_reconciliation(root: Path) -> list[str]:
+    """Judge N-01: checkpoint table statuses must agree with TASK_DAG.json."""
+    import re
+
+    errs: list[str] = []
+    cp = root / "CHECKPOINT_V12.md"
+    dag_path = root / "TASK_DAG.json"
+    if not cp.exists() or not dag_path.exists():
+        return errs
+    try:
+        statuses = {t["id"]: t.get("status") for t in json.loads(dag_path.read_text(encoding="utf-8")).get("tasks", [])}
+    except json.JSONDecodeError:
+        return ["TASK_DAG.json malformed (reconciliation skipped)"]
+    text = cp.read_text(encoding="utf-8")
+    for match in re.finditer(r"^\|\s*(T-V12-\d+)\b[^|]*\|\s*([^|]+?)\s*\|", text, re.M):
+        tid, cp_status = match.group(1), match.group(2).strip().casefold()
+        if tid in statuses and str(statuses[tid]).casefold() != cp_status:
+            errs.append(f"checkpoint/DAG reconciliation mismatch: {tid} checkpoint={cp_status} dag={statuses[tid]}")
+    return errs
+
+
 def validate(root: Path = ROOT) -> list[str]:
     errs: list[str] = []
     dag = root / "TASK_DAG.json"
@@ -98,6 +119,7 @@ def validate(root: Path = ROOT) -> list[str]:
         if not (root / name).exists():
             errs.append(f"{name} missing")
     errs.extend(check_findings(root / "FINDINGS_REGISTER.csv"))
+    errs.extend(check_reconciliation(root))
     return errs
 
 
@@ -123,6 +145,9 @@ def selftest() -> int:
         ("bad_severity", lambda p: p.joinpath("FINDINGS_REGISTER.csv").write_text(
             "finding_id,severity,area,status,note\nF-1,P9,x,open,y\n"), "bad severity"),
         ("malformed_json", lambda p: p.joinpath("TASK_DAG.json").write_text("{not json"), "malformed"),
+        ("dag_checkpoint_mismatch", lambda p: p.joinpath("TASK_DAG.json").write_text(json.dumps({
+            "tasks": [{"id": t["id"], "deps": t.get("deps", []), "status": "pending"}
+                      for t in json.loads(p.joinpath("TASK_DAG.json").read_text())["tasks"]]})), "reconciliation"),
     ]
     failures = 0
     for name, mutate, expect in cases:

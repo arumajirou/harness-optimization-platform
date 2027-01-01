@@ -74,5 +74,7 @@ class ToolProber:
             )
         except (subprocess.TimeoutExpired, OSError):
             return None
-        lines = (proc.stdout or proc.stderr or "").strip().splitlines()
+        if proc.returncode != 0:
+            return None
+        lines = (proc.stdout or "").strip().splitlines()
         return lines[0].strip() if lines else None

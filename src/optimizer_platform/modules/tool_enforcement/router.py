@@ -23,6 +23,10 @@ class CategoryPolicy:
 
     @classmethod
     def from_mapping(cls, spec: dict) -> "CategoryPolicy":
+        for field_name in ("preferred", "fallback", "denied"):
+            value = spec.get(field_name, ())
+            if not isinstance(value, (list, tuple)):
+                raise ValueError(f"category field {field_name!r} must be a list")
         return cls(
             preferred=tuple(spec.get("preferred", ())),
             fallback=tuple(spec.get("fallback", ())),
@@ -58,6 +62,7 @@ class RouteDecision:
     policy_version: str
     probed: tuple[str, ...]
     used_fallback: bool
+    chosen_path: str = ""
 
 
 class CommandRouter:
@@ -71,26 +76,29 @@ class CommandRouter:
             raise RouterError(f"unknown category: {category}")
         probed: list[str] = []
 
-        def first_available(names: tuple[str, ...]) -> str | None:
+        def first_available(names: tuple[str, ...]) -> tuple[str, str] | None:
             for name in names:
-                if name in spec.denied:
+                if name in spec.denied or name in probed:
                     continue
                 probed.append(name)
-                if self._prober.probe(name).found:
-                    return name
+                result = self._prober.probe(name)
+                if result.found:
+                    return name, result.path or ""
             return None
 
-        chosen = first_available(spec.preferred)
+        hit = first_available(spec.preferred)
         used_fallback = False
-        if chosen is None:
-            chosen = first_available(spec.fallback)
-            used_fallback = chosen is not None
-        if chosen is None:
+        if hit is None:
+            hit = first_available(spec.fallback)
+            used_fallback = hit is not None
+        if hit is None:
             raise RouterError(f"no available tool for category: {category}")
+        chosen, chosen_path = hit
         return RouteDecision(
             category=category,
             chosen=chosen,
             policy_version=self._policy.version,
             probed=tuple(probed),
             used_fallback=used_fallback,
+            chosen_path=chosen_path,
         )

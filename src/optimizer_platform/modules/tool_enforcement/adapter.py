@@ -71,7 +71,8 @@ class RuntimeAdapter:
             self._store.record(
                 decision=RouteDecision(
                     category=f"tool:{name}",
-                    chosen=probe.path,
+                    chosen=name,
+                    chosen_path=probe.path or "",
                     policy_version=decision.policy_version,
                     probed=(probe.path,),
                     used_fallback=False,
