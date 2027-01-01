@@ -1,0 +1,5 @@
+finding_id,severity,area,status,note
+F-V12-01,P2,independent-review,open,INDEPENDENT_REVIEW_BLOCKED: no genuinely separate reviewer identity available in this environment; author cannot self-accept (mission §3.1/§11)
+F-V12-02,P2,opencode-verification,blocked,OpenCode binary ABSENT (v1.1 TOOL_INVENTORY) — live enforcement path unverifiable; remains blocker per mission §8
+F-V12-03,P3,gpu-benchmarks,not_run,GPU benchmarks prepared-but-not-run pending explicit approval gate (mission §1.2/§9)
+F-V12-04,P3,merge-base,recorded,feature branch based on origin/main a46bac6 + docs import d28cabf instead of merging stale 07e51aa tree (3-way conflicts in pyproject/supervisor/experience_memory); rationale in BINDING_MATRIX.md header

@@ -1,0 +1,17 @@
+{
+  "mission": "UATEP-V12-20270101",
+  "baseline": {"branch": "docs/uatep-spec-20270101", "commit": "07e51aa2cad61d74e7089ac1faa731be2879b5d2", "main": "a46bac6d9d2965a5df8f32bc0430c0bdd7463ca1"},
+  "feature_branch": "feat/uatep-v12-autonomous-acceptance",
+  "tasks": [
+    {"id": "T-V12-00", "desc": "Phase 0/1/2 baseline+judge prep+binding", "deps": [], "status": "done", "owner": "author-agent"},
+    {"id": "T-V12-01", "desc": "Tool Capability Registry + prober (TDD)", "deps": ["T-V12-00"], "status": "in_progress", "owner": "author-agent"},
+    {"id": "T-V12-02", "desc": "Command Router + audit record (TDD)", "deps": ["T-V12-01"], "status": "pending", "owner": "author-agent"},
+    {"id": "T-V12-03", "desc": "Evidence emission sha256-bound JSONL (TDD)", "deps": ["T-V12-02"], "status": "pending", "owner": "author-agent"},
+    {"id": "T-V12-04", "desc": "Security tests: PATH spoofing, symlink, arg injection on router/registry", "deps": ["T-V12-02"], "status": "pending", "owner": "author-agent"},
+    {"id": "T-V12-05", "desc": "Validator v1.2 adversarial checks", "deps": ["T-V12-00"], "status": "pending", "owner": "author-agent"},
+    {"id": "T-V12-06", "desc": "CPU benchmark: router dispatch latency (p50/p95)", "deps": ["T-V12-02"], "status": "pending", "owner": "author-agent"},
+    {"id": "T-V12-07", "desc": "Independent review + Final Acceptance", "deps": ["T-V12-01", "T-V12-02", "T-V12-03", "T-V12-04", "T-V12-05", "T-V12-06"], "status": "blocked", "owner": "independent-reviewer", "note": "INDEPENDENT_REVIEW_BLOCKED: no separate reviewer identity available in this environment"},
+    {"id": "T-V12-08", "desc": "GPU benchmarks", "deps": [], "status": "not_run", "note": "approval gate required"},
+    {"id": "T-V12-09", "desc": "OpenCode live enforcement verification", "deps": [], "status": "blocked", "note": "binary ABSENT (v1.1 TOOL_INVENTORY)"}
+  ]
+}
