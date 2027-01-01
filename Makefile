@@ -10,7 +10,7 @@ PY := uv run --extra dev python
 RUNNER := $(PY) scripts/quality/run_step.py
 MKDIR := mkdir -p $(QUALITY_DIR)
 
-.PHONY: doctor test test-incremental lint typecheck security check evidence fingerprints lock unlock lock-status all diagnose git-sync
+.PHONY: doctor test test-incremental lint typecheck security check evidence fingerprints lock unlock lock-run lock-status all diagnose git-sync
 
 doctor:
 	@$(MKDIR) && $(RUNNER) --step doctor --evidence-dir $(QUALITY_DIR) --timeout 120 -- bash scripts/quality/doctor.sh
@@ -45,6 +45,12 @@ unlock:
 
 lock-status:
 	@$(PY) scripts/quality/writer_lock.py status --name $(NAME) --lock-dir $(LOCK_DIR)
+
+# Lock-scoped execution: the owner process stays alive for the whole CMD, so the
+# lock cannot outlive into a dead owner while the operation runs (P3.2-03).
+# Plain `lock` alone does NOT scope an operation — use lock-run for mutual exclusion.
+lock-run:
+	@$(PY) scripts/quality/writer_lock.py run --name $(NAME) --lock-dir $(LOCK_DIR) --timeout $(or $(LOCK_TIMEOUT),30) --cmd-timeout $(or $(CMD_TIMEOUT),600) -- $(CMD)
 
 all:
 	@$(MKDIR) && $(PY) scripts/quality/check.py --evidence-dir $(QUALITY_DIR)

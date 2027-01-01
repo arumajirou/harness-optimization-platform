@@ -18,6 +18,7 @@ Phase 3.1 fail-closed contract (see tests/unit/scripts/test_quality_orchestratio
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -62,6 +63,12 @@ def security_tools_available() -> dict:
     }
 
 
+def missing_security_tools(avail: dict) -> list:
+    """Security tools required by wired steps but unavailable (mock-friendly probe)."""
+    needed = set(SECURITY_STEP_TOOL.values())
+    return sorted(t for t in needed if not avail.get(t))
+
+
 def decide_verdict(new_failures: list, not_run: list) -> str:
     if new_failures:
         return "FAIL"
@@ -97,6 +104,23 @@ def _installed_version(package: str) -> str | None:
         return importlib.metadata.version(package)
     except importlib.metadata.PackageNotFoundError:
         return None
+
+
+def _exception_metadata_failures(e) -> list:
+    """P3.2-05: exception must carry valid, ordered, non-expired ISO review metadata."""
+    if not isinstance(e, dict) or any(not e.get(f) for f in ALLOW_FIELDS):
+        return [(f"pip_audit: invalid allowlist metadata "
+                 f"(required: {','.join(ALLOW_FIELDS)})")]
+    try:
+        reviewed = datetime.date.fromisoformat(e["reviewed_at"])
+        reassess = datetime.date.fromisoformat(e["reassess_by"])
+    except ValueError:
+        return [f"pip_audit: invalid ISO date in exception {e.get('id')}"]
+    if reviewed > reassess:
+        return [f"pip_audit: reviewed_at after reassess_by for {e['id']}"]
+    if reassess < datetime.date.today():
+        return [f"pip_audit: exception {e['id']} expired (reassess_by {reassess})"]
+    return []
 
 
 def analyze_step(name: str, result: dict, ev: Path, baseline: dict):
@@ -172,9 +196,7 @@ def analyze_step(name: str, result: dict, ev: Path, baseline: dict):
         entries = baseline.get("pip_audit_allow", [])
         fails: list = []
         for e in entries:
-            if not isinstance(e, dict) or any(not e.get(f) for f in ALLOW_FIELDS):
-                fails.append("pip_audit: invalid allowlist metadata "
-                             f"(required: {','.join(ALLOW_FIELDS)})")
+            fails.extend(_exception_metadata_failures(e))
         allow = {e.get("id"): e for e in entries if isinstance(e, dict)}
         count = 0
         for dep in deps:
@@ -185,10 +207,19 @@ def analyze_step(name: str, result: dict, ev: Path, baseline: dict):
                     fails.append(f"pip_audit: unreviewed vuln {vid} "
                                  f"({dep.get('name')} {dep.get('version')})")
                     continue
+                e = allow[vid]
+                # Full vulnerability identity: GHSA + package + version + dependency path.
+                if e.get("package") != dep.get("name"):
+                    fails.append(f"pip_audit: GHSA {vid} allowed for package "
+                                 f"{e.get('package')} but found on {dep.get('name')}")
+                path = str(e.get("path", ""))
+                if not path or e.get("package") not in path:
+                    fails.append(f"pip_audit: exception {vid} dependency path "
+                                 f"does not mention package {e.get('package')}")
                 inst = _installed_version(dep.get("name", ""))
-                if inst is None or inst != allow[vid].get("version"):
+                if inst is None or inst != e.get("version"):
                     fails.append(f"pip_audit: exception stale for {vid} "
-                                 f"(recorded {allow[vid].get('version')}, installed {inst}); "
+                                 f"(recorded {e.get('version')}, installed {inst}); "
                                  "reassessment required")
         if fails:
             return "valid_findings", fails, None
@@ -213,9 +244,10 @@ def main() -> int:
     summary: dict = {"steps": {}, "new_failures": [], "existing_debt": {}, "not_run": [],
                      "verdict": None}
     avail = security_tools_available()
+    missing = set(missing_security_tools(avail))
     for name, cmd in STEPS.items():
         tool = SECURITY_STEP_TOOL.get(name)
-        if tool is not None and not avail[tool]:
+        if tool is not None and tool in missing:
             summary["steps"][name] = {"exit_code": None, "classification": "tool_unavailable"}
             summary["not_run"].append(tool)
             continue

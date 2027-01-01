@@ -23,6 +23,8 @@ import argparse
 import hashlib
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 from datetime import UTC, datetime
@@ -190,7 +192,74 @@ def status(name: str, lock_dir: Path) -> int:
     return 0
 
 
+def run_scoped(name: str, lock_dir: Path, timeout: float, cmd_timeout: float | None,
+               cmd: list, record: bool) -> int:
+    """P3.2-03: acquire, run the protected command in-process (owner stays alive
+    for the whole operation), then release. Signals and cmd timeouts release too."""
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        print("run_scoped: command required after --", file=sys.stderr)
+        return 2
+    rc = acquire(name, lock_dir, timeout, record, None)
+    if rc != 0:
+        return rc
+
+    def _on_signal(signum, frame):
+        raise SystemExit(143 if signum == signal.SIGTERM else 130)
+
+    old_term = signal.signal(signal.SIGTERM, _on_signal)
+    old_int = signal.signal(signal.SIGINT, _on_signal)
+    try:
+        if cmd_timeout:
+            try:
+                proc = subprocess.run(cmd, timeout=cmd_timeout, check=False)
+                rc = proc.returncode
+            except subprocess.TimeoutExpired:
+                rc = 124
+        else:
+            rc = subprocess.run(cmd, check=False).returncode
+        return rc
+    finally:
+        signal.signal(signal.SIGTERM, old_term)
+        signal.signal(signal.SIGINT, old_int)
+        release(name, lock_dir, record)
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "run":
+        # Manual parse: argparse REMAINDER would swallow option-like tokens.
+        argv = sys.argv[2:]
+        name = None
+        lock_dir = None
+        timeout = 5.0
+        cmd_timeout = None
+        record = False
+        cmd = []
+        i = 0
+        while i < len(argv):
+            a = argv[i]
+            if a == "--":
+                cmd = argv[i + 1:]
+                break
+            if a == "--name" and i + 1 < len(argv):
+                name = argv[i + 1]
+            elif a == "--lock-dir" and i + 1 < len(argv):
+                lock_dir = Path(argv[i + 1])
+            elif a == "--timeout" and i + 1 < len(argv):
+                timeout = float(argv[i + 1])
+            elif a == "--cmd-timeout" and i + 1 < len(argv):
+                cmd_timeout = float(argv[i + 1])
+            elif a == "--record":
+                record = True
+            else:
+                print(f"run: unknown argument {a}", file=sys.stderr)
+                return 2
+            i += 2
+        if not name or lock_dir is None:
+            print("run: --name and --lock-dir required", file=sys.stderr)
+            return 2
+        return run_scoped(name, lock_dir, timeout, cmd_timeout, cmd, record)
     ap = argparse.ArgumentParser()
     ap.add_argument("op", choices=["acquire", "release", "status"])
     ap.add_argument("--name", required=True)

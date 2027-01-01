@@ -20,6 +20,8 @@ dev = [
     "pip-audit==2.8.0",
     "semgrep==1.190.0",
     "pre-commit==4.0.1",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
 ]
 optuna = ["optuna==5.1.0"]
 opik = ["opik==2.5.16"]

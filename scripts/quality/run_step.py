@@ -13,16 +13,54 @@ import argparse
 import datetime
 import hashlib
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 MAX_JOBS = 8
+GRACE_S = 3.0  # bounded grace between SIGTERM and SIGKILL to a process group
 
 
 def utcnow() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat()
+
+
+def _terminate_group(proc: subprocess.Popen, pgid: int) -> None:
+    """P3.2-06: terminate the owned process group; SIGKILL only within bounded grace."""
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=GRACE_S)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+
+
+def _count_group(pgid: int) -> int:
+    """Bounded scan of /proc for processes still in the given process group."""
+    deadline = time.monotonic() + 1.0
+    while True:
+        n = 0
+        for p in Path("/proc").iterdir():
+            if not p.name.isdigit():
+                continue
+            try:
+                fields = p.joinpath("stat").read_text().rsplit(")", 1)[1].split()
+                if int(fields[2]) == pgid:
+                    n += 1
+            except (OSError, IndexError, ValueError):
+                continue
+        if n == 0 or time.monotonic() >= deadline:
+            return n
+        time.sleep(0.1)
 
 
 def main() -> int:
@@ -46,17 +84,22 @@ def main() -> int:
     t0 = time.monotonic()
     exit_code: int
     classification: str
+    pgid = 0
+    descendants = 0
     try:
         with open(log_path, "w", encoding="utf-8", errors="replace") as log:
             log.write(f"# step={args.step} start_utc={start} cmd={' '.join(cmd)} timeout_s={args.timeout}\n")
             log.flush()
+            proc = subprocess.Popen(cmd, cwd=str(Path.cwd()), stdout=log,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+            pgid = os.getpgid(proc.pid)
             try:
-                proc = subprocess.run(cmd, cwd=str(Path.cwd()), stdout=log,
-                                      stderr=subprocess.STDOUT, timeout=args.timeout,
-                                      check=False)
+                proc.wait(timeout=args.timeout)
                 exit_code = proc.returncode
             except subprocess.TimeoutExpired:
                 exit_code = 124
+                _terminate_group(proc, pgid)
+            descendants = _count_group(pgid)
             log.write(f"# end_utc={utcnow()} exit_code={exit_code}\n")
     except OSError as exc:
         print(f"run_step: cannot start command: {exc}", file=sys.stderr)
@@ -81,6 +124,8 @@ def main() -> int:
         "log": str(log_path),
         "log_sha256": log_sha,
         "classification": classification,
+        "process_group": pgid,
+        "descendants_remaining": descendants,
     }
     result_path.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     print(f"[run_step] {args.step}: {classification} exit={exit_code} {duration}s log={log_path.name}")
