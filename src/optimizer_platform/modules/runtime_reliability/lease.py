@@ -1,14 +1,19 @@
 """C3 — GPU Lease Manager: atomic, owner-bound, fail-closed. PID alone never
-identifies a process (start time + boot id are part of the record)."""
+identifies a process (start time + boot id are part of the record).
+
+Phase 2 adds GPULeaseAuthority: the Single GPU Lease Authority — kernel flock
+exclusivity (source of truth, dies with the holder) plus a JSON record for
+identity metadata (owner, generation, heartbeat)."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Protocol
 
 
 class LeaseError(Exception):
@@ -34,6 +39,8 @@ class LeaseRecord:
     start_time: str
     boot_id: str
     expires_at: float
+    generation: int = 0
+    acquired_at: float | None = None
 
 
 class ProcInfo(Protocol):
@@ -148,3 +155,190 @@ class GPULeaseManager:
             return LeaseRecord(**d)
         except (json.JSONDecodeError, TypeError) as exc:
             raise LeaseCorruptError(f"lock file unreadable: {exc}") from exc
+
+
+class GPULeaseAuthority:
+    """Single GPU Lease Authority: kernel flock exclusivity + JSON record.
+
+    The flock (not the record) is the source of truth for exclusivity: it is
+    kernel-held, released automatically when the holder process dies, and
+    cannot go stale. The record carries identity metadata (owner, generation,
+    heartbeat) for audit and stale detection. Divergence between record and
+    flock fails closed (PidReusedError / LeaseError)."""
+
+    def __init__(
+        self,
+        path: Path,
+        proc: ProcInfo,
+        ttl_s: float = 300.0,
+        clock: Callable[[], float] = time.time,
+        holder_probe: Callable[[LeaseRecord], bool] | None = None,
+    ):
+        self.path = Path(path)
+        self.proc = proc
+        self.ttl_s = ttl_s
+        self.clock = clock
+        self.holder_probe = holder_probe or _default_holder_probe
+        self._handle: IO[str] | None = None
+
+    def acquire(self, owner: str, timeout_s: float = 30.0, poll_s: float = 0.05) -> LeaseRecord:
+        if self._handle is not None:
+            raise LeaseError("authority already holds a handle; release first")
+        deadline = self.clock() + timeout_s
+        fh = self.path.open("a+", encoding="utf-8")
+        while True:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if self.clock() >= deadline:
+                    fh.close()
+                    raise LeaseHeldError(f"lease held by another process: {self.path}")
+                time.sleep(poll_s)
+        self._handle = fh
+        try:
+            now = self.clock()
+            rec = self._read_lenient()
+            # contradiction guard: record claims a live unexpired holder, yet the
+            # flock was free for us -> record lies; fail closed (pid-reuse risk).
+            if rec is not None and rec.expires_at > now and self.holder_probe(rec):
+                raise PidReusedError(
+                    "record claims a live holder while flock was acquirable; fail-closed"
+                )
+            gen = (
+                rec.generation + 1
+                if rec is not None and rec.boot_id == self._boot() and rec.generation
+                else 1
+            )
+            new = LeaseRecord(
+                owner, os.getpid(), self.proc.start, self._boot(),
+                now + self.ttl_s, generation=gen, acquired_at=now,
+            )
+            self._write_record(new)
+            return new
+        except BaseException:
+            self._close()
+            raise
+
+    def heartbeat(self, rec: LeaseRecord) -> LeaseRecord:
+        if self._handle is None:
+            raise LeaseError("no authority handle; acquire first")
+        cur = self._read_lenient()
+        if (
+            cur is None
+            or cur.owner != rec.owner
+            or cur.pid != rec.pid
+            or cur.generation != rec.generation
+        ):
+            raise LeaseError("heartbeat refused: record ownership/generation mismatch")
+        new = LeaseRecord(
+            rec.owner, rec.pid, rec.start_time, rec.boot_id,
+            self.clock() + self.ttl_s, generation=rec.generation, acquired_at=rec.acquired_at,
+        )
+        self._write_record(new)
+        return new
+
+    def release(self, rec: LeaseRecord) -> None:
+        if self._handle is None:
+            raise LeaseError("no authority handle; release requires acquire")
+        cur = self._read_lenient()
+        if cur is None or cur.owner != rec.owner or cur.pid != rec.pid:
+            raise LeaseError("release refused: not the current record owner (fail-closed)")
+        try:
+            self.path.unlink(missing_ok=True)
+        finally:
+            self._close()
+
+    # audit (read-only) ---------------------------------------------------
+    @staticmethod
+    def audit(path: Path) -> dict[str, object]:
+        """Cross-check the on-disk record against the live /proc/locks holder.
+
+        Verdicts: free | holder-without-record | record-without-holder |
+        consistent | stale-record-live-holder | corrupt-record."""
+        path = Path(path)
+        record: dict[str, object] | None = None
+        corrupt = False
+        if path.exists():
+            try:
+                raw = path.read_text()
+            except OSError:
+                raw = ""
+            if raw.strip():
+                try:
+                    d = json.loads(raw)
+                    if isinstance(d, dict):
+                        record = d
+                    else:
+                        corrupt = True
+                except json.JSONDecodeError:
+                    corrupt = True
+            # empty/whitespace-only file = no record (e.g. raw-flock lock files)
+        holder_pid: int | None = None
+        try:
+            st = path.stat()
+            want = (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino)
+            for line in Path("/proc/locks").read_text().splitlines():
+                f = line.split()
+                if len(f) < 6:
+                    continue
+                try:
+                    maj, mnr, ino = f[5].split(":")
+                    if (int(maj, 16), int(mnr, 16), int(ino)) == want:
+                        holder_pid = int(f[4])
+                        break
+                except (ValueError, IndexError):
+                    continue
+        except OSError:
+            pass
+        if corrupt:
+            verdict = "corrupt-record"
+        elif record is None and holder_pid is None:
+            verdict = "free"
+        elif record is None:
+            verdict = "holder-without-record"
+        elif holder_pid is None:
+            verdict = "record-without-holder"
+        elif record.get("pid") == holder_pid:
+            verdict = "consistent"
+        else:
+            verdict = "stale-record-live-holder"
+        return {"record": record, "holder_pid": holder_pid, "verdict": verdict}
+
+    # internals -----------------------------------------------------------
+    def _boot(self) -> str:
+        return getattr(self.proc, "boot_id", None) or getattr(self.proc, "boot", "")
+
+    def _read_lenient(self) -> LeaseRecord | None:
+        try:
+            raw = self.path.read_text()
+        except FileNotFoundError:
+            return None
+        if not raw.strip():
+            return None  # freshly created (a+) file: no record yet
+        try:
+            d = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise LeaseCorruptError(f"lease record unreadable: {exc}") from exc
+        if not isinstance(d, dict) or "owner" not in d:
+            return None  # legacy/foreign record (e.g. loto-harness released_at): informational
+        try:
+            return LeaseRecord(**d)
+        except TypeError as exc:
+            raise LeaseCorruptError(f"lease record schema invalid: {exc}") from exc
+
+    def _write_record(self, rec: LeaseRecord) -> None:
+        assert self._handle is not None
+        self._handle.seek(0)
+        self._handle.truncate()
+        self._handle.write(json.dumps(rec.__dict__, sort_keys=True))
+        self._handle.write("\n")
+        self._handle.flush()
+        os.fsync(self._handle.fileno())
+
+    def _close(self) -> None:
+        if self._handle is not None:
+            try:
+                self._handle.close()
+            finally:
+                self._handle = None

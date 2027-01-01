@@ -23,8 +23,14 @@ Base: origin/main `a46bac6d9d2965a5df8f32bc0430c0bdd7463ca1` (隔離 worktree /m
   - Minor-7: RUN_LOG の SHA256SUMS entry 数を訂正 (17→実測 15)。
   - Minor-8: heartbeat の現行 owner/pid 再検証 (所有者変化で拒否)、drain `waited_s` の契約を docstring に明記。
 - 検証 (修復後): target 47/47 exit 0 / full pytest exit 0 / ruff pass / mypy pass (12 files) / gitleaks 0×3 (exit 0)。
+## Phase 2/3 — Single GPU Lease Authority + Gateway 解析 (2027-01-01、本コミット)
+- **GPULeaseAuthority** (lease.py): flock=排他の真実源 + JSON レコード=識別メタデータ。generation (boot 内継続/跨ぎ 1 再開)、矛盾時 fail-closed (PidReusedError)、owner 束縛 heartbeat/release、recovery race 単一 winner、読み取り専用 audit() (レコード vs /proc/locks)。authority テスト 11 件 RED→GREEN、計 58/58。
+- audit 実装修正: 0 バイト file (生 flock) を corrupt-record と誤判定 → 空=レコードなし に修正 + 回帰テスト。
+- 証跡文書: GPU_LEASE_AUDIT.md (実測 lock テーブル: gpu_0.lock=stale-record-live-holder、delegated-slot=record-without-holder、dedicated gpu.lock=holder-without-record)、GPU_LEASE_MIGRATION.md (単一 authority 設計、本番移行 BLOCKED 根拠)、GATEWAY_RECOVERY.md (ProtectSystem=strict×uv cache 読み取り专用 → os error 30 ×5 → burst cap。修復候选 B 推奨、未適用=承認ゲート)。
+- 検証: full pytest exit 0 / ruff pass / mypy pass (12 files) / gitleaks 0+0。保護スタック (Basalt 3094837:19214、GPU ~97%) 無干渉を確認。
 ## 未実行・ゲート待ち (正直記録)
 - GPU 実機テスト/ベンチ (§7 GPU, §8): NOT_RUN — 承認ゲート。
 - Router/llama-swap 本体への lease 組み込み、client 設定の自動修復適用、auditd 導入: 承認ゲート対象 (候補のみ)。
+- GPU lease 本番移行 (Basalt/loto-harness ロック設計変更): BLOCKED — 公式実装確認 + GPU モデル停止を伴う (保護スタック無停止必須)。Gateway unit 編集/restart: 承認ゲート (候选 diff のみ)。
 - 実機 service 再起動: 禁止 (正常稼働中モデル保護 — 調査中 19214 で 192K identity 稼働、VRAM 15.1GB)。
 - 独立 Judge: Round 1 完了 (PASS_WITH_FINDINGS)。修復後 Round 2 を別セッションで実施予定 (mission §11/§12)。

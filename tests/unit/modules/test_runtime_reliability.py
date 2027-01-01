@@ -6,6 +6,8 @@ retry/circuit-breaker/loop detection, boot recovery, config drift, security (tra
 log injection), signal attribution.
 """
 import json
+import os
+import time
 
 import pytest
 
@@ -18,8 +20,10 @@ from optimizer_platform.modules.runtime_reliability.identity import (
     assert_identity_match,
 )
 from optimizer_platform.modules.runtime_reliability.lease import (
+    GPULeaseAuthority,
     GPULeaseManager,
     LeaseCorruptError,
+    LeaseError,
     LeaseHeldError,
     PidReusedError,
 )
@@ -704,3 +708,156 @@ def test_drain_anomaly_records_configured_timeout(tmp_path):
     assert reg.drain(5.0, clock=lambda: 0.0, anomaly_sink=seen.append) is False
     assert seen[0].waited_s == 5.0
     assert ActiveRequestRegistry.drain.__doc__ is not None
+
+
+# --- Phase 2: Single GPU Lease Authority (kernel flock + JSON record) -----
+
+
+def test_authority_mutual_exclusion_and_timeout(tmp_path):
+    p = tmp_path / "gpu.auth"
+    a1 = GPULeaseAuthority(p, proc=FakeProc())
+    r1 = a1.acquire("owner-1", timeout_s=0.0)
+    assert r1.generation == 1
+    a2 = GPULeaseAuthority(p, proc=FakeProc())
+    with pytest.raises(LeaseHeldError):
+        a2.acquire("owner-2", timeout_s=0.0)
+    a1.release(r1)
+    # after release the flock is gone: re-acquire succeeds, generation restarts
+    r2 = a2.acquire("owner-2", timeout_s=0.0)
+    assert r2.owner == "owner-2" and r2.generation == 1
+
+
+def test_authority_timeout_waits_then_fails(tmp_path):
+    p = tmp_path / "gpu.auth"
+    a1 = GPULeaseAuthority(p, proc=FakeProc())
+    a1.acquire("holder", timeout_s=0.0)
+    a2 = GPULeaseAuthority(p, proc=FakeProc())
+    with pytest.raises(LeaseHeldError):
+        a2.acquire("late", timeout_s=0.05, poll_s=0.01)
+
+
+def test_authority_legacy_stale_record_replaced(tmp_path):
+    # gpu_0.lock incident shape: released_at record from a previous boot on disk,
+    # no live holder at acquire time -> authority overwrites with its own record.
+    p = tmp_path / "gpu.auth"
+    p.write_text(json.dumps({"resource": "gpu:0", "pid": 2054019,
+                             "released_at": "2026-12-23T16:14:53+00:00"}))
+    a = GPULeaseAuthority(p, proc=FakeProc())
+    r = a.acquire("opencode", timeout_s=0.0)
+    assert r.generation == 1  # legacy record carries no generation
+    data = json.loads(p.read_text())
+    assert data["owner"] == "opencode" and data["pid"] == os.getpid()
+    a.release(r)
+
+
+def test_authority_generation_mismatch_rejects_heartbeat(tmp_path):
+    p = tmp_path / "gpu.auth"
+    a = GPULeaseAuthority(p, proc=FakeProc())
+    r = a.acquire("owner", timeout_s=0.0)
+    # tamper: another writer bumps generation on disk
+    d = json.loads(p.read_text())
+    d["generation"] = 99
+    p.write_text(json.dumps(d))
+    with pytest.raises(LeaseError):
+        a.heartbeat(r)
+    a.release(r)  # release checks owner/pid only -> still ours
+
+
+def test_authority_crash_then_reacquire(tmp_path):
+    # holder "crashes": close the flock handle WITHOUT release (record left behind)
+    p = tmp_path / "gpu.auth"
+    a1 = GPULeaseAuthority(p, proc=FakeProc())
+    a1.acquire("crashed", timeout_s=0.0)
+    a1._handle.close()  # simulate process death: flock released, record stale
+    a2 = GPULeaseAuthority(p, proc=FakeProc())
+    r2 = a2.acquire("recovery", timeout_s=0.0)  # default probe: boot mismatch -> gone
+    assert r2.owner == "recovery"
+    assert r2.generation == 2  # same-boot record continues the generation counter
+
+
+def test_authority_cross_boot_reacquire(tmp_path):
+    p = tmp_path / "gpu.auth"
+    a1 = GPULeaseAuthority(p, proc=FakeProc(boot="boot-1"))
+    a1.acquire("old-boot", timeout_s=0.0)
+    a1._handle.close()  # crash across reboot
+    a2 = GPULeaseAuthority(p, proc=FakeProc(boot="boot-2"))
+    r2 = a2.acquire("new-boot", timeout_s=0.0)
+    assert r2.generation == 1  # previous-boot record does not continue generation
+
+
+def test_authority_record_claims_live_holder_fail_closed(tmp_path):
+    p = tmp_path / "gpu.auth"
+    now = time.time()
+    p.write_text(json.dumps({"owner": "ghost", "pid": 424242, "start_time": "1",
+                             "boot_id": "boot-1", "expires_at": now + 100,
+                             "generation": 1}))
+    a = GPULeaseAuthority(p, proc=FakeProc(boot="boot-1"), holder_probe=lambda r: True)
+    with pytest.raises(PidReusedError):
+        a.acquire("thief", timeout_s=0.0)
+
+
+def test_authority_recovery_race_single_winner(tmp_path):
+    p = tmp_path / "gpu.auth"
+    a1 = GPULeaseAuthority(p, proc=FakeProc())
+    a1.acquire("crashed", timeout_s=0.0)
+    a1._handle.close()
+    winners = []
+    auths = []  # keep authorities (and their flock handles) alive across iterations
+    for name in ("race-a", "race-b"):
+        a = GPULeaseAuthority(p, proc=FakeProc())
+        auths.append(a)
+        try:
+            a.acquire(name, timeout_s=0.1, poll_s=0.01)
+            winners.append(name)
+        except LeaseHeldError:
+            pass
+    assert winners == ["race-a"]
+
+
+def test_authority_unknown_owner_release_and_heartbeat_rejected(tmp_path):
+    from dataclasses import replace
+
+    p = tmp_path / "gpu.auth"
+    a = GPULeaseAuthority(p, proc=FakeProc())
+    r = a.acquire("owner", timeout_s=0.0)
+    stranger = replace(r, owner="stranger")
+    with pytest.raises(LeaseError):
+        a.heartbeat(stranger)
+    with pytest.raises(LeaseError):
+        a.release(stranger)
+    # real owner still works after failed attempts
+    a.heartbeat(r)
+    a.release(r)
+
+
+def test_audit_stale_record_with_live_holder(tmp_path):
+    import fcntl
+
+    p = tmp_path / "gpu.auth"
+    now = time.time()
+    p.write_text(json.dumps({"owner": "ghost", "pid": 999999, "start_time": "1",
+                             "boot_id": "boot-1", "expires_at": now + 100,
+                             "generation": 1}))
+    fd = os.open(str(p), os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        report = GPULeaseAuthority.audit(p)
+        assert report["holder_pid"] == os.getpid()
+        assert report["verdict"] == "stale-record-live-holder"
+    finally:
+        os.close(fd)
+
+
+def test_audit_consistent_and_free(tmp_path):
+    p = tmp_path / "gpu.auth"
+    assert GPULeaseAuthority.audit(p)["verdict"] == "free"
+    # empty file (raw-flock style) with no holder is "free", not "corrupt"
+    p.write_text("")
+    assert GPULeaseAuthority.audit(p)["verdict"] == "free"
+    p.unlink()
+    a = GPULeaseAuthority(p, proc=FakeProc())
+    r = a.acquire("owner", timeout_s=0.0)
+    report = GPULeaseAuthority.audit(p)
+    assert report["verdict"] == "consistent"
+    assert report["holder_pid"] == os.getpid()
+    a.release(r)
