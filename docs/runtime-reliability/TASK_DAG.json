@@ -267,7 +267,7 @@
         "phase": "finding",
         "name": "Incomplete boot sequence could report READY",
         "status": "VERIFIED",
-        "commit_sha": "UNCOMMITTED; base 99d6b935616aa7bb2a7bdee2ca20314cb6bf5e43",
+        "commit_sha": "5f47f723fc2ba49d2093bbbc0a133a3dba0242dc",
         "test_command": "PYTHONPATH=src python -m pytest tests/unit/modules/test_runtime_reliability.py -q",
         "test_exit_code": 0,
         "evidence_path": "docs/runtime-reliability/TEST_REPORT.md",
