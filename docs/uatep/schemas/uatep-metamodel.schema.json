@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "uatep-metamodel.schema.json",
+  "title": "UTEP canonical metamodel",
+  "type": "object",
+  "required": ["registry_snapshot", "decision_traces", "execution_results", "evidence_chain", "benchmarks"],
+  "properties": {
+    "registry_snapshot": {
+      "type": "object",
+      "required": ["registry_hash", "tools"],
+      "properties": {
+        "registry_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "tools": {"type": "array", "items": {"$ref": "#/$defs/Tool"}}
+      }
+    },
+    "decision_traces": {"type": "array", "items": {"$ref": "#/$defs/DecisionTrace"}},
+    "execution_results": {"type": "array", "items": {"$ref": "#/$defs/ExecutionResult"}},
+    "evidence_chain": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seq", "prev_hash", "record_hash"],
+        "properties": {
+          "seq": {"type": "integer", "minimum": 1},
+          "prev_hash": {"type": ["string", "null"], "pattern": "^([a-f0-9]{64})?$"},
+          "record_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        }
+      }
+    },
+    "benchmarks": {"type": "array", "items": {"$ref": "#/$defs/BenchmarkRecord"}}
+  },
+  "$defs": {
+    "Tool": {
+      "type": "object",
+      "required": ["tool_id", "name", "resolved_path", "version_status"],
+      "properties": {
+        "tool_id": {"type": "string"},
+        "name": {"type": "string"},
+        "resolved_path": {"type": "string", "pattern": "^/"},
+        "version": {"type": ["string", "null"]},
+        "version_status": {"enum": ["verified", "unverified"]},
+        "capabilities": {"type": "array", "items": {"$ref": "#/$defs/Capability"}},
+        "collision_flags": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "Capability": {
+      "type": "object",
+      "required": ["task_class", "probe_status"],
+      "properties": {
+        "task_class": {"type": "string"},
+        "probe_status": {"enum": ["verified", "unverified", "failed"]},
+        "probe_evidence_ref": {"type": ["string", "null"]},
+        "probe_output_hash": {"type": ["string", "null"], "pattern": "^([a-f0-9]{64})?$"}
+      }
+    },
+    "DecisionTrace": {
+      "type": "object",
+      "required": ["trace_id", "request_id", "registry_snapshot_hash", "selected_tool"],
+      "properties": {
+        "trace_id": {"type": "string"},
+        "request_id": {"type": "string"},
+        "registry_snapshot_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "candidates_considered": {"type": "array", "items": {"type": "string"}},
+        "selected_tool": {"type": "string"},
+        "fallback_reason": {"type": ["string", "null"]}
+      }
+    },
+    "ExecutionResult": {
+      "type": "object",
+      "required": ["session_id", "exit_code", "latency_ms", "output_hash"],
+      "properties": {
+        "session_id": {"type": "string"},
+        "exit_code": {"type": "integer"},
+        "latency_ms": {"type": "number", "minimum": 0},
+        "output_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "raw_output_path": {"type": ["string", "null"]},
+        "cache_hit": {"type": "boolean"}
+      }
+    },
+    "BenchmarkRecord": {
+      "type": "object",
+      "required": ["kpi_id", "repetitions", "median", "source_sha", "negative_control_result"],
+      "properties": {
+        "kpi_id": {"type": "string", "pattern": "^UTEP-KPI-[0-9]{2}$"},
+        "repetitions": {"type": "integer", "minimum": 3},
+        "median": {"type": "number"},
+        "variance": {"type": "number"},
+        "source_sha": {"type": "string"},
+        "negative_control_result": {"enum": ["pass", "fail", "not_run"]}
+      }
+    }
+  }
+}

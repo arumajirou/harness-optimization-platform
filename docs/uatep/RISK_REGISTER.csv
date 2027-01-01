@@ -1,0 +1,9 @@
+risk_id,title,likelihood,impact,severity,mitigation,owner_gate,status,related
+UTEP-RISK-01,opencode binary absent from baseline environment so OpenCode integration cannot be verified,high,medium,high,prerequisite task T-07; install requires approval; integration marked unverified until then,agent-integration,OPEN,UTEP-R-AG-01
+UTEP-RISK-02,Hermes/Codex hook mechanisms unverified against official docs in this mission,medium,high,high,Phase 5 research task; fail-closed adapters until verified,agent-integration,OPEN,UTEP-R-AG-01
+UTEP-RISK-03,spec package created on isolated worktree branch; canonical checkout left dirty by design (111 entries preserved),low,low,low,no action; documented in PHASE0_BASELINE,process,CLOSED,ADR_POLICY UTEP-ADR-04
+UTEP-RISK-04,Mermaid diagram rendering not machine-validated in this environment,medium,low,low,limitation recorded in CHECKPOINT; visual review at acceptance,docs,CLOSED,MDD_DESIGN_GUIDELINES
+UTEP-RISK-05,historical benchmarks (pytest 52.39s/14.15s; RTK 93.6%) mistaken for current results,medium,medium,medium,KPI register separates baseline/actual; historical labeled,quality,OPEN,KPI_SPECIFICATION
+UTEP-RISK-06,cache poisoning or stale-result serving after tool upgrade,low,high,high,version-bound keys + critical-class re-verification,execution,OPEN,F-04/TM-06
+UTEP-RISK-07,approval bypass enabling privileged execution,low,high,high,single-use hash-bound approvals + gate tests,security,OPEN,TM-09
+UTEP-RISK-08,local branch 43 commits behind remote causing spec base drift,medium,low,low,base SHA pinned in PHASE0_BASELINE; rebase decision at acceptance,process,OPEN,PHASE0

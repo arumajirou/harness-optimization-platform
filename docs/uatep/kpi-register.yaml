@@ -1,0 +1,84 @@
+# KPI register instance — validates against schemas/kpi-register.schema.json.
+# Targets are targets; actuals stay null until Phase 11 measurement (historical values labeled).
+kpis:
+  - kpi_id: UTEP-KPI-01
+    name: correct_tool_selection
+    target: ">=95%"
+    baseline: null
+    actual: null
+    measurement_method: sampled DecisionTraces vs registry preference table + expert review
+    sample_count: null
+    verification_status: NOT_RUN
+  - kpi_id: UTEP-KPI-02
+    name: execution_evidence_coverage
+    target: "100%"
+    baseline: null
+    actual: null
+    measurement_method: evidence-backed governed executions / total governed executions
+    sample_count: null
+    verification_status: NOT_RUN
+  - kpi_id: UTEP-KPI-03
+    name: duplicate_command_reduction
+    target: ">=80%"
+    baseline: null
+    actual: null
+    measurement_method: dedup hits / (hits + unique misses) over window
+    sample_count: null
+    verification_status: NOT_RUN
+  - kpi_id: UTEP-KPI-04
+    name: unnecessary_shell_calls
+    target: "-50%"
+    baseline: null
+    actual: null
+    measurement_method: shell-class calls before/after router adoption, paired workload
+    sample_count: null
+    verification_status: NOT_RUN
+  - kpi_id: UTEP-KPI-05
+    name: test_execution_time
+    target: "-50%"
+    baseline: null
+    actual: null
+    measurement_method: reproducible benchmark, >=3 reps, median, fixed SHA
+    sample_count: null
+    verification_status: NOT_RUN
+    historical_note: "historical only: 52.39s serial / 14.15s xdist-4 (~3.70x) — Phase 0 evidence, not reproduced"
+  - kpi_id: UTEP-KPI-06
+    name: eligible_cache_hit_rate
+    target: ">=80%"
+    baseline: null
+    actual: null
+    measurement_method: hits / eligible non-mutating executions
+    sample_count: null
+    verification_status: NOT_RUN
+  - kpi_id: UTEP-KPI-07
+    name: false_successful_verification
+    target: "0"
+    baseline: null
+    actual: null
+    measurement_method: independent re-verification of sampled PASS records incl. negative controls
+    sample_count: null
+    verification_status: NOT_RUN
+  - kpi_id: UTEP-KPI-08
+    name: unbounded_retries
+    target: "0"
+    baseline: null
+    actual: null
+    measurement_method: retry-budget violations in execution log
+    sample_count: null
+    verification_status: NOT_RUN
+  - kpi_id: UTEP-KPI-09
+    name: unapproved_privileged_execution
+    target: "0"
+    baseline: null
+    actual: null
+    measurement_method: approval-gate violations in audit log
+    sample_count: null
+    verification_status: NOT_RUN
+  - kpi_id: UTEP-KPI-10
+    name: requirements_traceability
+    target: "100%"
+    baseline: null
+    actual: null
+    measurement_method: validate_package.py RTM/ID/DAG checks
+    sample_count: null
+    verification_status: NOT_RUN
