@@ -67,14 +67,14 @@ def test_s01_long_running_mixed_simulation():
                 guard.admit(sid, _ident(pin_model))
             # background hammer: matching pin sometimes, mismatch sometimes
             model = pin_model if rnd % 2 == 0 else f"other-{rnd % 5}"
-            base = dict(
-                session_id=sid,
-                agent_id="agent",
-                model_id=model,
-                origin="background",
-                context_length_required=196608,
-                payload_fingerprint=f"fp-{rnd}",
-            )
+            base = {
+                "session_id": sid,
+                "agent_id": "agent",
+                "model_id": model,
+                "origin": "background",
+                "context_length_required": 196608,
+                "payload_fingerprint": f"fp-{rnd}",
+            }
             d1 = control.submit(RequestRecord(request_id=f"r-{rnd}-{s}", **base))
             d2 = control.submit(RequestRecord(request_id=f"r-{rnd}-{s}-dup", **base))
             if d1.kind is DecisionKind.ADMITTED:

@@ -59,7 +59,7 @@ class RecoveryStateMachine:
         return {"state": self.state}
 
     @classmethod
-    def from_state(cls, data: dict[str, Any]) -> "RecoveryStateMachine":
+    def from_state(cls, data: dict[str, Any]) -> RecoveryStateMachine:
         sm = cls()
         sm.state = data["state"]
         return sm

@@ -17,7 +17,12 @@ def test_t1_canonicalization():
         canonical_id,
     )
 
-    base = dict(weights="/w/Swift-Qwen4-35B-A3B-NVFP4.basalt", kv="int8", quant="nvfp4", engine_release="v0.12.0")
+    base = {
+        "weights": "/w/Swift-Qwen4-35B-A3B-NVFP4.basalt",
+        "kv": "int8",
+        "quant": "nvfp4",
+        "engine_release": "v0.12.0",
+    }
     t192 = IdentityTuple(adapters=(), max_context=196608, **base)
     t512 = IdentityTuple(adapters=(), max_context=524288, **base)
     # ctx difference -> different identity
@@ -140,7 +145,12 @@ def test_t7_adapter_identity():
         canonical_id,
     )
 
-    base = dict(weights="/w/NVFP4.basalt", kv="int8", quant="nvfp4", engine_release="v0.12.0")
+    base = {
+        "weights": "/w/NVFP4.basalt",
+        "kv": "int8",
+        "quant": "nvfp4",
+        "engine_release": "v0.12.0",
+    }
     plain = IdentityTuple(adapters=(), max_context=196608, **base)
     a06 = AdapterSpec(file="/a/h.gguf", scale=0.6)
     a10 = AdapterSpec(file="/a/h.gguf", scale=1.0)
@@ -156,7 +166,10 @@ def test_t7_adapter_identity():
 
 
 def test_t8_concurrent_switching():
-    from optimizer_platform.modules.remediation_design.switching import SwitchCoordinator, SwitchRequest
+    from optimizer_platform.modules.remediation_design.switching import (
+        SwitchCoordinator,
+        SwitchRequest,
+    )
 
     coord = SwitchCoordinator()
     reqs = [
@@ -179,7 +192,9 @@ def test_t8_concurrent_switching():
 
 
 def test_t9_request_queue():
-    from optimizer_platform.modules.remediation_design.switching import GuardedUnloadGate
+    from optimizer_platform.modules.remediation_design.switching import (
+        GuardedUnloadGate,
+    )
 
     gate = GuardedUnloadGate()
     gate.enter("r1")
@@ -204,8 +219,8 @@ def test_t10_lease_conflict():
 
     now = 100.0
     boot = "boot-1"
-    alive = lambda pid: True  # noqa: E731
-    dead = lambda pid: False  # noqa: E731
+    alive = lambda pid: True
+    dead = lambda pid: False
 
     rec = LeaseRecord(owner="alice", pid=10, start_time="s1", boot_id=boot, expires_at=200.0)
     # same owner within term -> renew
@@ -230,6 +245,7 @@ def test_t10_lease_conflict():
 def test_t11_readiness_identity():
     from optimizer_platform.modules.remediation_design.readiness_identity import (
         PublishIdentityMismatch,
+        ReadinessError,
         assert_publish_identity,
         require_ready,
         verify_ready,
@@ -239,7 +255,7 @@ def test_t11_readiness_identity():
     assert verify_ready(True, False) is False
     assert verify_ready(True, True) is True
     assert verify_ready(False, True) is False
-    with pytest.raises(Exception):
+    with pytest.raises(ReadinessError):
         require_ready(True, False, "health-only publish")
     # publish guard: served identity must equal requested canonical id
     assert_publish_identity("cid-1", "cid-1")
@@ -266,9 +282,9 @@ def test_t12_failed_switching_recovery():
 
 def test_t13_long_running_transitions():
     from optimizer_platform.modules.remediation_design.state_machine import (
+        STATES,
         IllegalTransition,
         RecoveryStateMachine,
-        STATES,
     )
 
     assert len(STATES) == 12

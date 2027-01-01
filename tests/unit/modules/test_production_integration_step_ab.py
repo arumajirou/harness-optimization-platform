@@ -17,7 +17,6 @@ import json
 
 import pytest
 
-
 LSLOCKS_SAMPLE = (
     "python          3243890  FLOCK        WRITE 0          0          0 "
     "/home/az/.local/state/dedicated-engine-validation/gpu.lock\n"
@@ -38,7 +37,9 @@ LEASE_RECORD_JSON = json.dumps({
 
 
 def test_a1_parse_lslocks_extracts_flock_holders():
-    from optimizer_platform.modules.production_integration.lease_monitor import parse_lslocks
+    from optimizer_platform.modules.production_integration.lease_monitor import (
+        parse_lslocks,
+    )
 
     holders = parse_lslocks(LSLOCKS_SAMPLE)
     assert len(holders) == 2
@@ -143,7 +144,9 @@ def test_a7_clean_state_reports_no_anomalies():
 
 
 def test_a8_monitor_is_read_only(tmp_path):
-    from optimizer_platform.modules.production_integration.lease_monitor import build_report
+    from optimizer_platform.modules.production_integration.lease_monitor import (
+        build_report,
+    )
 
     report = build_report(
         now=1000.0,
@@ -182,7 +185,10 @@ def _expected():
 
 
 def test_b1_detect_drift_reports_slot_mismatch():
-    from optimizer_platform.modules.production_integration.drift_fix import ClientConfig, detect_drift
+    from optimizer_platform.modules.production_integration.drift_fix import (
+        ClientConfig,
+        detect_drift,
+    )
 
     actual = [
         ClientConfig(
@@ -203,7 +209,10 @@ def test_b1_detect_drift_reports_slot_mismatch():
 
 
 def test_b2_detect_drift_reports_missing_slot():
-    from optimizer_platform.modules.production_integration.drift_fix import ClientConfig, detect_drift
+    from optimizer_platform.modules.production_integration.drift_fix import (
+        ClientConfig,
+        detect_drift,
+    )
 
     actual = [ClientConfig(client="opencode", slots={"default": "swift-harness-512k"})]
     findings = detect_drift(_expected()[:1], actual)
@@ -226,8 +235,8 @@ def test_b4_propose_fix_writes_backup_and_candidate_with_sha256(tmp_path):
     proposal = propose_fix(original, '{"default": "new"}', backup_dir=tmp_path / "backup")
     assert proposal.backup_path.exists()
     assert proposal.candidate_path.exists()
-    old_hash = hashlib.sha256('{"default": "old"}'.encode()).hexdigest()
-    new_hash = hashlib.sha256('{"default": "new"}'.encode()).hexdigest()
+    old_hash = hashlib.sha256(b'{"default": "old"}').hexdigest()
+    new_hash = hashlib.sha256(b'{"default": "new"}').hexdigest()
     assert proposal.original_sha256 == old_hash
     assert proposal.backup_sha256 == old_hash
     assert proposal.candidate_sha256 == new_hash

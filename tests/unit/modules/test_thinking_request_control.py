@@ -8,7 +8,6 @@ suppressed/deferred; foreground/unknown requests are always admitted
 import pytest
 
 from optimizer_platform.modules.thinking_request_control import (
-    AdmissionDecision,
     DecisionKind,
     PinnedIdentity,
     RequestControl,

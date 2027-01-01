@@ -47,3 +47,14 @@ Base: origin/main `a46bac6d9d2965a5df8f32bc0430c0bdd7463ca1` (隔離 worktree /m
 - GPU lease 本番移行 (Basalt/loto-harness ロック設計変更): BLOCKED — 公式実装確認 + GPU モデル停止を伴う (保護スタック無停止必須)。Gateway unit 編集/restart: 承認ゲート (候选 diff のみ)。
 - 実機 service 再起動: 禁止 (正常稼働中モデル保護 — 調査中 19214 で 192K identity 稼働、VRAM 15.1GB)。
 - 独立 Judge: Round 1 PASS_WITH_FINDINGS (Major 1 + Minor 7) → サイクル1 (8d6b4a7)。Round 2 PASS_WITH_FINDINGS (P0/P1 ゼロ、Minor 5) → サイクル2 (8fa9e36)。Round 3 PASS_WITH_FINDINGS (P0/P1 ゼロ・進行可) — 完了。
+
+## Universal LLM Runtime Final Recovery v3.1 (2027-01-01)
+- 対象: `7c6c01c6a22299905e3e5dff7fa27392dd883ad6` (親 `b02bec0453506f345a56908eaf2fe2dd3f9dda42`)。PR #69 は OPEN、remote head は `b02bec0`。このrun時点の判定は **PARTIALLY_VERIFIED**。
+- 親からの37ファイル (27 source + 10 tests) を再利用。Ruff所見19件を修正し、追加ファイルRuff pass、27 source files mypy pass。
+- CPU全テスト: 親 `b02bec0` = 1243 passed / 5 skipped / 3 warnings / 88.93s / exit 0。対象 `7c6c01c` 初回 = 1368 / 5 / 3 / 90.12s / exit 0、lint修正後 = 1368 / 5 / 3 / 102.20s / exit 0。対象は125件増、実行時間は測定2回で変動があるため製品runtimeの性能改善とは解釈しない。
+- Security: gitleaks source全体と追加10 test filesは0 findings。tests全体scanは既存の合成fixture 2箇所とpytest生成pycに3 findings (generic-api-key) を返した。実値はredactされ、追加37ファイルには該当なし。
+- WaitReady/RCA再検証: 旧 `doSwap` WaitReady長時間滞留とロード中health 200は別症状。readinessのhealth AND load-confirmed則はpure gateで、実router応答を読むadapterは未接続。llama-swap #949 はEnsureReadyをprocess run-loop内で直列化するstart/stop race修正で、上記2症状を単独では解決しない。
+- Integration: lease monitorは観測値の純評価でOS/GPUから採取しない。Readiness/Thinking/Independent Control Plane/lease monitorはbootstrap/interfacesの要求経路に未配線。switch authorizationは期限・一回消費がなく、Issue #60要件未達。OpenCodeではprocess 2件を観測したが、session一覧で対象Build/Planを特定できず、sessionを変更していない。
+- Hermes: `desktop-state --no-network` でmain 1 + named profiles 16、resolvable 17/17。静的解決のみでlive inference/livenessは未検証。
+- GPU安全ゲート: nvidia-smi読取でBasalt PID 3243928 が15138 MiB、GPU全体15186/16303 MiB使用。T-G2〜T-G10は **NOT_RUN**。モデル/adapter/driver/serviceの変更なし。
+- 新Independent Judge: **PARTIALLY_VERIFIED**、P1 findings 5。対象はreadiness実接続、llama-swap adapter欠如、lease monitor/Basalt統合欠如、one-time authorization欠如、control-plane/thinking production wiring欠如。GPUと本番切替は未実施。
