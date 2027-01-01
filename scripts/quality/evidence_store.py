@@ -1,7 +1,12 @@
-"""§7: verification evidence bound to (task_id, source_tree_hash, dep_hash,
-env_hash, command_hash, evidence hash).  Re-notifications with unchanged
-inputs replay the stored evidence instead of re-running; safety hooks stay
-enabled."""
+"""V5-03: verification evidence bound to a full identity.
+
+Schema v2 inputs must carry: repository, project_id, task_id, commit_sha,
+source_tree_hash, dirty_identity, dependency_hash, environment_hash,
+command_hash, policy_version.  Evidence must carry a real exit_code.
+Legacy (pre-v2) files are preserved but never auto-replayed as PASS; use
+load_legacy() for read-only inspection.  A top-level head that disagrees
+with a nested v4 head is a mismatch -> fail-closed (None).
+"""
 from __future__ import annotations
 
 import hashlib
@@ -9,37 +14,58 @@ import json
 import os
 from pathlib import Path
 
+IDENTITY_FIELDS = (
+    "repository", "project_id", "task_id", "commit_sha", "source_tree_hash",
+    "dirty_identity", "dependency_hash", "environment_hash", "command_hash",
+    "policy_version",
+)
+SCHEMA_VERSION = 2
+
+
+def validate_inputs(inputs: dict) -> None:
+    if not isinstance(inputs, dict):
+        raise TypeError("evidence inputs must be a dict")
+    missing = [f for f in IDENTITY_FIELDS if not str(inputs.get(f) or "").strip()]
+    if missing:
+        raise ValueError(f"evidence identity missing fields: {missing}")
+
+
+def validate_evidence(evidence: dict) -> None:
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("exit_code"), int):
+        raise TypeError("evidence requires a real integer exit_code")
+
 
 class EvidenceStore:
     def __init__(self, root: Path):
         self.root = Path(root)
 
     def _key(self, inputs: dict) -> str:
-        blob = json.dumps(inputs, sort_keys=True).encode()
-        return hashlib.sha256(blob).hexdigest()
+        return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
     @staticmethod
     def _passed(evidence: dict) -> bool:
-        if "rc" in evidence:
-            return evidence["rc"] == 0
-        if "exit_code" in evidence:
-            return evidence["exit_code"] == 0
-        if "status" in evidence:
-            return str(evidence["status"]) == "PASS"
-        return True
+        return isinstance(evidence, dict) and evidence.get("exit_code") == 0
 
     def record(self, inputs: dict, evidence: dict) -> dict:
-        key = self._key(inputs)
+        validate_inputs(inputs)
+        validate_evidence(evidence)
         self.root.mkdir(parents=True, exist_ok=True)
-        tmp = self.root / f"{key}.tmp"
-        payload = {"inputs": inputs, "evidence": evidence,
+        payload = {"schema_version": SCHEMA_VERSION, "inputs": inputs,
+                   "evidence": evidence,
                    "status": "PASS" if self._passed(evidence) else "FAIL",
-                   "evidence_hash": hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()}
+                   "exit_code": evidence["exit_code"],
+                   "evidence_hash": hashlib.sha256(
+                       json.dumps(evidence, sort_keys=True).encode()).hexdigest()}
+        tmp = self.root / f"{self._key(inputs)}.tmp"
         tmp.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp, self.root / f"{key}.json")
+        os.replace(tmp, self.root / f"{self._key(inputs)}.json")
         return evidence
 
     def replay(self, inputs: dict) -> dict | None:
+        try:
+            validate_inputs(inputs)
+        except (ValueError, TypeError):
+            return None
         f = self.root / f"{self._key(inputs)}.json"
         if not f.exists():
             return None
@@ -47,24 +73,52 @@ class EvidenceStore:
             payload = json.loads(f.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             return None  # corrupt evidence is never PASS
-        # F04: verify input identity and evidence hash before reuse.
+        if payload.get("schema_version") != SCHEMA_VERSION:
+            return None  # legacy records are never auto-replayed
         if payload.get("inputs") != inputs:
             return None
-        if payload.get("status") != "PASS" or not self._passed(payload.get("evidence", {})):
-            return None  # failed evidence is never replayed as PASS
-        evidence = payload.get("evidence")
-        if not isinstance(evidence, dict):
+        if payload.get("status") != "PASS" or payload.get("exit_code") != 0:
             return None
-        recomputed = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
-        if payload.get("evidence_hash") != recomputed:
-            return None  # tampered/corrupt evidence
+        evidence = payload.get("evidence")
+        if not isinstance(evidence, dict) or not self._passed(evidence):
+            return None
+        if payload.get("evidence_hash") != hashlib.sha256(
+                json.dumps(evidence, sort_keys=True).encode()).hexdigest():
+            return None  # tampered / corrupt
         return evidence
 
     def verify_or_replay(self, inputs: dict, runner) -> dict:
-        """R07: duplicate hook notification with unchanged inputs replays the
-        stored evidence and runs the verification 0 times; changed inputs run
-        and record."""
         stored = self.replay(inputs)
         if stored is not None:
             return stored
-        return self.record(inputs, runner())
+        evidence = runner()
+        validate_evidence(evidence)
+        return self.record(inputs, evidence)
+
+    @staticmethod
+    def load_legacy(path: Path) -> dict | None:
+        """Read-only legacy (v3/v4) inspection. Never a PASS verdict.
+
+        Returns the parsed record annotated with ``legacy_head`` only when
+        top-level and nested heads agree (or only one exists) and the
+        evidence hash matches.  Mismatched heads -> None (fail-closed).
+        """
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        top = data.get("head")
+        nested = data.get("v4", {}).get("head") if isinstance(data.get("v4"), dict) else None
+        if top and nested and top != nested:
+            return None
+        evidence = data.get("evidence")
+        if (isinstance(evidence, dict) and data.get("evidence_hash") is not None
+                and data["evidence_hash"] != hashlib.sha256(
+                    json.dumps(evidence, sort_keys=True).encode()).hexdigest()):
+            return None
+        out = dict(data)
+        out["legacy"] = True
+        out["legacy_head"] = top or nested
+        return out

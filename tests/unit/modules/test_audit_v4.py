@@ -159,11 +159,20 @@ def test_f03_concurrent_writer_violation_zero(tmp_path):
 
 
 # ---------------------------------------------------------------- F04
+def _v2_inputs(**over):
+    base = {"repository": "r", "project_id": "hopt", "task_id": "T1",
+            "commit_sha": "sha1", "source_tree_hash": "s1", "dirty_identity": "clean",
+            "dependency_hash": "d1", "environment_hash": "e1",
+            "command_hash": "c1", "policy_version": "v5"}
+    base.update(over)
+    return base
+
+
 def test_f04_corrupt_and_failed_evidence_never_pass(tmp_path):
     store = EvidenceStore(tmp_path / "ev")
-    inputs = {"head": "sha1", "changed": ["a.py"]}
-    store.record(inputs, {"rc": 0, "ok": True})
-    assert store.replay(inputs) == {"rc": 0, "ok": True}
+    inputs = _v2_inputs()
+    store.record(inputs, {"exit_code": 0, "ok": True})
+    assert store.replay(inputs) == {"exit_code": 0, "ok": True}
     # corrupt: flip a byte of the evidence body
     f = next((tmp_path / "ev").glob("*.json"))
     data = json.loads(f.read_text())
@@ -172,10 +181,10 @@ def test_f04_corrupt_and_failed_evidence_never_pass(tmp_path):
     assert store.replay(inputs) is None, "F04: tampered evidence must not replay"
     # failed evidence recorded directly
     store2 = EvidenceStore(tmp_path / "ev2")
-    store2.record({"h": "s"}, {"rc": 1})
-    assert store2.replay({"h": "s"}) is None, "F04: FAIL evidence is never PASS"
+    store2.record(_v2_inputs(task_id="T2"), {"exit_code": 1})
+    assert store2.replay(_v2_inputs(task_id="T2")) is None, "F04: FAIL evidence is never PASS"
     # missing → None
-    assert store2.replay({"h": "other"}) is None
+    assert store2.replay(_v2_inputs(task_id="other")) is None
 
 
 # ---------------------------------------------------------------- F05
@@ -185,48 +194,32 @@ def test_f05_five_duplicate_notifications_replay_rerun_zero(tmp_path):
 
     def runner():
         runs[0] += 1
-        return {"rc": 0, "result": "verified"}
+        return {"exit_code": 0, "result": "verified"}
 
-    payload = {"head_sha": "sha1", "changed_paths": ["x.py"]}
+    payload = {"repository": "r", "project_id": "hopt", "task_id": "T1",
+               "head_sha": "sha1", "source_tree_hash": "s1", "dirty_identity": "clean",
+               "dependency_hash": "d1", "environment_hash": "e1",
+               "command_hash": "c1", "policy_version": "v5",
+               "changed_paths": ["x.py"]}
     results = [handle_notification(payload, store, runner) for _ in range(5)]
     assert runs[0] == 1, "F05: 5 duplicate notifications must re-run 0 extra times"
     assert [r["action"] for r in results] == ["run", "replay", "replay", "replay", "replay"]
     # changed inputs → runs again
-    payload2 = {"head_sha": "sha1", "changed_paths": ["x.py", "y.py"]}
+    payload2 = dict(payload, changed_paths=["x.py", "y.py"])
     r2 = handle_notification(payload2, store, runner)
     assert runs[0] == 2 and r2["action"] == "run"
 
 
-# ---------------------------------------------------------------- F06
-AHE_SRC = Path("/home/az/repo-check/agent_harness_engineering/src")
-needs_ahe = pytest.mark.skipif(not (AHE_SRC / "agent_harness" / "v3").is_dir(),
-                               reason="AHE v3 source not present")
+# ---------------------------------------------------------------- F06 (V5-05: pinned only)
+def test_f06_unpinned_ahe_is_blocked_not_skipped(tmp_path, monkeypatch):
+    import os
 
-
-@needs_ahe
-def test_f06_real_adapter_via_ahe_supervisor(tmp_path):
     from optimizer_platform.modules.operations import worker_bridge as wb
-    bridge = wb.build_bridge(tmp_path)
-    task = wb.BridgeTask(task_id="t1", argv=[sys.executable, "-c", "print('hi')"])
-    resp = wb.execute_via_ahe(bridge, task, run_id="run1", workspace=tmp_path)
-    assert resp.exit_code == 0 and resp.provider_id == "ahe-h5"
-    # AHE idempotent receipt: identical request replays, adapter runs once
-    resp2 = wb.execute_via_ahe(bridge, task, run_id="run1", workspace=tmp_path)
-    assert resp2.exit_code == 0
-    receipts = bridge["store"]._connect().execute(
-        "SELECT COUNT(*) FROM v3_effect_receipts").fetchone()[0]
-    assert receipts == 1, "duplicate execution must replay the receipt, not re-run"
-    # IndependentVerifier consumes the observation
-    adapter = bridge["worker"].H5CompatibleWorkerAdapter(
-        wb.argv_runner(task.argv), worker_revision="v4-f06")
-    request = bridge["worker"].WorkerRequest(
-        run_id="run1", task_id="t1", prompt="execute t1",
-        workspace_dir=str(tmp_path), model_route="local", timeout_seconds=60)
-    obs = adapter.run(request)
-    report = bridge["verifier"].IndependentVerifier().verify(
-        bridge["verifier"].VerificationRequest(
-            run_id="run1", task_id="t1", workspace_dir=str(tmp_path), observation=obs))
-    assert report is not None
+    # Local checkout is not the pinned revision -> BLOCKED, never skip-as-success.
+    monkeypatch.setenv("AHE_SRC", "/home/az/repo-check/agent_harness_engineering/src")
+    with pytest.raises(wb.AHEBlockedError):
+        wb.build_bridge(tmp_path)
+    assert os.environ["AHE_SRC"]  # env was explicit; absence is also blocked (V5 test)
 
 
 # ---------------------------------------------------------------- §4 acceptance
@@ -250,7 +243,7 @@ def test_s4_twenty_task_acceptance(tmp_path):
 
     def verify_runner():
         hook_runs[0] += 1
-        return {"rc": 0}
+        return {"exit_code": 0}
 
     # fault workers: real argv scripts (no lambdas as the worker of record)
     fail_once = tmp_path / "fail_once.py"
@@ -276,7 +269,11 @@ def test_s4_twenty_task_acceptance(tmp_path):
     assert len(tasks) == 20
 
     # hook duplicate notifications (5x) while nothing changed → rerun 0
-    payload = {"head_sha": "sha1", "changed_paths": ["src/a.py"]}
+    payload = {"repository": "r", "project_id": "hopt", "task_id": "T1",
+               "head_sha": "sha1", "source_tree_hash": "s1", "dirty_identity": "clean",
+               "dependency_hash": "d1", "environment_hash": "e1",
+               "command_hash": "c1", "policy_version": "v5",
+               "changed_paths": ["src/a.py"]}
     for _ in range(5):
         handle_notification(payload, ev, verify_runner)
     assert hook_runs[0] == 1

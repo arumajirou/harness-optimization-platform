@@ -330,12 +330,15 @@ def test_r07_duplicate_hook_replays_without_rerun(tmp_path: Path):
 
     def runner():
         calls.append(1)
-        return {"result": "996 passed", "rc": 0}
+        return {"result": "996 passed", "exit_code": 0}
 
-    inputs = {"head": "sha1", "paths": ["a.py"], "cmd": "pytest"}
+    inputs = {"repository": "r", "project_id": "hopt", "task_id": "T1",
+              "commit_sha": "sha1", "source_tree_hash": "s1", "dirty_identity": "clean",
+              "dependency_hash": "d1", "environment_hash": "e1",
+              "command_hash": "c1", "policy_version": "v5"}
     ev1 = store.verify_or_replay(inputs, runner)
     ev2 = store.verify_or_replay(inputs, runner)  # duplicate notification
     assert ev1 == ev2
     assert len(calls) == 1, "unchanged inputs must re-run verification 0 times"
-    store.verify_or_replay({**inputs, "head": "sha2"}, runner)
+    store.verify_or_replay({**inputs, "commit_sha": "sha2"}, runner)
     assert len(calls) == 2

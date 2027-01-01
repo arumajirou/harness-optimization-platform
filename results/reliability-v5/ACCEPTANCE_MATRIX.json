@@ -1,0 +1,17 @@
+{
+  "fixed_denominator_tasks": 10,
+  "cpu_20_task_cli": "VERIFIED",
+  "stop_complete": "VERIFIED",
+  "hook_duplicate_20_notifications_reruns": 0,
+  "synthetic_pass": 0,
+  "ahe_pinned": "VERIFIED (unpinned local checkout BLOCKED)",
+  "independent_verifier_acceptance": "VERIFIED (verdict required in execute_via_ahe)",
+  "live_model_e2e": "NOT_RUN",
+  "gpu": "NOT_RUN",
+  "production_hook_e2e": "NOT_RUN",
+  "independent_judge": "NOT_RUN",
+  "targeted_tests": "60 passed (test_audit_v5/v4/v3/test_reliability_repair)",
+  "full_regression": "RC=0 with PYTHONPATH=src, tests/e2e excluded; without PYTHONPATH test_f405 fails identically on the unmodified baseline (pre-existing, environment-dependent)",
+  "ruff_changed_files": "PASS",
+  "mypy": "1 pre-existing error in supervisor.py (baseline, line-shifted)"
+}

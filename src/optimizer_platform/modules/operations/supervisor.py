@@ -61,10 +61,13 @@ class Task:
     # R06: optional structured worker (adapter path).  Returns a WorkerResponse
     # (or raises); the supervisor consumes its termination fields, never guesses.
     worker: Callable[[Task], object] | None = None
+    # V5-06: manifest-declared AHE argv; wired to worker_bridge in main().
+    ahe_argv: tuple[str, ...] = ()
 
 
 def _graph_hash(tasks: dict[str, Task]) -> str:
-    spec = sorted((t.task_id, list(t.deps), t.executor, t.command, t.approval) for t in tasks.values())
+    spec = sorted((t.task_id, list(t.deps), t.executor, t.command, t.approval,
+                   list(t.ahe_argv)) for t in tasks.values())
     return hashlib.sha256(json.dumps(spec).encode()).hexdigest()
 
 
@@ -120,7 +123,8 @@ class Supervisor:
                    "goal": {"turns": self.goal.turns, "no_progress": self.goal.no_progress,
                             "recoveries": self.goal.recoveries},
                    "tasks": {tid: {"deps": list(t.deps), "retries": t.retries, "approval": t.approval,
-                                   "executor": t.executor, "command": t.command, "max_retries": t.max_retries}
+                                   "executor": t.executor, "command": t.command, "max_retries": t.max_retries,
+                                   "ahe_argv": list(t.ahe_argv)}
                              for tid, t in self.tasks.items()}}
         tmp = self.checkpoint_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8")
@@ -165,12 +169,17 @@ class Supervisor:
             base = (tasks or {}).get(tid)
             if base is not None:
                 # defense in depth: identity fields must equal the verified graph
+                approval_cleared = (td.get("approval") is None and base.approval
+                                    and sup.approval_state.startswith(f"approved:{tid}:"))
                 if (tuple(td.get("deps", ())) != base.deps
-                        or td.get("approval") != base.approval
+                        or (td.get("approval") != base.approval and not approval_cleared)
                         or td.get("executor", "evidence") != base.executor
-                        or td.get("command") != base.command):
+                        or td.get("command") != base.command
+                        or tuple(td.get("ahe_argv", ())) != base.ahe_argv):
                     raise SupervisorError(f"checkpoint task fields for {tid!r} differ from verified graph")
                 t = copy.deepcopy(base)  # restore into copies; caller objects stay immutable
+                if approval_cleared:
+                    t.approval = None
             else:
                 t = Task(task_id=tid, executor=td.get("executor", "evidence"),
                          command=td.get("command"), approval=td.get("approval"))
@@ -267,11 +276,12 @@ def bind_tasks(manifest: dict, run_dir: Path) -> dict[str, Task]:
         criteria = tuple(_evidence_criterion(f, run_dir, tuple(e.get("required", ())),
                                              expected_sha=t_expected, producer=t_producer)
                          for f in e.get("evidence", ()))
-        if not criteria and ex == "evidence" and not e.get("approval"):
+        if not criteria and ex == "evidence" and not e.get("approval") and command is None and not e.get("ahe_argv"):
             raise SupervisorError(f"task {tid} has no acceptance criteria")
         tasks[tid] = Task(task_id=tid, deps=tuple(e.get("deps", ())), criteria=criteria, executor=ex,
                           command=command, approval=e.get("approval"),
-                          max_retries=int(e.get("max_retries", 2)))
+                          max_retries=int(e.get("max_retries", 2)),
+                          ahe_argv=tuple(str(a) for a in e.get("ahe_argv", ())))
     validate_graph(tasks)  # §3 T06: cycles and unknown deps rejected at bind
     return tasks
 
@@ -364,6 +374,8 @@ def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65
     except SupervisorError:
         return False
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"}
+    if os.environ.get("PYTHONPATH"):
+        env["PYTHONPATH"] = os.environ["PYTHONPATH"]
     try:
         proc = subprocess.Popen(argv, shell=False, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, env=env, start_new_session=True)
@@ -554,12 +566,14 @@ def request_stop(sup: Supervisor) -> bool:
 def main(argv: list[str] | None = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(prog="python -m optimizer_platform.modules.operations.supervisor")
-    parser.add_argument("command", choices=("start", "status", "resume", "dry-run", "stop", "approval-report"))
+    parser.add_argument("command", choices=("start", "status", "resume", "dry-run", "stop", "approval-report", "approve"))
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--run-dir", type=Path, default=Path("."))
     parser.add_argument("--repo-root", type=Path, default=Path("."))
     parser.add_argument("--allow-foreign-pid", action="store_true")
+    parser.add_argument("--task-id", default=None)
+    parser.add_argument("--approver", default=None)
     args = parser.parse_args(argv)
 
     def load(tasks: dict[str, Task] | None, msha: str | None) -> Supervisor:
@@ -573,6 +587,22 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "stop":
         return 0 if request_stop(load(None, None)) else 1
+    if args.command == "approve":
+        if not args.task_id or not args.approver or args.manifest is None:
+            parser.error("approve requires --manifest --task-id --approver")
+        raw_a = args.manifest.read_bytes()
+        tasks_a = bind_tasks(json.loads(raw_a), args.run_dir)
+        sup_a = load(tasks_a, hashlib.sha256(raw_a).hexdigest())
+        task_a = sup_a.tasks.get(args.task_id)
+        if task_a is None or not task_a.approval:
+            print(json.dumps({"result": "BLOCKED", "reason": "task does not require approval"}))
+            return 2
+        # Persisted, auditable approval event — the only path that clears a gate.
+        task_a.approval = None
+        sup_a.approval_state = f"approved:{args.task_id}:{args.approver}"
+        sup_a.save()
+        print(json.dumps({"result": "APPROVED", "task_id": args.task_id, "approver": args.approver}))
+        return 0
     if args.manifest is None:
         parser.error("--manifest is required for start/resume/dry-run")
     if args.command == "start" and args.checkpoint.exists():
@@ -603,6 +633,23 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, subprocess.TimeoutExpired):
             sup.repo_sha = "unknown"
         sup.save()
+    # V5-06: wire manifest-declared AHE tasks through worker_bridge.
+    if any(t.ahe_argv for t in sup.tasks.values()):
+        from optimizer_platform.modules.operations import worker_bridge as _wb
+        try:
+            bridge = _wb.build_bridge(args.run_dir)
+        except _wb.AHEBlockedError as exc:
+            print(json.dumps({"result": "BLOCKED", "reason": str(exc)}))
+            return 2
+        for _t in sup.tasks.values():
+            if _t.ahe_argv:
+                def _make(tid: str, argv: tuple[str, ...]):
+                    def _worker(_task, _tid=tid, _argv=argv):
+                        return _wb.execute_via_ahe(
+                            bridge, _wb.BridgeTask(task_id=_tid, argv=list(_argv)),
+                            run_id=sup.run_id, workspace=args.run_dir)
+                    return _worker
+                _t.worker = _make(_t.task_id, _t.ahe_argv)
     result = asyncio.run(run_async(sup))
     print(json.dumps({"result": result, **sup.status()}, indent=1))
     return 0 if result in ("STOP_COMPLETE", "STOP_REQUESTED") else 2

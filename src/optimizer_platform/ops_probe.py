@@ -19,6 +19,11 @@ def main(argv: list[str]) -> int:
         n = int(argv[3])
         sys.stdout.write("x" * n)
         sys.stdout.flush()
+    elif action == "fail_once":
+        if path.exists():
+            return 0
+        path.write_text("1")
+        return 1
     elif action == "sleep30":
         time.sleep(30)
     elif action == "spawn":

@@ -252,7 +252,7 @@ def test_t17_events_record_control_path(tmp_path):
     events = [json.loads(l) for l in sup.events_path.read_text().splitlines()]
     kinds = {e["event"] for e in events}
     assert {"task_started", "task_verified", "run_stopped"} <= kinds
-    started = [e for e in events if e["event"] == "task_started"][0]
+    started = next(e for e in events if e["event"] == "task_started")
     for field in ("run_id", "task_id", "session_id", "request_id", "model_id",
                   "provider_id", "finish_reason", "tool_status", "exit_code",
                   "timeout", "cancellation", "context_compaction",
@@ -297,8 +297,10 @@ def test_t11_manifest_and_goal_state_reload(tmp_path):
 def test_evidence_store_replays_bound_evidence(tmp_path):
     from scripts.quality import evidence_store
     store = evidence_store.EvidenceStore(tmp_path / "ev")
-    inputs = {"task_id": "T1", "source_tree_hash": "s1", "dep_hash": "d1",
-              "env_hash": "e1", "command_hash": "c1"}
-    store.record(inputs, {"pytest": "87 passed"})
-    assert store.replay(inputs) == {"pytest": "87 passed"}
-    assert store.replay(dict(inputs, env_hash="e2")) is None
+    inputs = {"repository": "r", "project_id": "hopt", "task_id": "T1",
+              "commit_sha": "sha1", "source_tree_hash": "s1", "dirty_identity": "clean",
+              "dependency_hash": "d1", "environment_hash": "e1",
+              "command_hash": "c1", "policy_version": "v5"}
+    store.record(inputs, {"pytest": "87 passed", "exit_code": 0})
+    assert store.replay(inputs) == {"pytest": "87 passed", "exit_code": 0}
+    assert store.replay(dict(inputs, environment_hash="e2")) is None
