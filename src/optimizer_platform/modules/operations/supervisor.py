@@ -188,7 +188,7 @@ class Supervisor:
         """§4 structured control-path event; only written when events_path is set."""
         if self.events_path is None:
             return
-        rec = {"event": event, "run_id": self.run_id, "task_id": task_id,
+        rec: dict[str, object] = {"event": event, "run_id": self.run_id, "task_id": task_id,
                "session_id": f"session-{task_id}" if task_id else "",
                "request_id": uuid.uuid4().hex, "model_id": "", "provider_id": "",
                "finish_reason": "", "tool_status": "", "exit_code": None,
