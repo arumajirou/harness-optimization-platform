@@ -1,0 +1,17 @@
+{
+  "collected_at": "2026-12-29T12:29:51.579305+00:00",
+  "branch": "feat/unified-reasoning-controller",
+  "head": "e621ed1012ff9122d7186523054df4b026858ce2",
+  "worktree_clean": false,
+  "gates": {
+    "pytest_full": "772 passed, 5 skipped (exit 0)",
+    "node": "29/29 pass (exit 0)",
+    "ruff_check": "clean",
+    "ruff_format": "clean",
+    "mypy": "Success: 10 source files",
+    "bandit": "exit 0",
+    "semgrep_auto": "exit 0",
+    "pip_audit": "No known vulnerabilities found",
+    "gitleaks": "run post-commit"
+  }
+}

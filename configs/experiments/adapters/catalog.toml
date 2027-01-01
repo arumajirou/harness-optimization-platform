@@ -1,0 +1,264 @@
+# Adapters for the three local models, looked up on Hugging Face on 2026-12-29.
+#
+# verdict: usable      = the published configuration fits Basalt 0.12.0 (names, ranks); see `reason` for what was run
+#          unsupported = Basalt 0.12.0 cannot load it
+#          skip        = loadable or not, it is not for this purpose
+# usable is not a claim about quality. sha256 and revision are filled in only where they were read, not guessed.
+# Mistral 5 Nano is published as NemoChonk-Nano-95B-A7B-Preview: search for that name, not for "Mistral 5 Nano".
+# Refusal-removal and role-play adapters are left out.
+
+[[adapters]]
+id = "swift-opencode-hub"
+model = "qwen4-35b-a3b"
+repo = "harness-hub/Qwen4-35B-A3B-opencode-adapted"
+revision = "2061455faf2a0d76ee08075506418a3b074d443a"
+file = "adapter_model.safetensors"
+size = 27537056
+sha256 = "7c52d8b7a4213495c8c8ab5239a4ca825eea22f9c6ced63d5a3787de930a6e50"
+purpose = "OpenCode"
+verdict = "usable"
+reason = "実機の Basalt 0.12.0 で読み込みと混在の検査に合格(scale 1.0)。性能の向上は未確認"
+alias = "swift-opencode-multi-effort"
+
+[[adapters]]
+id = "swift-opencode-atomic"
+model = "qwen4-35b-a3b"
+repo = "AtomicChat/Qwen4-35B-A3B-OpenCode-GGUF"
+revision = "6042e1ce95d622172f2db0b88fe283b4ee9d7097"
+file = "adapter/adapter.gguf"
+size = 205344
+sha256 = "25e9c17e52ee648270a0dfa55e7d7e9ef09a1a7552415a0a019e84fe5a01afbb"
+purpose = "OpenCode"
+verdict = "usable"
+reason = "実機の Basalt 0.12.0 で読み込みと混在の検査に合格(scale 1.0)。性能の向上は未確認"
+alias = "swift-opencode-atomic"
+
+[[adapters]]
+id = "swift-hermes-hub"
+model = "qwen4-35b-a3b"
+repo = "harness-hub/Qwen4-35B-A3B-hermes-adapted"
+revision = "0f0d06794234584b0427724456b676bf9094c340"
+file = "adapter_model.safetensors"
+size = 27537056
+sha256 = "d84015372ade6942268be528ddaaeaece42958905de8b94c9bd34e41fdad3588"
+purpose = "Hermes"
+verdict = "usable"
+reason = "実機の Basalt 0.12.0 で読み込みと混在の検査に合格(scale 1.0)。性能の向上は未確認"
+alias = "swift-hermes-hub"
+
+[[adapters]]
+id = "swift-hermes-atomic"
+model = "qwen4-35b-a3b"
+repo = "AtomicChat/Qwen4-35B-A3B-Hermes-GGUF"
+revision = "6abcdb850bb181ca7021702a0a344e0c00f237f3"
+file = "adapter/adapter.gguf"
+size = 205792
+sha256 = "0dc65be52b15dae8eb99a7cc8768a0229c758a91a2748f2748e6fb0d1e818e1a"
+purpose = "Hermes"
+verdict = "usable"
+reason = "実機の Basalt 0.12.0 で読み込みと混在の検査に合格(scale 1.0)。性能の向上は未確認"
+alias = "swift-hermes-atomic"
+
+[[adapters]]
+id = "swift-pi"
+model = "qwen4-35b-a3b"
+repo = "AtomicChat/Qwen4-35B-A3B-Pi-LoRA"
+revision = "583dc980699a3b981e9e07844b97bc9cf90e97c2"
+file = "adapter.gguf"
+size = 205792
+sha256 = "135fa675f82ff8399207c94bcb3a746ab24ae8f6b3cc8e1de078b9d8031179f7"
+purpose = "Pi"
+verdict = "usable"
+reason = "実機の Basalt 0.12.0 で読み込みと混在の検査に合格(scale 1.0)。性能の向上は未確認"
+alias = "swift-pi"
+
+[[adapters]]
+id = "swift-tools"
+model = "qwen4-35b-a3b"
+repo = "schneewolflabs/Qwen4-35B-A3B-Tools-LoRA"
+revision = "a8d8e8f5277874a30ed127d4dac5037c7242f9e2"
+file = "Qwen4-35B-A3B-Tools-LoRA-f16.gguf"
+size = 22638624
+sha256 = "2ead650e88ed222c34a2615e930450a86dfa189c79fee7862d8bb636db496a1b"
+purpose = "ツール呼び出し"
+verdict = "usable"
+reason = "実機の Basalt 0.12.0 で読み込みと混在の検査に合格(scale 1.0)。性能の向上は未確認"
+alias = "swift-tools"
+
+[[adapters]]
+id = "swift-concise"
+model = "qwen4-35b-a3b"
+repo = "OS-Software/Qwen4-35B-A3B-Style-LoRAs"
+revision = "eb6f0fb34a70a6ffb3a86660944958c566915d88"
+file = "Qwen4-35B-A3B-Concise-Neutral-LoRA.gguf"
+size = 22024128
+sha256 = "ec16174de01ac3dbb864dfc9783f2cadee10deac9b4866c3126c67c075ef0abd"
+purpose = "短い回答"
+verdict = "usable"
+reason = "実機の Basalt 0.12.0 で読み込みと混在の検査に合格(scale 1.0)。性能の向上は未確認"
+alias = "swift-concise"
+
+[[adapters]]
+id = "swift-japanese"
+model = "qwen4-35b-a3b"
+repo = "OS-Software/Qwen4-35B-A3B-Style-LoRAs"
+revision = "eb6f0fb34a70a6ffb3a86660944958c566915d88"
+file = "Qwen4-35B-A3B-Japanese-Fix-LoRA.gguf"
+size = 31749792
+sha256 = "74452e42d6ed649655cab8750480180f82790af71e6c5d3cdbd3389bd3b4e0f7"
+purpose = "日本語"
+verdict = "usable"
+reason = "実機の Basalt 0.12.0 で読み込みと混在の検査に合格(scale 1.0)。性能の向上は未確認"
+alias = "swift-japanese"
+
+[[adapters]]
+id = "muse-hermes-agent"
+model = "muse-glimmer-1.5-30b"
+repo = "AtomicChat/Muse-Glimmer-1.5-30B-Hermes-Agent-LoRA"
+revision = "98fe93ac60dda994f222c76671d2d0a9fc649f0e"
+file = "Muse-Glimmer-1.5-30B-Hermes-Agent-LoRA.gguf"
+size = 58793152
+sha256 = "a61e1d4ec9ff9c5e9267a22a1084e5db41ef813cda26ad8bbe740178d2469764"
+license = "apache-2.0"
+purpose = "Hermes"
+scale = 0.625
+verdict = "usable"
+reason = "取得済み。rank 32、4層ごとの q/k/v/o。作者の推奨 scale は 0.625。静的検査に合格、実機は未検証"
+alias = "muse-hermes-agent"
+
+[[adapters]]
+id = "muse-pi-v2"
+model = "muse-glimmer-1.5-30b"
+repo = "CrowBe/Muse-Glimmer-1.5-30B-pi-v2-lora"
+revision = "9dc4fd7c83f3b8fda4783d66a2d48800645df927"
+file = "adapter_model.safetensors"
+size = 209709648
+sha256 = "21895e24a9dca064dab8d968cefa3c6b7783602bc9d7c75d05e8c9198ca09be5"
+license = "apache-2.0"
+purpose = "Pi"
+verdict = "usable"
+reason = "取得済み。rank 16、全52層の attention と MLP。静的検査に合格、実機は未検証"
+alias = "muse-pi-v2"
+
+[[adapters]]
+id = "muse-pi-agent"
+model = "muse-glimmer-1.5-30b"
+repo = "jamesarslan/Muse-Glimmer-1.5-30B-Pi-Agent-LoRA"
+revision = "cbb3fa63c64b3239ebb0bc9ccf9e1c4f887eb283"
+file = "Muse-Glimmer-1.5-30B-Pi-Agent-v4-LoRA-F16.gguf"
+size = 209641216
+sha256 = "1109b508980368a7e99dc151e8eac598859fce09084820568f0ecde184e249ca"
+license = "apache-2.0"
+purpose = "Pi"
+verdict = "usable"
+reason = "未取得。設定は Basalt の条件に合う。作者の測定は 393/488 から 411/488"
+alias = "muse-pi-agent"
+
+[[adapters]]
+id = "muse-fable-coder"
+model = "muse-glimmer-1.5-30b"
+repo = "verycoololiver/Muse-Glimmer-1.5-30B-Fable-5.1-Coder-Distill-LoRA-GGUF"
+revision = "13a582f029cf267d1c493931240b5c1cf379b358"
+file = "muse-glimmer-1.5-30b-fable-5.1-coder-distill-lora-f16.gguf"
+size = 209641696
+sha256 = "96dda375c6b140fbf515776209346a180db6066bd231f87fd0243328dccd4767"
+license = "apache-2.0"
+purpose = "コード"
+verdict = "usable"
+reason = "未取得。設定は Basalt の条件に合う。ほかのモデルの出力で学習しているので、利用条件の確認が要る"
+alias = "muse-fable-coder"
+
+[[adapters]]
+id = "muse-japanese"
+model = "muse-glimmer-1.5-30b"
+repo = "tak633b/muse-glimmer-1.5-30b-ja-splash-lora"
+revision = "9fbeaabbd3a01bc1d6209acc7d9c00b733eeb40d"
+file = "adapter_model.safetensors"
+size = 58848280
+sha256 = "18b407985336d263fbd21e5d363248e6a46534a1205b4610e52f9251229c3386"
+license = "apache-2.0"
+purpose = "日本語"
+verdict = "usable"
+reason = "未取得。rank 16 の q/k/v/o。設定は Basalt の条件に合う"
+alias = "muse-japanese"
+
+[[adapters]]
+id = "muse-caveman"
+model = "muse-glimmer-1.5-30b"
+repo = "tensorninja2/muse-glimmer-1.5-30b-caveman-1"
+purpose = "短い回答"
+verdict = "unsupported"
+reason = ".ninfer 形式だけで、PEFT も GGUF もない。作者も試験用と説明している"
+
+[[adapters]]
+id = "muse-terminal-sft"
+model = "muse-glimmer-1.5-30b"
+repo = "akshayredekar77/muse-glimmer-1.5-30b-terminal-sft-lora"
+size = 766880464
+purpose = "端末操作"
+verdict = "skip"
+reason = "767 MB と大きく、学習の損失のほかに測定結果がない"
+
+[[adapters]]
+id = "muse-1-agent-efficiency"
+model = "muse-glimmer-1.5-30b"
+repo = "halo-tool-agents/glimmer-30b-agent-efficiency-lora"
+purpose = "ツール呼び出し"
+verdict = "skip"
+reason = "Muse Glimmer 30B(1.5 の前の世代)用"
+
+[[adapters]]
+id = "mistral-breadchonk"
+model = "mistral-5-nano"
+repo = "chleba/breadchonk-nano-95b-lora"
+revision = "97960f3ccd2f54a88235d0adbbe4b277197428bc"
+file = "adapter_model.safetensors"
+size = 109336568
+sha256 = "70841635fac7008f7101588f065ea363cac0203e3eead957e6da6c389b2bd7e1"
+license = "mistral-5-ecosystem-open-weight-license"
+purpose = "推論とコード"
+verdict = "usable"
+reason = "未取得。v4.0。rank 48 の rsLoRA で、対象の88か所は Basalt の対応箇所にある。作者の測定は Terminal-Bench 2.1 で 17/24 から 21/24、出力は半分"
+alias = "mistral-breadchonk"
+
+[[adapters]]
+id = "mistral-pi"
+model = "mistral-5-nano"
+repo = "donghanasd/NemoChonk-Nano-95B-A7B-pi-adapted"
+purpose = "Pi"
+verdict = "unsupported"
+reason = "出力ヘッド(output.weight)だけを変える。Basalt 0.12.0 は Mistral 5 Nano の出力ヘッドを受け付けない"
+
+[[adapters]]
+id = "mistral-concise-think"
+model = "mistral-5-nano"
+repo = "rdsm/NemoChonk-Nano-95B-A7B-Preview-concise-think-lora"
+purpose = "短い思考"
+verdict = "unsupported"
+reason = "oMLX 専用の形式で、出力ヘッドも変える"
+
+[[adapters]]
+id = "mistral-dankattn-agent"
+model = "mistral-5-nano"
+repo = "Dankpaws/NemoChonk-Nano-95B-A7B-Preview-DankAttn-Agent"
+purpose = "エージェント"
+verdict = "unsupported"
+reason = "Apple 用の実行環境の形式で、出力ヘッドも変える"
+
+[[adapters]]
+id = "mistral-reasoning-en"
+model = "mistral-5-nano"
+repo = "batschu/NemoChonk-Nano-95B-EN-Reasoning-Math-Code-v3-8k-LoRA"
+file = "lora_adapter.safetensors"
+size = 447011696
+purpose = "推論とコード"
+verdict = "unsupported"
+reason = "NeMo の独自の配置。変換しないと読めない"
+
+[[adapters]]
+id = "mistral-steering-v1-next"
+model = "mistral-5-nano"
+repo = "Code0000/nemochonk-nano-95b-v1-next-control-vectors"
+purpose = "制御ベクトル"
+verdict = "unsupported"
+reason = "別のファインチューン用で、形式も .ocrv"
