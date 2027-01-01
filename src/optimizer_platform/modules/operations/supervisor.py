@@ -215,11 +215,35 @@ def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str) -> 
 
 
 def _bounded_subprocess(command: str, timeout: float) -> bool:
+    """Run in an owned process group; on timeout kill the whole group.
+
+    Killing only the direct child (the ``sh -c`` wrapper) leaves descendants
+    alive past the deadline (#53: zero surviving children after stop).
+    """
+    import signal
     import subprocess
     try:
-        return subprocess.run(command, shell=True, timeout=timeout, capture_output=True, check=False).returncode == 0
-    except (subprocess.TimeoutExpired, OSError):
+        proc = subprocess.Popen(
+            command, shell=True, start_new_session=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+    except OSError:
         return False
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            pgid = os.getpgid(proc.pid)
+            os.killpg(pgid, signal.SIGTERM)
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                os.killpg(pgid, signal.SIGKILL)
+                proc.wait(timeout=2.0)
+        except (ProcessLookupError, OSError):
+            proc.kill()
+        return False
+    return proc.returncode == 0
 
 
 async def _run_task(sup: Supervisor, task: Task) -> bool:
