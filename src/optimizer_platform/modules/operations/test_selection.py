@@ -142,6 +142,14 @@ def select_for_changes(graph: Graph, changed_paths: list[str]) -> Selection:
             reason="unknown/dynamic dependency: graph incomplete → full suite",
         )
     level = 1 if tests else 0
+    for path in changed_paths:
+        if path.startswith("src/") and path not in graph.module_to_tests:
+            return Selection(
+                tests=list(graph.all_tests),
+                level=3,
+                escalated=True,
+                reason=f"changed source {path} absent from dependency graph → full suite",
+            )
     return Selection(
         tests=sorted(tests),
         level=level,
