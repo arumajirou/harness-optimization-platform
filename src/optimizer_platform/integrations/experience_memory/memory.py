@@ -105,7 +105,13 @@ class ExperienceMemory:
         self.path = path
         if not path.parent.is_dir():
             path.parent.mkdir(parents=True, mode=0o700)
+            # Some mounts (WSL drvfs) ignore mkdir's mode argument, so the
+            # privacy guarantee is enforced explicitly at creation time.
+            os.chmod(path.parent, 0o700)
+        existed = path.exists()
         path.touch(mode=0o600)
+        if not existed:
+            os.chmod(path, 0o600)
         with closing(self._connect()) as connection, connection:
             connection.executescript(SCHEMA)
 

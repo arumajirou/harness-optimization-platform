@@ -1,0 +1,9 @@
+name: hermes-terminal-adaptive
+version: 0.1.0
+description: >
+  Adaptive-executor terminal backend: runs Hermes terminal commands through
+  optimizer_platform executors (non-login bash, timeout process-group kill,
+  correlation-ID telemetry).  Registers an optional backend named
+  "adaptive_executor"; the default backend is untouched until the operator
+  switches terminal.backend.
+hooks: []
