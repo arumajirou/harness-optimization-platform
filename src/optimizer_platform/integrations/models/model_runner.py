@@ -7,8 +7,9 @@ adapter does not enable a network connection or a model download.
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.capabilities import (
     CAP_COST_REPORTING,

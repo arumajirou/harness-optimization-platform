@@ -9,10 +9,20 @@ from pathlib import Path
 
 import pytest
 
-from optimizer_platform.integrations.speculation import progress, report, server, workload
+from optimizer_platform.integrations.speculation import (
+    progress,
+    report,
+    server,
+    workload,
+)
 from optimizer_platform.integrations.speculation.__main__ import main
 from optimizer_platform.integrations.speculation.config import ConfigError, load
-from optimizer_platform.integrations.speculation.run import RunRefused, read_records, run, schedule
+from optimizer_platform.integrations.speculation.run import (
+    RunRefused,
+    read_records,
+    run,
+    schedule,
+)
 from optimizer_platform.integrations.speculation.workload import Reply
 from optimizer_platform.modules.evaluation.study import load_study
 

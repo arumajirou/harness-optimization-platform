@@ -7,8 +7,9 @@ filesystem side effect.  A valid plan is not authorization to execute a call.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 from urllib.parse import urlparse
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -28,7 +29,7 @@ class LiveCallPolicy:
     approval_ref: str | None = None
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, Any]) -> "LiveCallPolicy":
+    def from_mapping(cls, value: Mapping[str, Any]) -> LiveCallPolicy:
         if not isinstance(value, Mapping):
             raise ValueError("live call policy must be a mapping")
         known = {

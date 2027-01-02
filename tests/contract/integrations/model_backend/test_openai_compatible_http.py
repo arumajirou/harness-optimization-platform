@@ -4,7 +4,9 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from optimizer_platform.integrations.models.openai_compatible import OpenAICompatibleModelBackend
+from optimizer_platform.integrations.models.openai_compatible import (
+    OpenAICompatibleModelBackend,
+)
 
 
 def test_openai_compatible_loopback_http_contract(monkeypatch) -> None:

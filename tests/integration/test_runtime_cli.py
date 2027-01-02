@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 import sys
 
-from optimizer_platform.interfaces.cli.main import main
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
+from optimizer_platform.interfaces.cli.main import main
 
 
 def test_executable_cli_runtime_config_promotes_and_resumes(tmp_path, capsys) -> None:

@@ -1,7 +1,10 @@
 import json
 import sys
 
-from optimizer_platform.integrations.context_compression.audit import CommandCompressionAdapter, run_candidate_audit
+from optimizer_platform.integrations.context_compression.audit import (
+    CommandCompressionAdapter,
+    run_candidate_audit,
+)
 from optimizer_platform.integrations.context_compression.fake import FAKE_BASELINE
 from optimizer_platform.integrations.context_compression.registry import (
     candidate_specs,

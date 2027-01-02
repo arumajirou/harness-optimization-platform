@@ -17,12 +17,22 @@ import pytest
 from optimizer_platform.integrations.thinking import __main__ as cli
 from optimizer_platform.integrations.thinking import problems as sets
 from optimizer_platform.integrations.thinking import sandbox
-from optimizer_platform.integrations.thinking.client import RawClient, SafetyViolation, ServerError
+from optimizer_platform.integrations.thinking.client import (
+    RawClient,
+    SafetyViolation,
+    ServerError,
+)
 from optimizer_platform.integrations.thinking.languages import LANGUAGES, tools_dir
 from optimizer_platform.integrations.thinking.modes import DEFAULT_CONFIG, load_modes
 from optimizer_platform.integrations.thinking.problems import CODE, Problem
 from optimizer_platform.integrations.thinking.report import markdown, summarize
-from optimizer_platform.integrations.thinking.solve import Settings, final_answer, normalize, prose_share, solve
+from optimizer_platform.integrations.thinking.solve import (
+    Settings,
+    final_answer,
+    normalize,
+    prose_share,
+    solve,
+)
 from optimizer_platform.integrations.thinking.wording import language_of
 from optimizer_platform.modules.evaluation.study import load_study
 

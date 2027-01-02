@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import pytest
 from pathlib import Path
+
+import pytest
 
 from optimizer_platform.contracts.capabilities import (
     CAP_COST_REPORTING,

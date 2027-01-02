@@ -5,7 +5,11 @@ import sys
 
 import pytest
 
-from optimizer_platform.bootstrap.runtime import RuntimeConfigError, build_executable_application, load_runtime_config
+from optimizer_platform.bootstrap.runtime import (
+    RuntimeConfigError,
+    build_executable_application,
+    load_runtime_config,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner

@@ -9,7 +9,12 @@ from typing import Any
 import pytest
 
 from optimizer_platform.interfaces.cli import study as cli
-from optimizer_platform.modules.evaluation.study import StudyError, compare, load_study, save_study
+from optimizer_platform.modules.evaluation.study import (
+    StudyError,
+    compare,
+    load_study,
+    save_study,
+)
 
 RESULTS = Path(__file__).resolve().parents[3] / "results"
 STUDY: dict[str, Any] = {

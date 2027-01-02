@@ -1,6 +1,10 @@
 import pytest
 
-from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion, ProposalRejected
+from optimizer_platform.contracts.candidate import (
+    CandidateProposal,
+    CandidateVersion,
+    ProposalRejected,
+)
 from optimizer_platform.modules.optimization.domain import compose_candidate
 
 

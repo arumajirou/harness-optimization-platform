@@ -11,7 +11,6 @@ from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.telemetry import TelemetryResult
 
-
 _SECRET_KEY_PARTS = ("secret", "api_key", "apikey", "token", "password", "authorization")
 
 

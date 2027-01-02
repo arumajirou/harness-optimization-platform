@@ -4,17 +4,26 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from optimizer_platform.contracts.evaluation import EvaluationEvidence, PairedTaskOutcome
+from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
+from optimizer_platform.contracts.evaluation import (
+    EvaluationEvidence,
+    PairedTaskOutcome,
+)
 from optimizer_platform.contracts.execution import (
     NOT_APPLICABLE,
     CostBreakdown,
     ExecutionResult,
 )
-from optimizer_platform.modules.evaluation.domain import GatePolicy, GateResult, GateStatus, PairedEvaluator, evaluate_gate
 from optimizer_platform.integrations.fakes import FakeRunner
+from optimizer_platform.modules.evaluation.domain import (
+    GatePolicy,
+    GateResult,
+    GateStatus,
+    PairedEvaluator,
+    evaluate_gate,
+)
 from optimizer_platform.modules.experiments.domain import Budget, Trial, TrialStatus
 from optimizer_platform.modules.registry.domain import Deployment, HarnessVersion
-from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 
 
 @dataclass

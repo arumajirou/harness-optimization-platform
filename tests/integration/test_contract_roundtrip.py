@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionResult,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 
 

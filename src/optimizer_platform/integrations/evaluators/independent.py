@@ -11,9 +11,10 @@ import json
 import math
 import os
 import subprocess
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.evaluation import EvaluationReport, PairedTaskOutcome
 from optimizer_platform.contracts.execution import ExecutionResult

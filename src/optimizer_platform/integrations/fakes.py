@@ -8,18 +8,22 @@ optimization or claim real model quality.
 from __future__ import annotations
 
 import math
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
-from optimizer_platform.contracts.capabilities import ALL_CAPABILITIES, AdapterCapabilities
+from optimizer_platform.contracts.capabilities import (
+    ALL_CAPABILITIES,
+    AdapterCapabilities,
+)
 from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.ports import ModelResponse
 from optimizer_platform.contracts.execution import (
     NOT_APPLICABLE,
     CostBreakdown,
     ExecutionRequest,
     ExecutionResult,
 )
+from optimizer_platform.contracts.ports import ModelResponse
 
 
 def _fake_cost(total_micro_usd: int | None) -> CostBreakdown:

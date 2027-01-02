@@ -3,9 +3,10 @@ from __future__ import annotations
 import sys
 from dataclasses import replace
 
+from test_local_harness import _execution
+
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.modules.evaluation.domain import GatePolicy
-from test_local_harness import _execution
 
 
 def test_verifier_cannot_omit_mandatory_check_via_candidate_config(tmp_path) -> None:

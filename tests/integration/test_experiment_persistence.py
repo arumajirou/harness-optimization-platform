@@ -5,6 +5,7 @@ from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.modules.experiments.domain import BudgetError
 
+
 def _cost(target):
     return CostBreakdown(
         target_agent=target,

@@ -96,7 +96,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             # The catalog fixture is deliberately the same bytes for every
             # candidate; candidates that are not executable remain NOT_RUN.
-            from optimizer_platform.integrations.context_compression.fake import FAKE_BASELINE as catalog_baseline
+            from optimizer_platform.integrations.context_compression.fake import (
+                FAKE_BASELINE as catalog_baseline,
+            )
 
             candidates = _catalog_entries(args.execute, args.output.parent, catalog_baseline)
         report = build_report(args.run_id, candidates, args.mode)

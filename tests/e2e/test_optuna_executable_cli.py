@@ -6,10 +6,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from test_executable_cli import _run
 
 from optimizer_platform.contracts.candidate import canonical_hash
-from optimizer_platform.interfaces.cli.main import main
-from test_executable_cli import _run
 
 
 def test_optuna_real_adapter_through_executable_cli(tmp_path, capsys, monkeypatch) -> None:

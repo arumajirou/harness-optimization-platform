@@ -11,7 +11,6 @@ from pathlib import Path
 from optimizer_platform.integrations.context_compression.audit import CandidateSpec
 from optimizer_platform.integrations.context_compression.runner import CommandResult
 
-
 _FAKE_HEADER = (
     b"TASK-123\n"
     b"ERROR: login failed\n"

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateVersion, canonical_hash
+
+__all__ = ["CandidateVersion", "PromotionConflict", "canonical_hash"]
 
 
 class PromotionConflict(Exception):

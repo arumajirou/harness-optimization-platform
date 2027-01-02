@@ -10,7 +10,10 @@ _SRC = str(Path(__file__).resolve().parents[4])
 if _SRC not in sys.path:
     sys.path.append(_SRC)
 
-from optimizer_platform.integrations.context_compression.guard import default_store, reduce_output  # noqa: E402
+from optimizer_platform.integrations.context_compression.guard import (
+    default_store,
+    reduce_output,
+)
 
 
 def _transform(output: str = "", command: str = "", **_: object) -> str | None:

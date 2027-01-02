@@ -32,7 +32,9 @@ def _request(command: tuple[str, ...], config: dict) -> ExecutionRequest:
 
 
 def test_model_provenance_persists_hashes_without_raw_prompt_or_credentials(tmp_path) -> None:
-    from optimizer_platform.integrations.harnesses.provenance import ProvenanceRecordingRunner
+    from optimizer_platform.integrations.harnesses.provenance import (
+        ProvenanceRecordingRunner,
+    )
 
     store = SqliteStore(tmp_path / "model.sqlite")
     backend = FakeModelBackend(response_text="model secret output", cost_micro_usd=0)
@@ -61,7 +63,9 @@ def test_model_provenance_persists_hashes_without_raw_prompt_or_credentials(tmp_
 
 
 def test_tool_provenance_persists_hash_only_call_record(tmp_path) -> None:
-    from optimizer_platform.integrations.harnesses.provenance import ProvenanceRecordingRunner
+    from optimizer_platform.integrations.harnesses.provenance import (
+        ProvenanceRecordingRunner,
+    )
 
     command = (sys.executable, "-c", "print('token=secret-value')")
     store = SqliteStore(tmp_path / "tool.sqlite")

@@ -9,7 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 
-from optimizer_platform.integrations.thinking.latent import (  # noqa: E402
+from optimizer_platform.integrations.thinking.latent import (
     KINDS,
     LATENT_CONFIG,
     Sampling,
@@ -18,8 +18,8 @@ from optimizer_platform.integrations.thinking.latent import (  # noqa: E402
     generate,
     step,
 )
-from optimizer_platform.integrations.thinking.modes import load_modes  # noqa: E402
-from optimizer_platform.integrations.thinking.problems import Problem  # noqa: E402
+from optimizer_platform.integrations.thinking.modes import load_modes
+from optimizer_platform.integrations.thinking.problems import Problem
 
 VOCAB, CLOSE, NEWLINE, EOS = 40, 7, 8, 9
 PROMPT = [1, 2, 3, 4]

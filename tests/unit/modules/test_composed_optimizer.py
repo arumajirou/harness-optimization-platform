@@ -2,7 +2,7 @@ import pytest
 
 from optimizer_platform.contracts.candidate import CandidateVersion
 from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.execution import CostBreakdown, NOT_APPLICABLE
+from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.modules.optimization.application import ComposedOptimizer
 from optimizer_platform.modules.optimization.domain import compose_candidate

@@ -15,7 +15,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from optimizer_platform.interfaces.cli import acceptance_status as acceptance_status_module
+from optimizer_platform.interfaces.cli import (
+    acceptance_status as acceptance_status_module,
+)
 from optimizer_platform.interfaces.cli.acceptance_status import (
     LEDGER_STATUSES,
     acceptance_status,

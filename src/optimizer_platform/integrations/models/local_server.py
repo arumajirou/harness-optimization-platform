@@ -14,14 +14,19 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from urllib.parse import urlsplit
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
-from optimizer_platform.contracts.execution import ExecutionNotStarted, ExecutionRequest, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    ExecutionNotStarted,
+    ExecutionRequest,
+    ExecutionResult,
+)
 from optimizer_platform.contracts.ports import HarnessRunner
 
 _POLL_SECONDS = 0.1
@@ -58,7 +63,7 @@ class ModelServerConfig:
         object.__setattr__(self, "log_path", Path(self.log_path))
 
     @classmethod
-    def load(cls, path: Path) -> "ModelServerConfig":
+    def load(cls, path: Path) -> ModelServerConfig:
         values: Any = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(values, dict):
             raise ValueError("model server config must be a JSON object")

@@ -14,7 +14,6 @@ import re
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any
 
 _SENSITIVE_KEY = re.compile(r"(?i)(api[_-]?key|token|password|secret|credential)")
 _SENSITIVE_TEXT = re.compile(

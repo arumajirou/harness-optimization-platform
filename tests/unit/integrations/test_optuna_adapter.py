@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from optimizer_platform.contracts.candidate import CandidateVersion, import_candidate_config
-from optimizer_platform.modules.optimization.domain import compose_candidate
+from optimizer_platform.contracts.candidate import (
+    CandidateVersion,
+    import_candidate_config,
+)
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
 from optimizer_platform.integrations.optimizers.optuna_adapter import OptunaOptimizer
+from optimizer_platform.modules.optimization.domain import compose_candidate
 
 
 class FakeTrial:

@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.capabilities import UnsupportedCapability
-from optimizer_platform.contracts.harness import validate_skill_reference
 from optimizer_platform.contracts.execution import (
     COST_CATEGORIES,
     NOT_APPLICABLE,
@@ -22,12 +22,15 @@ from optimizer_platform.contracts.execution import (
     ExecutionRequest,
     ExecutionResult,
 )
+from optimizer_platform.contracts.harness import validate_skill_reference
 from optimizer_platform.integrations.sandboxes.local import (
     LocalSandboxRunner,
     _safe_config,
 )
-from optimizer_platform.modules.execution.memory import LocalMemory, validate_memory_entry
-
+from optimizer_platform.modules.execution.memory import (
+    LocalMemory,
+    validate_memory_entry,
+)
 
 _ABSOLUTE_PATH = re.compile(r"(?<![A-Za-z0-9_])/(?:[^/\s]+/)*[^/\s]*")
 _WINDOWS_ABSOLUTE_PATH = re.compile(r"(?i)(?<![A-Za-z0-9_])(?:[A-Z]:[\\/]|\\\\)")

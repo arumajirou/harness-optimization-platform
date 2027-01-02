@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateVersion
-from optimizer_platform.contracts.evaluation import EvaluationEvidence, EvaluationReport, PairedTaskOutcome
+from optimizer_platform.contracts.evaluation import (
+    EvaluationEvidence,
+    EvaluationReport,
+    PairedTaskOutcome,
+)
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.execution import (
     COST_CATEGORIES,
@@ -27,7 +32,7 @@ from optimizer_platform.contracts.ports import (
     HarnessRunner,
     Optimizer,
 )
-from optimizer_platform.modules.evaluation.domain import GatePolicy, PairedEvaluator
+from optimizer_platform.modules.evaluation.domain import GatePolicy
 from optimizer_platform.modules.optimization.domain import compose_candidate
 from optimizer_platform.modules.tasks.domain import select_tasks_for_config
 

@@ -1,7 +1,10 @@
 import pytest
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
-from optimizer_platform.contracts.capabilities import AdapterCapabilities, CAP_COST_REPORTING
+from optimizer_platform.contracts.capabilities import (
+    CAP_COST_REPORTING,
+    AdapterCapabilities,
+)
 from optimizer_platform.contracts.ports import (
     BudgetAccounting,
     CandidateRegistry,

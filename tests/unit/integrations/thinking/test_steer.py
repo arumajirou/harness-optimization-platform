@@ -11,8 +11,8 @@ import pytest
 torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 
-from optimizer_platform.integrations.thinking import steer as st  # noqa: E402
-from optimizer_platform.integrations.thinking.latent import Sampling, generate  # noqa: E402
+from optimizer_platform.integrations.thinking import steer as st
+from optimizer_platform.integrations.thinking.latent import Sampling, generate
 
 WIDTH = 32
 

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import pytest
 from uuid import UUID
+
+import pytest
 
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.integrations.telemetry.opik import OpikEventSink, TelemetryError

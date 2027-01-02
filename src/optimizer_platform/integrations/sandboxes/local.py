@@ -8,8 +8,9 @@ import signal
 import subprocess
 import tempfile
 import time
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.capabilities import (
     CAP_COST_REPORTING,

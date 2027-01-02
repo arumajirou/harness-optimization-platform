@@ -1,13 +1,13 @@
 """A run that never started must stay restartable; an uncertain run must not."""
 
 import pytest
+from test_port_orchestration import _create, _runner
 
 from optimizer_platform.bootstrap.fake_experiment import build_experiment_runner
 from optimizer_platform.contracts.execution import ExecutionNotStarted
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeRunner
 from optimizer_platform.modules.experiments.domain import TrialError
-from test_port_orchestration import _create, _runner
 
 
 class FlakyRunner(FakeRunner):

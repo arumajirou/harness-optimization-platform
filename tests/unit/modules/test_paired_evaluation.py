@@ -4,7 +4,11 @@ import pytest
 
 from optimizer_platform.contracts.evaluation import PairedTaskOutcome
 from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
-from optimizer_platform.modules.evaluation.domain import GatePolicy, GateStatus, evaluate_gate
+from optimizer_platform.modules.evaluation.domain import (
+    GatePolicy,
+    GateStatus,
+    evaluate_gate,
+)
 
 
 def _pairs(baseline, candidate):

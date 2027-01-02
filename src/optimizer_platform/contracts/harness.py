@@ -8,9 +8,9 @@ policy.  SDK-specific types stay outside this module.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from typing import Any, Mapping
-
+from typing import Any
 
 HARNESS_SURFACES = {
     "H01": "task_decomposition",
@@ -455,7 +455,7 @@ class HarnessConfig:
         object.__setattr__(self, "policy_refs", dict(self.policy_refs))
 
     @classmethod
-    def from_candidate(cls, version) -> "HarnessConfig":
+    def from_candidate(cls, version) -> HarnessConfig:
         return cls(parent_hash=version.parent_hash, config=version.to_payload())
 
     def to_payload(self) -> dict[str, Any]:

@@ -10,10 +10,12 @@ import math
 from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
-from optimizer_platform.contracts.capabilities import CAP_CONFIG_EXPORT, AdapterCapabilities
+from optimizer_platform.contracts.capabilities import (
+    CAP_CONFIG_EXPORT,
+    AdapterCapabilities,
+)
 from optimizer_platform.contracts.evaluation import EvaluationReport
 from optimizer_platform.contracts.execution import CostBreakdown
-
 
 _PROTECTED_CONTEXT = {
     "hidden_tests",

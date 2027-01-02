@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionResult,
+)
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.modules.evaluation.domain import GatePolicy
 

@@ -29,10 +29,7 @@ GROUPS = {
     "switch": ("元の会話に戻る", "別の会話を2つ挟んだあとで、最初の会話の続きに答えます。"),
 }
 
-_WORDS = (
-    "amber basin cedar delta ember fjord grove harbor island jasper kernel lagoon meadow nickel orchard "
-    "pebble quartz ridge saddle timber upland valley willow yarrow zephyr"
-).split()
+_WORDS = ["amber", "basin", "cedar", "delta", "ember", "fjord", "grove", "harbor", "island", "jasper", "kernel", "lagoon", "meadow", "nickel", "orchard", "pebble", "quartz", "ridge", "saddle", "timber", "upland", "valley", "willow", "yarrow", "zephyr"]
 
 
 @dataclass(frozen=True)

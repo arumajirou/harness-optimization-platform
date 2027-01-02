@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.ports import Optimizer
 from optimizer_platform.contracts.execution import (
     COST_CATEGORIES,
     NOT_APPLICABLE,
     CostBreakdown,
 )
+from optimizer_platform.contracts.ports import Optimizer
 from optimizer_platform.modules.optimization.domain import compose_candidate
 
 

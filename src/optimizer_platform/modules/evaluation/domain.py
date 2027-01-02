@@ -9,9 +9,10 @@ documented in docs/architecture/INTEGRATED_PLATFORM.md and README.md.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 from optimizer_platform.contracts.evaluation import (
     EvaluationEvidence,
@@ -473,9 +474,7 @@ def evaluate_gate(
     }
     quality_fail = {"below_quality_floor", "quality_regression"}
     cost_fail = {"cost_improvement_required"}
-    if any(reason in quality_fail for reason in reasons) and not any(reason in quality_hold for reason in reasons):
-        status = GateStatus.FAIL
-    elif any(reason in cost_fail for reason in reasons) and not any(
+    if any(reason in quality_fail for reason in reasons) and not any(reason in quality_hold for reason in reasons) or any(reason in cost_fail for reason in reasons) and not any(
         reason in quality_hold | {"unknown_cost", "no_successful_tasks"} for reason in reasons
     ):
         status = GateStatus.FAIL

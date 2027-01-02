@@ -5,7 +5,10 @@ import sys
 
 import pytest
 
-from optimizer_platform.contracts.candidate import CandidateVersion, import_candidate_config
+from optimizer_platform.contracts.candidate import (
+    CandidateVersion,
+    import_candidate_config,
+)
 from optimizer_platform.integrations.optimizers.cli_adapter import (
     CliAdapterError,
     CliOptimizerAdapter,

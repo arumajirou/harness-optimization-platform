@@ -7,14 +7,19 @@ import json
 import platform
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Mapping, Protocol
+from typing import Protocol
 
-from optimizer_platform.integrations.context_compression.measurement import measure_output
-from optimizer_platform.integrations.context_compression.runner import CommandResult, IsolatedCommandRunner
-
+from optimizer_platform.integrations.context_compression.measurement import (
+    measure_output,
+)
+from optimizer_platform.integrations.context_compression.runner import (
+    CommandResult,
+    IsolatedCommandRunner,
+)
 
 _STATUSES = ("PASS", "FAIL", "INCONCLUSIVE", "NOT_RUN")
 
@@ -291,7 +296,7 @@ def build_report(run_id: str, candidates: list[dict[str, object]], mode: str) ->
         "schema_version": "1",
         "run_id": run_id,
         "mode": mode,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "environment": {
             "python_version": sys.version.split()[0],
             "platform": platform.platform(),

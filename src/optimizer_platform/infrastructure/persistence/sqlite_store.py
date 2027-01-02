@@ -6,11 +6,12 @@ import json
 import sqlite3
 import threading
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateVersion, canonical_hash
 from optimizer_platform.contracts.evaluation import EvaluationReport
@@ -22,7 +23,11 @@ from optimizer_platform.contracts.execution import (
     ExecutionResult,
 )
 from optimizer_platform.modules.experiments.domain import BudgetError, TrialError
-from optimizer_platform.modules.registry.domain import CandidateModified, Deployment, PromotionConflict
+from optimizer_platform.modules.registry.domain import (
+    CandidateModified,
+    Deployment,
+    PromotionConflict,
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS deployments (
@@ -132,7 +137,7 @@ CREATE TABLE IF NOT EXISTS budget_settlement_rows (
 
 
 def _utcnow() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _json_default(value: Any) -> Any:

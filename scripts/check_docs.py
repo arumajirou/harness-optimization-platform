@@ -132,7 +132,7 @@ def parse_yaml_files(root: Path) -> tuple[int, list[str]]:
     entries for files that could not be parsed.
     """
     files = sorted([*root.rglob("*.yaml"), *root.rglob("*.yml")])
-    return _parse_yaml_files_entries(((str(path), path) for path in files))
+    return _parse_yaml_files_entries((str(path), path) for path in files)
 
 
 def _git_ls_files(repo_root: Path) -> list[str]:

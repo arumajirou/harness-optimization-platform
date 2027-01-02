@@ -132,7 +132,7 @@ def test_drive_returns_a_permission_question_to_the_operator():
     assert final is Decision.ASK_PERMISSION
 
 
-from optimizer_platform.modules.operations.goal_run import make_turn  # noqa: E402
+from optimizer_platform.modules.operations.goal_run import make_turn
 
 
 def test_turn_progress_comes_from_state_change_not_reply_text():
@@ -153,8 +153,9 @@ def test_a_failed_send_is_a_failed_turn_not_a_stop():
 
 
 def test_permission_marker_in_reply_is_surfaced():
-    from optimizer_platform.modules.operations.approval_ledger import ApprovalLedger
     from pathlib import Path as _P
+
+    from optimizer_platform.modules.operations.approval_ledger import ApprovalLedger
     led = ApprovalLedger(_P("/nonexistent-ledger.json"))  # no approval entry
     turn = make_turn(lambda prompt: "NEED_PERMISSION: push to remote", lambda: "same",
                      ledger=led, operation="push", scope="remote", target_sha="sha1")

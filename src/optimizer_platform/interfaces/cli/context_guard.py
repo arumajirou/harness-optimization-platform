@@ -6,7 +6,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from optimizer_platform.integrations.context_compression.guard import default_store, reduce_output
+from optimizer_platform.integrations.context_compression.guard import (
+    default_store,
+    reduce_output,
+)
 
 
 def main(argv: list[str] | None = None) -> int:

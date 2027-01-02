@@ -7,9 +7,9 @@ import re
 NONE = "記号だけ"
 # Words that are also common in English or as names in formulas (no, y) are left out.
 _COMMON = {
-    "英語": "the is of and to so we it that this then not are with for need if from".split(),
-    "スペイン語": "el la los las de que es en por para con una un se entonces si".split(),
-    "ドイツ語": "der die das und ist ein eine von zu mit nicht den also wir es sind dann".split(),
+    "英語": ["the", "is", "of", "and", "to", "so", "we", "it", "that", "this", "then", "not", "are", "with", "for", "need", "if", "from"],
+    "スペイン語": ["el", "la", "los", "las", "de", "que", "es", "en", "por", "para", "con", "una", "un", "se", "entonces", "si"],
+    "ドイツ語": ["der", "die", "das", "und", "ist", "ein", "eine", "von", "zu", "mit", "nicht", "den", "also", "wir", "es", "sind", "dann"],
 }
 
 
