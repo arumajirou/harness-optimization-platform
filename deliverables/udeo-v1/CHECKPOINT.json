@@ -1,0 +1,33 @@
+{
+  "run": "udeo-v1.0",
+  "date": "2027-01-02",
+  "status": "PARTIALLY_VERIFIED",
+  "base_sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142",
+  "branch": "chore/udeo-v1-0-artifacts-20270102",
+  "verified": [
+    "PHASE 1 inventory complete (TOOL_INVENTORY.json)",
+    "PHASE 2 repairs: aider-chat/axoniq/codegraphcontext/glances/ruff-mypy-ty/egg-info (exit 0 each)",
+    "PHASE 3: 51 candidates classified (13 REUSE / 34 REJECT / 4 BLOCKED / 0 ADOPT)",
+    "PHASE 4 baseline measured at fixed SHA (3x serial, 2x xdist, collect, targeted)",
+    "PHASE 6: xdist -n4 workflow optimization measured -61.2% wall, exit 0 both arms"
+  ],
+  "partially_verified": [
+    "PHASE 5: branch pushed pending; remote readback recorded in KPI_REPORT after push"
+  ],
+  "not_run": [
+    "LLM latency/token metrics (GPU forbidden: Basalt resident)",
+    "SBOM (Syft install needs approval)",
+    "independent judge (external)",
+    "coverage/e2e/gitleaks full acceptance on changed code (no code changed this run; artifacts only)"
+  ],
+  "blocked": [
+    "merge PR #57/#59/#65 (not authorized)",
+    "uv cache prune (lock held by concurrent process)",
+    "actionlint/zizmor/RTK (approval/identity)"
+  ],
+  "preserved": [
+    "main worktree dirty state 105 modified + 7 untracked untouched",
+    "/mnt/e/huggingface/tmp/opencode/f04-tools-venv kept (superseded, not deleted)",
+    "all 27+ worktrees kept"
+  ]
+}

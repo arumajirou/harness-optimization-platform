@@ -1,0 +1,52 @@
+category,candidate,version_or_state,license,classification,rationale
+TEST,pytest-testmon,2.4.2 (PyPI),MIT,REJECT,redundant with pytest-xdist measured -61% wall; adds stale-selection risk and new dependency
+TEST,pytest-xdist,in uv.lock,BSD,REUSE,measured serial 145.66s -> -n4 56.46s (exit 0); no new tool
+TEST,pytest-split,0.11.0 (PyPI),MIT,REJECT,single CI runner; no sharding need
+TEST,hypothesis,6.179.0 (PyPI),MPL-2.0,REJECT,suite is deterministic contract tests; no measured property-testing gap
+TEST,mutmut,3.10.0 (PyPI),BSD-3-Clause,REJECT,mutation testing outside current quality gate; cost not justified by measurements
+CONTEXT,RTK,unidentified package,-,BLOCKED,identity/package unverified; cannot evaluate without a definitive upstream
+CONTEXT,Headroom,installed (uv tool headroom-ai),-,REUSE,proxy/compression/caching layer already deployed
+CONTEXT,Serena,installed (uv tool serena-agent),-,REUSE,existing asset
+CONTEXT,CodeGraphContext,repaired this run (cgc),-,REUSE,broken uv env repaired; reusable
+CONTEXT,SCIP,not installed,-,REJECT,CodeGraphContext covers code-graph need
+CONTEXT,Repomix,not installed,-,REJECT,no measured context-token bottleneck; Headroom layer present
+CONTEXT,LLMLingua,not installed,-,REJECT,compression handled by Headroom layer
+CONTEXT,Aider Repository Map,aider 0.86.2 (repaired this run),-,REUSE,aider installed with repo-map capability
+EXECUTION,mise,not installed,-,REJECT,uv + Makefile cover task running
+EXECUTION,Moon,not installed,-,REJECT,no polyrepo JS/TS build
+EXECUTION,Dagger,not installed,-,REJECT,CI is GitHub Actions + Make; no container pipeline need
+EXECUTION,Pants,not installed,-,REJECT,uv workspace sufficient
+EXECUTION,Task,installed,-,REUSE,existing asset
+EXECUTION,Just,installed,-,REUSE,existing asset
+EXECUTION,Persistent Worker,repo supervisor/recovery modules,internal,REUSE,existing harness implementation
+PROFILING,py-spy,installed (uv tool),-,REUSE,existing asset
+PROFILING,VizTracer,not installed,-,REJECT,py-spy + pytest durations sufficient
+PROFILING,Memray,1.21.1 (PyPI),Apache-2.0,REJECT,RSS covered by /usr/bin/time MAXRSS (~100MB); no deep-profiling need measured
+PROFILING,Scalene,2.4.0 (PyPI),?,REJECT,same as Memray
+PROFILING,Perfetto,not installed,-,REJECT,trace-UI tool; not applicable to this workload
+PROFILING,hyperfine,1.19.0 installed,-,REUSE,existing asset; used for benchmark discipline
+RUNTIME,orjson,3.13.0 (PyPI),MPL-2.0,REJECT,no measured serialization bottleneck; stdlib json by design
+RUNTIME,msgspec,0.23.0 (PyPI),BSD-3-Clause,REJECT,same
+RUNTIME,uvloop,0.24.0 (PyPI),MIT,REJECT,no asyncio server loop in repo; CLI/pytest synchronous
+RUNTIME,Granian,3.0.0 (PyPI),BSD-3-Clause,REJECT,no ASGI server in repo
+RUNTIME,DiskCache,5.6.4 (PyPI),Apache-2.0,REJECT,SQLite + CAS is the architectural persistence choice
+RUNTIME,Polars,2.2.0 (PyPI),proprietary-style,REJECT,no dataframe workload
+RUNTIME,DuckDB,2.0.1 (PyPI),?,REJECT,SQLite persistence is an architectural decision
+RUNTIME,PyO3,not installed,-,REJECT,no Rust extension planned
+QUALITY,actionlint,missing,-,BLOCKED,workflow lint valuable (.github/workflows/ci.yml exists); binary install needs approval
+QUALITY,zizmor,missing,-,BLOCKED,same; needs approval
+QUALITY,ShellCheck,installed,-,REUSE,existing asset
+QUALITY,OSV-Scanner,missing,-,REJECT,pip-audit (in uv.lock) + gitleaks cover current dependency/secret scope
+QUALITY,Syft,missing,-,BLOCKED,SBOM is a Phase-7 acceptance item; tool install needs approval; SBOM NOT_RUN this run
+QUALITY,Grype,missing,-,REJECT,vuln scanning covered by pip-audit for current scope
+QUALITY,Deptry,0.25.1 (PyPI),MIT,REJECT,ruff covers unused-import/dead-code basics
+QUALITY,Vulture,2.18 (PyPI),MIT,REJECT,same
+QUALITY,Import Linter,2.18 (PyPI),BSD-2-Clause,REJECT,module boundaries enforced by review + architecture docs; no measured violation
+NPM,Biome,missing,-,REJECT,no JS/TS build in repo
+NPM,Oxlint,installed,-,REUSE,existing asset
+NPM,ast-grep,0.51.4 installed,-,REUSE,existing asset
+NPM,esbuild,missing,-,REJECT,no JS build
+NPM,SWC,missing,-,REJECT,no JS build
+NPM,Rolldown,missing,-,REJECT,no JS build
+NPM,tsx,missing,-,REJECT,no JS build
+NPM,Vitest,missing,-,REJECT,no JS tests

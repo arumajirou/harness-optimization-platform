@@ -1,0 +1,9 @@
+id,task,depends_on,status,evidence,exit_code
+P1,inventory-and-provenance,-,DONE,TOOL_INVENTORY.json; gh issue/pr list; git rev-list counts; disk/du/worktree scans,0
+P2,repair-environment,P1,DONE,TOOL_INVENTORY.json repairs_this_run; aider/axon/cgc --help OK; glances 4.5.5 OK; ruff/mypy/ty stable venvs,0
+P3,oss-discovery,P1,DONE,OSS_COMPARISON.csv (51 candidates classified),0
+P4,baseline,P1,DONE,BENCHMARK_BASELINE.json (3x full serial runs + collect + targeted + xdist),0
+P5,remote-artifacts-branch,P2+P4,IN_PROGRESS,this branch chore/udeo-v1-0-artifacts-20270102 from origin/main 2d68dde,pending push
+P6,optimization-loop,P4,DONE,xdist -n4 measured -61.2% wall vs serial (OPT-01); no code change adopted,0
+P7,acceptance,P5,PENDING,gitleaks + targeted pytest on branch; full-suite evidence from base SHA run,0
+P8,delivery,P5+P7,PENDING,this artifact set + SHA256SUMS + KPI_REPORT,0

@@ -1,0 +1,21 @@
+{
+  "run": "udeo-v1.0",
+  "denominator_policy": "fixed: 51 OSS candidates (OSS_COMPARISON.csv) + 8 pipeline tasks (TASK_DAG.json); no scope combining",
+  "tasks": {
+    "P1_inventory": {"status": "DONE", "evidence": "TOOL_INVENTORY.json"},
+    "P2_repair": {"status": "DONE", "evidence": "aider-chat/axoniq/codegraphcontext reinstalled; glances deduped; ruff/mypy/ty stable; egg-info removed; uv-cache-prune BLOCKED (lock held)"},
+    "P3_discovery": {"status": "DONE", "evidence": "OSS_COMPARISON.csv: 13 REUSE / 34 REJECT / 4 BLOCKED / 0 ADOPT"},
+    "P4_baseline": {"status": "DONE", "evidence": "BENCHMARK_BASELINE.json @ 2d68dde"},
+    "P5_remote": {"status": "IN_PROGRESS", "evidence": "branch chore/udeo-v1-0-artifacts-20270102; push+readback pending"},
+    "P6_loop": {"status": "DONE", "evidence": "OPT-01 xdist -n4: 145.66s -> 56.46s (-61.2%), exit 0; workflow-level, no code change"},
+    "P7_acceptance": {"status": "PENDING", "evidence": "gitleaks + branch pytest; SBOM NOT_RUN (Syft blocked on approval)"},
+    "P8_delivery": {"status": "PENDING", "evidence": "artifact set + SHA256SUMS"}
+  },
+  "blockers": [
+    {"id": "B-merge", "desc": "PR #57/#59/#65 MERGEABLE but merge not authorized"},
+    {"id": "B-tools", "desc": "actionlint/zizmor/Syft install needs approval; RTK identity unverified"},
+    {"id": "B-disk", "desc": "/ 97% used (34G free); uv cache prune blocked by concurrent lock"},
+    {"id": "B-gpu", "desc": "Basalt resident (15186/16303 MiB); GPU workloads + live LLM metrics (TTFT/TPS) NOT_RUN"},
+    {"id": "B-judge", "desc": "independent judge external to this host"}
+  ]
+}

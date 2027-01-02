@@ -1,0 +1,16 @@
+{
+  "sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142",
+  "worktree": "/mnt/e/env/harness/worktrees/hop-main-baseline-20270102",
+  "date": "2027-01-02",
+  "host": {"cpu_cores": 32, "gpu_used_mib": 15186, "gpu_total_mib": 16303, "disk_root_free_gb": 34, "disk_e_free_gb": 160},
+  "collection": {"tests_collected": 1608, "collect_seconds": 0.35, "collect_wall_seconds_incl_startup": 1.04},
+  "full_serial": {"runs_seconds": [146.85, 145.66, 145.35], "median_seconds": 145.66, "max_rss_kb": 102932, "exit_code": 0},
+  "targeted_modules_unit": {"scope": "tests/unit/modules", "seconds": 28.54, "exit_code": 0},
+  "xdist_n4": {"runs_seconds": [56.28, 56.65], "median_seconds": 56.46, "exit_code": 0},
+  "not_run": {
+    "llm_metrics": "TTFT/TPS/P50/P95, token counts, model-load counts: NOT_RUN (Basalt resident; GPU workloads forbidden; no live model calls in scope)",
+    "cache_hit_rate": "historical master ledger only (CLI 3/3, e2e 2/2 @ prior run); not re-measured",
+    "agent_task_success_rate": "NOT_RUN (external)"
+  },
+  "comparability_note": "prior master median 72.5s was on a smaller suite (1212-1228 tests); current suite is 1608 tests, so wall times are NOT comparable across runs; only same-SHA comparisons in this file are valid"
+}

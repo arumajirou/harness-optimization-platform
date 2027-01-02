@@ -1,0 +1,19 @@
+{
+  "sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142 (unchanged; workflow-level optimization only, no code change)",
+  "date": "2027-01-02",
+  "workflow_optimization": {
+    "change": "local verification uses pytest -n 4 (pytest-xdist, already in uv.lock; REUSE, zero new dependencies)",
+    "full_suite_serial_median_seconds": 145.66,
+    "full_suite_xdist_n4_median_seconds": 56.46,
+    "improvement_percent": 61.2,
+    "exit_code": 0,
+    "quality_check": "same suite, same SHA, exit 0 both arms; no test weakened"
+  },
+  "environment_repairs": {
+    "agent_tools_restored": ["aider-chat 0.86.2", "axoniq 1.0.1 (mcp<2)", "codegraphcontext (cgc)"],
+    "dedup": "glances pipx duplicate removed; uv tool 4.5.5 retained",
+    "stability": "ruff 0.17.8 / mypy 2.5.0 / ty 1.5.0 moved from /mnt/e tmp venv symlinks to stable uv tool venvs at pinned versions",
+    "metadata": "src/optimizer_platform.egg-info build residue removed (gitignored)"
+  },
+  "unchanged": ["repo code", "tests", "CI config", "main worktree dirty state (105+7 preserved)"]
+}
