@@ -178,7 +178,7 @@ def test_apply_is_gated_and_backs_up_before_writing(paths: dict[str, Path]) -> N
 def test_generated_staging_contains_no_secret_material(paths: dict[str, Path]) -> None:
     p = paths["root"] / "config.yaml"
     p.write_text(HERMES_CURRENT.replace(
-        "  local-192k:\n", "  local-192k:\n    api_key: sk-live-0123456789abcdef\n"), encoding="utf-8")
+        "  local-192k:\n", "  local-192k:\n    api_key: " + "sk-live-" + "0" * 24 + "\n"), encoding="utf-8")
     snaps = {
         "opencode": read_opencode_config(paths["opencode"]),
         "dsh": read_dsh_settings(paths["dsh"]),
