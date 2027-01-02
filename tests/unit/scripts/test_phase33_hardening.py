@@ -137,7 +137,7 @@ def test_no_descendant_survives_lock_release(tmp_path):
          "sh", "-c", f"sleep 30 & echo $! > {marker}; wait"],
         check=False, capture_output=True, text=True, timeout=30)
     assert r.returncode == 124
-    pgid = next(int(l.split()[-1]) for l in r.stdout.splitlines() if l.startswith("process_group"))
+    pgid = next(int(line.split()[-1]) for line in r.stdout.splitlines() if line.startswith("process_group"))
     time.sleep(1.5)
     alive = any(_pgid(p) == pgid for p in Path("/proc").iterdir() if p.name.isdigit())
     assert not alive, "protected descendant survived lock release"

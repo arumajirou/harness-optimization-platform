@@ -13,8 +13,8 @@ SCRIPTS = ROOT / "scripts" / "quality"
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "src"))
 
-from evidence_store import EvidenceStore
-from hook_bridge import (
+from evidence_store import EvidenceStore  # noqa: E402  (sys.path setup must run first)
+from hook_bridge import (  # noqa: E402
     handle_notification,
     make_argv_runner,
 )

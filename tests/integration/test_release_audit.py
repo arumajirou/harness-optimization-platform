@@ -47,8 +47,13 @@ SBOM_SCRIPT = REPO_ROOT / "scripts" / "sbom_report.py"
 # 2027-01-01: refreshed for the main-union merge (d13a6db): uv.lock gained exactly
 # { name = "pydantic" } + { name = "pydantic", specifier = ">=2" } (main's pyproject);
 # prior digest 626518e... was the cb47c9e lock; `uv lock --check --offline` exit 0.
+# 2027-01-02: refreshed for the full-merge sync (main 2d68dde, PRs #66/#67/#69 merged):
+# uv.lock is the git auto-merge union of both sides — main's dev/qa packages added
+# (bandit, mypy, ruff, semgrep, pip-audit, pre-commit, pytest-cov/xdist/benchmark,
+# cryptography, mcp, ...), zero removals, click/rich/typer resolved to main's pins;
+# `uv lock --check` exit 0; prior digest 01bd092... was the 83daafa lock.
 RECORDED_LOCK_DIGEST = (
-    "01bd092d1b9f1f32f12d00b70498e8e17e73fea71e51daec186b8a896e260308"
+    "704744b40453c01f3677b5dad2099f700483d52a11790075310814144cca134b"
 )
 # Synthetic canary used to prove redaction; not a real credential.
 CANARY_SECRET = "SYNTH-CANARY-8f2a-not-a-real-credential"

@@ -25,6 +25,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "quality"))
 
+import writer_lock  # noqa: E402  (scripts/quality path must be on sys.path first)
 from optimizer_platform.modules.operations.approval_ledger import ApprovalLedger
 from optimizer_platform.modules.operations.goal_checkpoint import (
     GoalCheckpointError,
@@ -57,7 +58,10 @@ def test_r01_unauthorized_send_not_called(tmp_path: Path, case: str):
     if case == "expired":
         led.approve("push", "remote", "sha1", time.time() - 1)
     calls = []
-    send = lambda prompt: calls.append(prompt) or "reply"
+
+    def send(prompt):
+        return calls.append(prompt) or "reply"
+
     op, scope, sha = "push", "remote", "sha1"
     if case == "scope":
         led.approve("push", "other", "sha1", time.time() + 60)  # approval exists, wrong scope
@@ -166,7 +170,6 @@ def test_r02_full_state_restored(tmp_path: Path):
 
 
 # ---------------------------------------------------------------- R03
-import writer_lock
 
 
 def _survivor_cmd(marker: Path) -> list[str]:
@@ -315,7 +318,7 @@ def test_r06_twenty_task_dag_with_faults(tmp_path):
     assert "approved" not in sup.completed  # approval task never auto-runs
     assert sup.completed >= {"root0", "mid15", "leaf", "flaky"}
     assert len(sup.completed) == 19, f"all runnable tasks must complete; got {len(sup.completed)}"
-    ev = [json.loads(l) for l in events.read_text().splitlines()]
+    ev = [json.loads(line) for line in events.read_text().splitlines()]
     assert any(e["event"] == "task_failed" for e in ev)  # comm failure injected+isolated
     # checkpoint resume: reload and remaining tasks reflect reality
     r = json.loads((sup_dir / "ckpt.json").read_text())

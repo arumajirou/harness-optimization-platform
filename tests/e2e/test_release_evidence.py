@@ -95,8 +95,11 @@ BASE_COMMIT = "7ebde5e6e6af397fbea2a4916d605bf176b921a1"  # F16完了 HEAD（SHA
 # 2027-01-01: refreshed for the main-union merge (d13a6db): uv.lock gained exactly
 # { name = "pydantic" } + { name = "pydantic", specifier = ">=2" } (main's pyproject);
 # prior digest 626518e... was the cb47c9e lock; `uv lock --check --offline` exit 0.
+# 2027-01-02: refreshed for the full-merge sync (main 2d68dde, PRs #66/#67/#69 merged):
+# uv.lock is the git auto-merge union (main's dev/qa packages added, zero removals);
+# `uv lock --check` exit 0; prior digest 01bd092... was the 83daafa lock.
 LOCK_EXPECTED_DIGEST = (
-    "01bd092d1b9f1f32f12d00b70498e8e17e73fea71e51daec186b8a896e260308"
+    "704744b40453c01f3677b5dad2099f700483d52a11790075310814144cca134b"
 )
 TERMINAL_STATUSES = {"SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED"}
 

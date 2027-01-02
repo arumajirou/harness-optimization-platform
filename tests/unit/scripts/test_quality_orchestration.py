@@ -6,6 +6,7 @@ log storage, SHA256 verification, stop-on-failure, CPU cap, no GPU, existing-fil
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -195,7 +196,6 @@ def test_pip_audit_allowlist_blocks_new_vulns():
 # ---------------------------------------------------------------------------
 # Phase 3.1 — fail-closed failure classification (RED before implementation)
 # ---------------------------------------------------------------------------
-import hashlib
 
 
 def _fp(test_id, filename, text):

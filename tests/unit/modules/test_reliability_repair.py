@@ -249,7 +249,7 @@ def test_t17_events_record_control_path(tmp_path):
     sup.events_path = tmp_path / "events.jsonl"
     from optimizer_platform.modules.operations.supervisor import run_async
     asyncio.run(run_async(sup))
-    events = [json.loads(l) for l in sup.events_path.read_text().splitlines()]
+    events = [json.loads(line) for line in sup.events_path.read_text().splitlines()]
     kinds = {e["event"] for e in events}
     assert {"task_started", "task_verified", "run_stopped"} <= kinds
     started = next(e for e in events if e["event"] == "task_started")
