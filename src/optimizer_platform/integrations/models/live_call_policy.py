@@ -7,8 +7,9 @@ filesystem side effect.  A valid plan is not authorization to execute a call.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 from urllib.parse import urlparse
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -28,9 +29,9 @@ class LiveCallPolicy:
     approval_ref: str | None = None
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, Any]) -> "LiveCallPolicy":
+    def from_mapping(cls, value: Mapping[str, Any]) -> LiveCallPolicy:
         if not isinstance(value, Mapping):
-            raise ValueError("live call policy must be a mapping")
+            raise ValueError("live call policy must be a mapping")  # noqa: TRY004
         known = {
             "allow_external",
             "allow_model_download",
@@ -82,7 +83,7 @@ class LiveCallPolicy:
         if not isinstance(self.allow_external, bool) or not isinstance(
             self.allow_model_download, bool
         ):
-            raise ValueError("live opt-in flags must be boolean")
+            raise ValueError("live opt-in flags must be boolean")  # noqa: TRY004
         if not self.allow_external and not self.allow_model_download:
             if (
                 self.endpoint is not None
@@ -113,8 +114,12 @@ class LiveCallPolicy:
         if not isinstance(self.approval_ref, str) or not self.approval_ref:
             raise ValueError("live opt-in requires an approval_ref")
         if self.allow_external and not self.credential_env:
-            raise ValueError("external live opt-in requires a credential environment name")
-        if self.credential_env is not None and not _ENV_NAME.fullmatch(self.credential_env):
+            raise ValueError(
+                "external live opt-in requires a credential environment name"
+            )
+        if self.credential_env is not None and not _ENV_NAME.fullmatch(
+            self.credential_env
+        ):
             raise ValueError("credential_env must be an environment variable name")
         return {
             "state": "contract_only",

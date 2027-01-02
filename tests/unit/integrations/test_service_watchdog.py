@@ -4,7 +4,10 @@ import json
 
 import pytest
 
-from optimizer_platform.integrations.models.service_watchdog import ServiceWatchdog, WatchTarget
+from optimizer_platform.integrations.models.service_watchdog import (
+    ServiceWatchdog,
+    WatchTarget,
+)
 
 ROUTER = WatchTarget(
     name="router",
@@ -46,13 +49,20 @@ def fake():
 
 def _watchdog(tmp_path, fake, *targets):
     return ServiceWatchdog(
-        tmp_path / "state", targets or (ROUTER,),
-        probe=fake.probe, start=fake.start, is_active=fake.is_active, clock=fake.clock,
+        tmp_path / "state",
+        targets or (ROUTER,),
+        probe=fake.probe,
+        start=fake.start,
+        is_active=fake.is_active,
+        clock=fake.clock,
     )
 
 
 def _history(tmp_path):
-    return [json.loads(line) for line in (tmp_path / "state" / "history.jsonl").read_text().splitlines()]
+    return [
+        json.loads(line)
+        for line in (tmp_path / "state" / "history.jsonl").read_text().splitlines()
+    ]
 
 
 def test_healthy_service_is_left_alone(tmp_path, fake):
@@ -124,7 +134,8 @@ def test_restart_limit_is_enforced_and_reported(tmp_path, fake):
 def test_start_failure_is_recorded_without_the_command(tmp_path, fake):
     fake.fail_start = True
     secret_target = WatchTarget(
-        name="opencode", health_url="http://127.0.0.1:4096/",
+        name="opencode",
+        health_url="http://127.0.0.1:4096/",
         start_command=("opencode", "serve", "--password", "hunter2"),
     )
     dog = _watchdog(tmp_path, fake, secret_target)
@@ -135,6 +146,7 @@ def test_start_failure_is_recorded_without_the_command(tmp_path, fake):
 
 def test_a_401_from_the_probe_counts_as_running(monkeypatch):
     import urllib.error
+
     from optimizer_platform.integrations.models import service_watchdog as module
 
     class Unauthorized:
@@ -156,7 +168,11 @@ def test_a_401_from_the_probe_counts_as_running(monkeypatch):
     ],
 )
 def test_invalid_targets_are_rejected(kwargs):
-    values = {"name": "x", "health_url": "http://127.0.0.1:1/", "start_command": ("true",)}
+    values = {
+        "name": "x",
+        "health_url": "http://127.0.0.1:1/",
+        "start_command": ("true",),
+    }
     with pytest.raises(ValueError):
         WatchTarget(**{**values, **kwargs})
 

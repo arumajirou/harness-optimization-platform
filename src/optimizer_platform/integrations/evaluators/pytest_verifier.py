@@ -6,7 +6,10 @@ import sys
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.sandbox import SandboxRequest
-from optimizer_platform.contracts.verification import VerificationRequest, VerificationResult
+from optimizer_platform.contracts.verification import (
+    VerificationRequest,
+    VerificationResult,
+)
 
 
 class PytestVerifier:

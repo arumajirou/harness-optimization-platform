@@ -155,9 +155,9 @@ def test_lease_concurrent_acquire_is_mutually_exclusive():
     done = threading.Event()
 
     def w2():
-        l = lease.acquire("w2", 10, owner="w2", wait_seconds=2)
+        held = lease.acquire("w2", 10, owner="w2", wait_seconds=2)
         done.set()
-        lease.release(l.token, owner="w2")
+        lease.release(held.token, owner="w2")
 
     t = threading.Thread(target=w2)
     t.start()

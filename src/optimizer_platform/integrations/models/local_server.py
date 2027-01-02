@@ -14,14 +14,19 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from urllib.parse import urlsplit
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
-from optimizer_platform.contracts.execution import ExecutionNotStarted, ExecutionRequest, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    ExecutionNotStarted,
+    ExecutionRequest,
+    ExecutionResult,
+)
 from optimizer_platform.contracts.ports import HarnessRunner
 
 _POLL_SECONDS = 0.1
@@ -48,22 +53,34 @@ class ModelServerConfig:
         ):
             raise ValueError("command must be a non-empty list of strings")
         url = urlsplit(self.health_url)
-        if url.scheme != "http" or url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        if url.scheme != "http" or url.hostname not in {
+            "127.0.0.1",
+            "localhost",
+            "::1",
+        }:
             raise ValueError("health_url must be a loopback http URL")
         if self.startup_timeout <= 0 or self.backoff_seconds < 0:
-            raise ValueError("startup_timeout must be positive and backoff_seconds non-negative")
-        if isinstance(self.max_start_attempts, bool) or not isinstance(self.max_start_attempts, int) or self.max_start_attempts < 1:
+            raise ValueError(
+                "startup_timeout must be positive and backoff_seconds non-negative"
+            )
+        if (
+            isinstance(self.max_start_attempts, bool)
+            or not isinstance(self.max_start_attempts, int)
+            or self.max_start_attempts < 1
+        ):
             raise ValueError("max_start_attempts must be a positive integer")
         object.__setattr__(self, "command", tuple(self.command))
         object.__setattr__(self, "log_path", Path(self.log_path))
 
     @classmethod
-    def load(cls, path: Path) -> "ModelServerConfig":
+    def load(cls, path: Path) -> ModelServerConfig:
         values: Any = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(values, dict):
-            raise ValueError("model server config must be a JSON object")
+            raise ValueError("model server config must be a JSON object")  # noqa: TRY004
         known = {field.name for field in fields(cls)}
-        if set(values) - known or not {"command", "health_url", "log_path"} <= set(values):
+        if set(values) - known or not {"command", "health_url", "log_path"} <= set(
+            values
+        ):
             raise ValueError("model server config has missing or unknown fields")
         return cls(**values)
 
@@ -95,7 +112,9 @@ class LocalModelServer:
                     time.sleep(_POLL_SECONDS)
                     state = self._probe()
                 if state == "listening":
-                    raise ExecutionNotStarted("model server is listening but not healthy")
+                    raise ExecutionNotStarted(
+                        "model server is listening but not healthy"
+                    )
             if state == "ready":
                 return ServerStatus("already_running")
 
@@ -108,7 +127,9 @@ class LocalModelServer:
                     return ServerStatus("started", attempt, pid)
                 if not retryable:
                     break
-            raise ExecutionNotStarted(f"model server did not start after {attempt} attempt(s): {failure}")
+            raise ExecutionNotStarted(
+                f"model server did not start after {attempt} attempt(s): {failure}"
+            )
 
     def _probe(self) -> str:
         try:
@@ -117,7 +138,11 @@ class LocalModelServer:
         except urllib.error.HTTPError:
             return "listening"
         except urllib.error.URLError as exc:
-            return "down" if isinstance(exc.reason, ConnectionRefusedError) else "listening"
+            return (
+                "down"
+                if isinstance(exc.reason, ConnectionRefusedError)
+                else "listening"
+            )
         except OSError:
             return "listening"
 

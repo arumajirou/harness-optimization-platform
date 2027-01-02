@@ -185,6 +185,7 @@ def _setup(path, store: SqliteStore, task_count: int) -> dict:
         },
     )
     spec = store.get_experiment("e")
+    assert spec is not None
     store.promote(spec["baseline_hash"], spec["baseline_hash"], 0)
     return spec
 
@@ -248,7 +249,9 @@ def test_backup_between_phases_restore_resume_does_not_duplicate_work(tmp_path) 
     assert retired.exists() and db.exists()
 
     reopened = SqliteStore(db)
-    resumed_runner = RecordingRunner(tmp_path / "workspaces", allowed_commands={command})
+    resumed_runner = RecordingRunner(
+        tmp_path / "workspaces", allowed_commands={command}
+    )
     result = _application(reopened, resumed_runner).run_executable("e")
 
     # (a) No duplicated work: the baseline is not re-executed and the
@@ -322,7 +325,9 @@ def test_backup_mid_settlement_restore_reconciles_open_reservation(tmp_path) -> 
     _retire_and_restore(db, backup, retired)
 
     reopened = SqliteStore(db)
-    resumed_runner = RecordingRunner(tmp_path / "workspaces", allowed_commands={command})
+    resumed_runner = RecordingRunner(
+        tmp_path / "workspaces", allowed_commands={command}
+    )
     result = _application(reopened, resumed_runner).run_executable("e")
 
     # (b) The open reservation left at the interruption point is reconciled
@@ -376,7 +381,9 @@ def test_backup_with_unknown_reservation_restore_keeps_hold(tmp_path) -> None:
     _retire_and_restore(db, backup, retired)
 
     reopened = SqliteStore(db)
-    resumed_runner = RecordingRunner(tmp_path / "workspaces", allowed_commands={command})
+    resumed_runner = RecordingRunner(
+        tmp_path / "workspaces", allowed_commands={command}
+    )
     second = _application(reopened, resumed_runner).run_executable("e")
 
     # (b) The unknown reservation survives the restore as a hold: it is not

@@ -5,7 +5,11 @@ import sys
 
 import pytest
 
-from optimizer_platform.bootstrap.runtime import RuntimeConfigError, build_executable_application, load_runtime_config
+from optimizer_platform.bootstrap.runtime import (
+    RuntimeConfigError,
+    build_executable_application,
+    load_runtime_config,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
@@ -13,8 +17,16 @@ from optimizer_platform.integrations.sandboxes.local_harness import LocalHarness
 
 
 def _config(tmp_path) -> dict:
-    command = [sys.executable, "-c", "from pathlib import Path; Path('score.txt').write_text('1')"]
-    verifier = [sys.executable, "-c", "import json; print(json.dumps({'score': 1, 'success': True}))"]
+    command = [
+        sys.executable,
+        "-c",
+        "from pathlib import Path; Path('score.txt').write_text('1')",
+    ]
+    verifier = [
+        sys.executable,
+        "-c",
+        "import json; print(json.dumps({'score': 1, 'success': True}))",
+    ]
     task = {
         "task_id": "t1",
         "revision": "r1",
@@ -74,7 +86,9 @@ def test_runtime_config_rejects_external_live_model_opt_in(tmp_path) -> None:
         load_runtime_config(path)
 
 
-def test_runtime_config_builds_application_and_persists_execution_spec(tmp_path) -> None:
+def test_runtime_config_builds_application_and_persists_execution_spec(
+    tmp_path,
+) -> None:
     config = _config(tmp_path)
     path = _write(tmp_path, config)
     store = SqliteStore(tmp_path / "runtime.sqlite")
@@ -96,6 +110,7 @@ def test_runtime_config_builds_application_and_persists_execution_spec(tmp_path)
     assert isinstance(application.runner, LocalSandboxRunner)
     assert isinstance(application.evaluator, IndependentVerifier)
     spec = store.get_experiment("e")
+    assert spec is not None
     assert spec["execution_mode"] == "executable"
     assert spec["tasks"][0]["task_id"] == "t1"
     assert spec["verifier_revision"] == "verifier-1"

@@ -19,7 +19,28 @@ from optimizer_platform.contracts.provenance import CallRecord
 from optimizer_platform.contracts.sandbox import SandboxRequest, SandboxResult
 from optimizer_platform.contracts.telemetry import TelemetryResult
 from optimizer_platform.contracts.training import TrainingRequest, TrainingResult
-from optimizer_platform.contracts.verification import VerificationRequest, VerificationResult
+from optimizer_platform.contracts.verification import (
+    VerificationRequest,
+    VerificationResult,
+)
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A tool (function) call requested by the model, reported as-is.
+
+    ``arguments`` is the raw JSON string exactly as the provider streamed it
+    (index-ordered fragments concatenated verbatim).  The backend never parses,
+    completes, repairs, or invents arguments and never fabricates a tool
+    result: execution of the call is out of scope for this boundary.
+
+    debt2 contract addition (F10 unresolved "tool call execution"): additive,
+    backward-compatible optional field on :class:`ModelResponse`.
+    """
+
+    id: str | None = None
+    name: str | None = None
+    arguments: str = ""
 
 
 @dataclass(frozen=True)
@@ -29,6 +50,12 @@ class ModelResponse:
     cost_micro_usd: int | None = None
     usage: dict[str, Any] | None = None
     cost_basis: str | None = None
+    request_id: str | None = None
+    # debt2 contract additions (F10 unresolved "stream + tool call"): additive,
+    # backward-compatible optional fields defaulting to None.  Populated by the
+    # SSE streaming path; the non-streaming path leaves them None.
+    tool_calls: tuple[ToolCall, ...] | None = None
+    finish_reason: str | None = None
 
 
 @runtime_checkable
@@ -77,7 +104,9 @@ class HarnessRunner(Protocol):
 class Optimizer(Protocol):
     def name(self) -> str: ...
     def capabilities(self) -> AdapterCapabilities: ...
-    def ask(self, parent: CandidateVersion, context: dict[str, Any]) -> CandidateProposal: ...
+    def ask(
+        self, parent: CandidateVersion, context: dict[str, Any]
+    ) -> CandidateProposal: ...
     def tell(self, proposal: CandidateProposal, report: EvaluationReport) -> None: ...
 
 
@@ -95,7 +124,9 @@ class Evaluator(Protocol):
 class BudgetAccounting(Protocol):
     def reserve(self, experiment_id: str, amount_micro_usd: int) -> str: ...
     def settle(self, reservation_id: str, actual_micro_usd: int | None) -> None: ...
-    def hold_unknown(self, reservation_id: str, reason: str = "unknown_billing") -> None: ...
+    def hold_unknown(
+        self, reservation_id: str, reason: str = "unknown_billing"
+    ) -> None: ...
     def snapshot(self, experiment_id: str) -> dict[str, Any]: ...
 
 
@@ -119,7 +150,9 @@ class ExperimentStore(Protocol):
     def list_trials(self, experiment_id: str) -> list[dict[str, Any]]: ...
     def completed_idempotency_keys(self, experiment_id: str) -> set[str]: ...
     def insert_trial(self, *args: Any, **kwargs: Any) -> None: ...
-    def finalize_trial(self, trial_id: str, status: str, actual_cost: int | None) -> None: ...
+    def finalize_trial(
+        self, trial_id: str, status: str, actual_cost: int | None
+    ) -> None: ...
     def record_event(self, event: Event) -> None: ...
 
 

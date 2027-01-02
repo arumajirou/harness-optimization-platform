@@ -1,7 +1,10 @@
 import json
 import sys
 
-from optimizer_platform.integrations.context_compression.audit import CommandCompressionAdapter, run_candidate_audit
+from optimizer_platform.integrations.context_compression.audit import (
+    CommandCompressionAdapter,
+    run_candidate_audit,
+)
 from optimizer_platform.integrations.context_compression.fake import FAKE_BASELINE
 from optimizer_platform.integrations.context_compression.registry import (
     candidate_specs,
@@ -23,7 +26,9 @@ def test_rtk_log_is_a_local_executable_stdin_filter_and_default_catalog_stays_di
     assert all(not spec.executable for spec in candidate_specs())
 
 
-def test_rtk_log_contract_measures_stdin_stdout_when_binary_is_on_path(tmp_path, monkeypatch):
+def test_rtk_log_contract_measures_stdin_stdout_when_binary_is_on_path(
+    tmp_path, monkeypatch
+):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_rtk = bin_dir / "rtk"
@@ -50,14 +55,28 @@ def test_rtk_log_contract_measures_stdin_stdout_when_binary_is_on_path(tmp_path,
     assert result["execution"]["returncode"] == 0
 
 
-def test_catalog_execute_marks_rtk_log_inconclusive_when_binary_is_missing(tmp_path, monkeypatch, capsys):
+def test_catalog_execute_marks_rtk_log_inconclusive_when_binary_is_missing(
+    tmp_path, monkeypatch, capsys
+):
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     output = tmp_path / "report.json"
 
-    code = cli.main(["--run-id", "rtk-missing", "--output", str(output), "--mode", "catalog", "--execute"])
+    code = cli.main(
+        [
+            "--run-id",
+            "rtk-missing",
+            "--output",
+            str(output),
+            "--mode",
+            "catalog",
+            "--execute",
+        ]
+    )
     payload = json.loads(capsys.readouterr().out)
 
-    entry = next(c for c in payload["candidates"] if c["candidate"]["name"] == "rtk-log")
+    entry = next(
+        c for c in payload["candidates"] if c["candidate"]["name"] == "rtk-log"
+    )
     assert entry["status"] == "INCONCLUSIVE"
     assert entry["reason"] == "command not found on PATH"
     assert entry["run_count"] == 0
@@ -70,7 +89,9 @@ def test_catalog_without_execute_lists_rtk_log_as_not_run(tmp_path, capsys):
     cli.main(["--run-id", "rtk-plan", "--output", str(output), "--mode", "catalog"])
     payload = json.loads(capsys.readouterr().out)
 
-    entry = next(c for c in payload["candidates"] if c["candidate"]["name"] == "rtk-log")
+    entry = next(
+        c for c in payload["candidates"] if c["candidate"]["name"] == "rtk-log"
+    )
     assert entry["status"] == "NOT_RUN"
     assert entry["reason"] == "execution requires the explicit --execute flag"
     assert entry["run_count"] == 0

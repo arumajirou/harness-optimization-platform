@@ -89,7 +89,9 @@ def test_runtime_config_rejects_external_live_model_opt_in(tmp_path) -> None:
         load_runtime_config(path)
 
 
-def test_runtime_config_builds_local_application_and_persists_execution_spec(tmp_path) -> None:
+def test_runtime_config_builds_local_application_and_persists_execution_spec(
+    tmp_path,
+) -> None:
     config = _config(tmp_path)
     path = _write(tmp_path, config)
     store = SqliteStore(tmp_path / "runtime.sqlite")
@@ -111,13 +113,16 @@ def test_runtime_config_builds_local_application_and_persists_execution_spec(tmp
     assert isinstance(application.runner, LocalSandboxRunner)
     assert isinstance(application.evaluator, IndependentVerifier)
     spec = store.get_experiment("e")
+    assert spec is not None
     assert spec["execution_mode"] == "executable"
     assert spec["tasks"][0]["task_id"] == "t1"
     assert spec["verifier_revision"] == "verifier-1"
     store.close()
 
 
-def test_runtime_config_builds_loopback_model_backend_without_connecting(tmp_path) -> None:
+def test_runtime_config_builds_loopback_model_backend_without_connecting(
+    tmp_path,
+) -> None:
     config = _config(tmp_path)
     config["executor"] = "model_backend"
     config["model_backend"] = {
@@ -145,7 +150,9 @@ def test_runtime_config_builds_loopback_model_backend_without_connecting(tmp_pat
     store.close()
 
 
-def test_runtime_config_preserves_model_backend_options_without_connecting(tmp_path) -> None:
+def test_runtime_config_preserves_model_backend_options_without_connecting(
+    tmp_path,
+) -> None:
     config = _config(tmp_path)
     config["executor"] = "model_backend"
     config["model_backend"] = {
@@ -178,7 +185,9 @@ def test_runtime_config_preserves_model_backend_options_without_connecting(tmp_p
     )
 
     assert isinstance(application.runner, ModelBackendRunner)
-    assert application.runner.capabilities().supports(frozenset({CAP_REASONING_SETTINGS}))
+    assert application.runner.capabilities().supports(
+        frozenset({CAP_REASONING_SETTINGS})
+    )
     store.close()
 
 

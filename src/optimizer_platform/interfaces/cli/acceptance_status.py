@@ -41,7 +41,7 @@ def load_acceptance_ledger(path: Path | None = None) -> list[dict[str, Any]]:
     except yaml.YAMLError as exc:
         raise ValueError(f"{ledger_path}: invalid YAML: {exc}") from exc
     if not isinstance(raw, list):
-        raise ValueError(f"{ledger_path}: ledger must be a top-level list of entries")
+        raise ValueError(f"{ledger_path}: ledger must be a top-level list of entries")  # noqa: TRY004
     entries: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, item in enumerate(raw):
@@ -56,7 +56,7 @@ def load_acceptance_ledger(path: Path | None = None) -> list[dict[str, Any]]:
 def _validate_entry(item: Any, index: int) -> dict[str, Any]:
     where = f"entry #{index}"
     if not isinstance(item, dict):
-        raise ValueError(f"{where}: must be a mapping, got {type(item).__name__}")
+        raise ValueError(f"{where}: must be a mapping, got {type(item).__name__}")  # noqa: TRY004
     missing = [field for field in _REQUIRED_FIELDS if field not in item]
     if missing:
         raise ValueError(f"{where}: missing fields {missing}")
@@ -83,11 +83,15 @@ def _validate_entry(item: Any, index: int) -> dict[str, Any]:
         raise ValueError(f"{where}: PASS requires non-empty evidence")
     for field in ("recorded_at", "note"):
         if not isinstance(item[field], str):
-            raise ValueError(f"{where}: {field} must be a string (quote recorded_at dates)")
+            raise ValueError(
+                f"{where}: {field} must be a string (quote recorded_at dates)"
+            )  # noqa: TRY004
     return dict(item)
 
 
-def _category_progress(entries: list[dict[str, Any]], categories: tuple[str, ...]) -> dict[str, int]:
+def _category_progress(
+    entries: list[dict[str, Any]], categories: tuple[str, ...]
+) -> dict[str, int]:
     scoped = [entry for entry in entries if entry["category"] in categories]
     passed = sum(1 for entry in scoped if entry["status"] == "PASS")
     return {"passed": passed, "total": len(scoped)}

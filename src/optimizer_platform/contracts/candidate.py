@@ -10,9 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.execution import CostBreakdown
@@ -134,29 +135,33 @@ class CandidateProposal:
             raise ProposalRejected("changed_fields must not contain duplicates")
         protected = set(self.changed_fields) & PROTECTED_FIELDS
         if protected:
-            raise ProposalRejected(f"proposal touches protected fields: {sorted(protected)}")
+            raise ProposalRejected(
+                f"proposal touches protected fields: {sorted(protected)}"
+            )
         outside = set(self.changed_fields) - ALLOWED_SEARCH_FIELDS
         if outside:
-            raise ProposalRejected(f"proposal touches non-searchable fields: {sorted(outside)}")
+            raise ProposalRejected(
+                f"proposal touches non-searchable fields: {sorted(outside)}"
+            )
         if set(self.config_diff) != set(self.changed_fields):
             raise ProposalRejected("config_diff keys must match changed_fields")
         validation_diff = dict(self.config_diff)
         if self.optimizer_source == "optuna":
             # Optuna's generic contract accepts compact numeric search-space
             # values. Keep strict mapping validation for structured values.
-            for field in ("reasoning_policy", "retry_policy"):
-                value = validation_diff.get(field)
+            for key in ("reasoning_policy", "retry_policy"):
+                value = validation_diff.get(key)
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
                     if not math.isfinite(value):
-                        raise ProposalRejected(f"{field} must be finite")
-                    validation_diff.pop(field)
+                        raise ProposalRejected(f"{key} must be finite")
+                    validation_diff.pop(key)
         else:
             # Older non-Optuna optimizers use scalar legacy policy values.
-            for field in ("reasoning_policy", "retry_policy", "context_policy"):
-                if field in validation_diff and not isinstance(
-                    validation_diff[field], Mapping
+            for key in ("reasoning_policy", "retry_policy", "context_policy"):
+                if key in validation_diff and not isinstance(
+                    validation_diff[key], Mapping
                 ):
-                    validation_diff.pop(field)
+                    validation_diff.pop(key)
         try:
             validate_harness_config(validation_diff)
         except ValueError as exc:
@@ -164,15 +169,19 @@ class CandidateProposal:
         # Validate JSON values and recursively detach the proposal from its caller.
         object.__setattr__(self, "config_diff", _freeze(dict(self.config_diff)))
         _json_value(self.config_diff)
-        object.__setattr__(self, "required_capabilities", frozenset(self.required_capabilities))
-        if self.cost_breakdown is not None and not isinstance(self.cost_breakdown, CostBreakdown):
+        object.__setattr__(
+            self, "required_capabilities", frozenset(self.required_capabilities)
+        )
+        if self.cost_breakdown is not None and not isinstance(
+            self.cost_breakdown, CostBreakdown
+        ):
             raise TypeError("cost_breakdown must be a CostBreakdown or None")
 
     def require_capabilities(self, capabilities: AdapterCapabilities) -> None:
         capabilities.require(self.required_capabilities)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "CandidateProposal":
+    def from_dict(cls, data: Mapping[str, Any]) -> CandidateProposal:
         """Compatibility constructor for the original field-only proposal API."""
 
         return cls(
@@ -226,10 +235,12 @@ class CandidateVersion:
         *,
         parent_hash: str | None = None,
         optimizer_source: str | None = None,
-    ) -> "CandidateVersion":
+    ) -> CandidateVersion:
         return CandidateVersion(
             parent_hash=self.hash if parent_hash is None else parent_hash,
-            optimizer_source=self.optimizer_source if optimizer_source is None else optimizer_source,
+            optimizer_source=self.optimizer_source
+            if optimizer_source is None
+            else optimizer_source,
             config=config,
         )
 

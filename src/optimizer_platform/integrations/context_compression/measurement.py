@@ -8,8 +8,8 @@ candidate response into an evidence file.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
 
 @dataclass(frozen=True)
@@ -101,12 +101,13 @@ def measure_output(
         reasons.append("empty_baseline")
 
     execution_failure = (
-        exit_code is None
-        or exit_code != 0
-        or timed_out
-        or output_capped
+        exit_code is None or exit_code != 0 or timed_out or output_capped
     )
-    if execution_failure or "missing_must_keep" in reasons or "no_byte_reduction" in reasons:
+    if (
+        execution_failure
+        or "missing_must_keep" in reasons
+        or "no_byte_reduction" in reasons
+    ):
         status = "FAIL"
     elif not baseline or exit_code is None:
         status = "INCONCLUSIVE"

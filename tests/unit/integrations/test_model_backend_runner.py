@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import pytest
 from pathlib import Path
+
+import pytest
 
 from optimizer_platform.contracts.capabilities import (
     CAP_COST_REPORTING,
@@ -21,10 +22,12 @@ from optimizer_platform.integrations.models.openai_compatible import ModelBacken
 
 
 class ContractFakeBackend:
-    def __init__(self, response: ModelResponse | None = None, error: Exception | None = None) -> None:
+    def __init__(
+        self, response: ModelResponse | None = None, error: Exception | None = None
+    ) -> None:
         self.response = response
         self.error = error
-        self.calls = []
+        self.calls: list = []
 
     def capabilities(self):
         return AdapterCapabilities(frozenset({CAP_COST_REPORTING}))
@@ -74,7 +77,9 @@ def test_model_backend_runner_preserves_execution_identity_and_cost(tmp_path) ->
     assert result.cost_breakdown.target_agent == 125
     assert result.cost_breakdown.total() == 125
     assert result.output["response"] == "fake response"
-    assert (Path(result.output["workspace"]) / "response.txt").read_text() == "fake response"
+    assert (
+        Path(result.output["workspace"]) / "response.txt"
+    ).read_text() == "fake response"
 
 
 def test_model_backend_runner_keeps_unknown_cost_unknown(tmp_path) -> None:
@@ -112,9 +117,12 @@ def test_model_backend_runner_does_not_persist_credential_values(tmp_path) -> No
         workspace_root=tmp_path,
     )
 
-    result = runner.run(_request({"model_ref": "fake-model", "api_key": "config-secret"}))
+    result = runner.run(
+        _request({"model_ref": "fake-model", "api_key": "config-secret"})
+    )
 
     assert "config-secret" not in str(result.config)
+    assert result.config is not None
     assert result.config["api_key"] == "[REDACTED]"
 
 
@@ -150,7 +158,9 @@ def test_model_backend_runner_rejects_invalid_cost_as_backend_error(tmp_path) ->
         runner.run(_request({"model_ref": "model-a"}))
 
 
-def test_model_backend_runner_distinguishes_start_failure_from_uncertain_failure(tmp_path) -> None:
+def test_model_backend_runner_distinguishes_start_failure_from_uncertain_failure(
+    tmp_path,
+) -> None:
     backend = ContractFakeBackend(error=ModelBackendError("refused", retryable=True))
     runner = ModelBackendRunner(backend, workspace_root=tmp_path)
     with pytest.raises(ExecutionNotStarted):

@@ -35,7 +35,7 @@ def select_tasks_for_config(
     if decomposition is None:
         return tasks
     if not isinstance(decomposition, Mapping):
-        raise ValueError("task_decomposition must be a mapping")
+        raise ValueError("task_decomposition must be a mapping")  # noqa: TRY004
     maximum = decomposition.get("max_subtasks", len(tasks))
     if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1:
         raise ValueError("task_decomposition.max_subtasks must be positive")
@@ -44,7 +44,9 @@ def select_tasks_for_config(
     if order is not None:
         if (
             not isinstance(order, (list, tuple))
-            or any(isinstance(index, bool) or not isinstance(index, int) for index in order)
+            or any(
+                isinstance(index, bool) or not isinstance(index, int) for index in order
+            )
             or sorted(order) != list(range(len(selected)))
         ):
             raise ValueError(

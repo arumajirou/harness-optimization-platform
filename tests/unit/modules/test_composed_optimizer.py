@@ -2,7 +2,7 @@ import pytest
 
 from optimizer_platform.contracts.candidate import CandidateVersion
 from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.execution import CostBreakdown, NOT_APPLICABLE
+from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.modules.optimization.application import ComposedOptimizer
 from optimizer_platform.modules.optimization.domain import compose_candidate
@@ -26,10 +26,12 @@ def test_composed_optimizer_evaluates_complete_final_configuration():
 
 def test_composed_optimizer_declares_complete_zero_cost_for_fake_optimizers():
     parent = CandidateVersion(config={"model_ref": "m", "prompt_ref": "p"})
-    composed = ComposedOptimizer([
-        FakeOptimizerA(options=[{"prompt_ref": "p2"}], feedback=[1]),
-        FakeOptimizerB(options=[{"reasoning_policy": {"budget": 3}}], feedback=[1]),
-    ])
+    composed = ComposedOptimizer(
+        [
+            FakeOptimizerA(options=[{"prompt_ref": "p2"}], feedback=[1]),
+            FakeOptimizerB(options=[{"reasoning_policy": {"budget": 3}}], feedback=[1]),
+        ]
+    )
     proposal = composed.ask(parent, {})
     assert proposal.cost_breakdown is not None
     assert proposal.cost_breakdown.total() == 0
@@ -84,7 +86,10 @@ def test_composed_optimizer_validates_budget_allocation_and_field_ownership() ->
         budget_allocations={"fake_optimizer_a": 100, "fake_optimizer_b": 200},
         require_disjoint_fields=True,
     )
-    assert composed.budget_allocations == {"fake_optimizer_a": 100, "fake_optimizer_b": 200}
+    assert composed.budget_allocations == {
+        "fake_optimizer_a": 100,
+        "fake_optimizer_b": 200,
+    }
     assert composed.editable_fields == ("prompt_ref", "reasoning_policy")
 
     with pytest.raises(ValueError, match="allocation"):

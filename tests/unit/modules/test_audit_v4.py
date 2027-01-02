@@ -52,7 +52,10 @@ REPO = Path(__file__).resolve().parents[3]
 @pytest.mark.parametrize("case", ["no_ledger"])
 def test_f01_approval_required_refuses_ledger_less(case, tmp_path):
     calls = []
-    send = lambda prompt: calls.append(prompt) or "reply"
+
+    def send(prompt):
+        return calls.append(prompt) or "reply"
+
     turn = make_turn(send, lambda: "same", ledger=None, operation="push",
                      scope="remote", target_sha="sha1", requires_approval=True)
     out = turn("do it")
@@ -62,7 +65,10 @@ def test_f01_approval_required_refuses_ledger_less(case, tmp_path):
 
 def test_f01_read_only_exempt_without_ledger():
     calls = []
-    send = lambda prompt: calls.append(prompt) or "reply"
+
+    def send(prompt):
+        return calls.append(prompt) or "reply"
+
     turn = make_turn(send, lambda: "same", ledger=None, read_only=True)
     out = turn("read")
     assert len(calls) == 1 and not out.needs_permission

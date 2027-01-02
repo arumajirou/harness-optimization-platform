@@ -18,8 +18,10 @@ def _command(role: str, log: Path | str) -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        "import sys; from pathlib import Path; "
-        "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); print(sys.argv[2])",
+        (
+            "import sys; from pathlib import Path; "
+            "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); print(sys.argv[2])"
+        ),
         str(log),
         role,
     )
@@ -108,7 +110,12 @@ def test_parallel_shared_absolute_artifact_is_rejected_before_workspace(
             _request(
                 first,
                 {"execution_mode": "parallel"},
-                {"steps": [{"id": "a", "command": first}, {"id": "b", "command": second}]},
+                {
+                    "steps": [
+                        {"id": "a", "command": first},
+                        {"id": "b", "command": second},
+                    ]
+                },
             )
         )
     assert not workspace_root.exists()
@@ -163,7 +170,9 @@ def test_parallel_steps_use_workspace_relative_artifacts(tmp_path) -> None:
         " skill-a@1.0.0",
     ],
 )
-def test_skill_contract_rejects_mutable_or_whitespace_references(reference: str) -> None:
+def test_skill_contract_rejects_mutable_or_whitespace_references(
+    reference: str,
+) -> None:
     with pytest.raises(ValueError, match="version"):
         validate_harness_config({"skill_policy": {"skills": [reference]}})
 
@@ -182,9 +191,7 @@ def test_executor_reuses_fixed_version_validation(tmp_path) -> None:
                         "enabled": True,
                         "skills": [reference],
                         "commands": {reference: command},
-                        "trigger_conditions": {
-                            reference: {"input_contains": "go"}
-                        },
+                        "trigger_conditions": {reference: {"input_contains": "go"}},
                     }
                 },
             )
@@ -226,9 +233,7 @@ def test_skill_preflight_requires_main_command_before_execution(tmp_path) -> Non
                         "enabled": True,
                         "skills": [reference],
                         "commands": {reference: skill},
-                        "trigger_conditions": {
-                            reference: {"input_contains": "go"}
-                        },
+                        "trigger_conditions": {reference: {"input_contains": "go"}},
                     }
                 },
                 {"input": "go"},

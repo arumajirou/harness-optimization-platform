@@ -46,7 +46,9 @@ def _task_command() -> list[str]:
     tie.
     """
 
-    script = "\n".join(
+    # debt3 allowlist: joining the script-line list is more readable than
+    # one f-string; the join is kept (runtime behavior unchanged).
+    script = "\n".join(  # noqa: FLY002
         [
             "import time",
             "from pathlib import Path",
@@ -74,9 +76,11 @@ def _verifier_command() -> list[str]:
     return [
         sys.executable,
         "-c",
-        "import json; from pathlib import Path; "
-        "print(json.dumps({'score': float(Path('score.txt').read_text()), "
-        "'success': True}))",
+        (
+            "import json; from pathlib import Path; "
+            "print(json.dumps({'score': float(Path('score.txt').read_text()), "
+            "'success': True}))"
+        ),
     ]
 
 
@@ -225,9 +229,7 @@ def test_extended_runtime_candidate_e2e(tmp_path) -> None:
         assert result.promoted is True
         assert result.candidate_hash == candidate_hash
         assert store.active() == candidate_hash
-        assert any(
-            row["to_hash"] == candidate_hash for row in store.list_promotions()
-        )
+        assert any(row["to_hash"] == candidate_hash for row in store.list_promotions())
         report = store.get_evaluation(EXPERIMENT_ID, candidate_hash)
         assert report is not None
         assert report.gate_status == "PASS"
@@ -243,6 +245,9 @@ def test_extended_runtime_candidate_e2e(tmp_path) -> None:
         assert snapshot["open_reservations"] == []
         assert snapshot["unknown_reservations"] == []
         baseline_run_result = store.get_execution(baseline_key)
+        assert baseline_run_result is not None
+        assert baseline_run_result.cost_micro_usd is not None
+        assert persisted.cost_micro_usd is not None
         assert snapshot["settled_total"] == (
             baseline_run_result.cost_micro_usd + persisted.cost_micro_usd
         )
@@ -263,8 +268,8 @@ def test_extended_runtime_candidate_e2e(tmp_path) -> None:
         assert snapshot_after["unknown_reservations"] == []
         assert snapshot_after["settled_total"] == snapshot["settled_total"]
         # The persisted candidate evidence was not rewritten by the resume.
-        assert store.get_execution(trial_key).cost_micro_usd == (
-            persisted.cost_micro_usd
-        )
+        resumed_execution = store.get_execution(trial_key)
+        assert resumed_execution is not None
+        assert resumed_execution.cost_micro_usd == (persisted.cost_micro_usd)
     finally:
         store.close()

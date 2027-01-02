@@ -11,14 +11,19 @@ from pathlib import Path
 from optimizer_platform.integrations.context_compression.audit import CandidateSpec
 from optimizer_platform.integrations.context_compression.runner import CommandResult
 
-
 _FAKE_HEADER = (
     b"TASK-123\n"
     b"ERROR: login failed\n"
     b"Traceback (most recent call last):\n"
-    b"  File \"app.py\", line 42, in login\n"
+    b'  File "app.py", line 42, in login\n'
 )
-FAKE_BASELINE = _FAKE_HEADER + b"noise-line " + b"x" * 80 + b"\n" + (b"noise-line " + b"x" * 80 + b"\n") * 39
+FAKE_BASELINE = (
+    _FAKE_HEADER
+    + b"noise-line "
+    + b"x" * 80
+    + b"\n"
+    + (b"noise-line " + b"x" * 80 + b"\n") * 39
+)
 FAKE_CANDIDATE = _FAKE_HEADER + b"[...] repetitive output omitted\n"
 
 

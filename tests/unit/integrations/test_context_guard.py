@@ -11,7 +11,9 @@ from optimizer_platform.integrations.context_compression import guard
 from optimizer_platform.interfaces.cli import context_guard as cli
 
 SHA_A, SHA_B = "a" * 40, "b" * 40
-NOISE = b"".join(b"2026-12-26T00:00:%02d INFO  poll queue\n" % (i % 60) for i in range(200))
+NOISE = b"".join(
+    b"2026-12-26T00:00:%02d INFO  poll queue\n" % (i % 60) for i in range(200)
+)
 FAILURE = (
     b"2026-12-26T00:07:00 ERROR task=TASK-481 connection refused\n"
     b"Traceback (most recent call last):\n"
@@ -50,14 +52,20 @@ def test_saved_original_is_private(tmp_path):
 
 def test_pytest_output_keeps_failure_locations(tmp_path):
     raw = (
-        b"===== test session starts =====\n" + b"tests/test_ok.py ......\n" * 100
+        b"===== test session starts =====\n"
+        + b"tests/test_ok.py ......\n" * 100
         + b"===== FAILURES =====\n>       assert 1 == 2\nE       assert 1 == 2\n\ntests/test_x.py:12: AssertionError\n"
         + b"FAILED tests/test_x.py::test_x - assert 1 == 2\n===== 1 failed, 600 passed in 1.0s =====\n"
     )
     result = run(raw, tmp_path)
 
     assert result.reason == "pytest"
-    for line in (b"E       assert 1 == 2", b"tests/test_x.py:12: AssertionError", b"FAILED tests/test_x.py::test_x", b"1 failed, 600 passed"):
+    for line in (
+        b"E       assert 1 == 2",
+        b"tests/test_x.py:12: AssertionError",
+        b"FAILED tests/test_x.py::test_x",
+        b"1 failed, 600 passed",
+    ):
         assert line in result.output
 
 
@@ -69,13 +77,19 @@ def test_git_log_keeps_each_commit_even_without_a_message(tmp_path):
     result = run(raw, tmp_path)
 
     assert result.reason == "git_log"
-    assert result.output.splitlines()[:2] == [SHA_A.encode(), f"{SHA_B} fix: subject".encode()]
+    assert result.output.splitlines()[:2] == [
+        SHA_A.encode(),
+        f"{SHA_B} fix: subject".encode(),
+    ]
 
 
-@pytest.mark.parametrize("raw", [
-    b"def f():\n    return 1\n" * 200,
-    f"commit {SHA_A}\n\n    s\n\ndiff --git a/x b/x\n".encode() + b"+line\n" * 500,
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"def f():\n    return 1\n" * 200,
+        f"commit {SHA_A}\n\n    s\n\ndiff --git a/x b/x\n".encode() + b"+line\n" * 500,
+    ],
+)
 def test_source_and_diffs_are_never_reduced(tmp_path, raw):
     result = run(raw, tmp_path)
 
@@ -89,7 +103,10 @@ def test_reading_a_saved_original_is_not_reduced_again(tmp_path):
     assert run(LOG, tmp_path, command=f"cat {path}").output == LOG
 
 
-@pytest.mark.parametrize("error", [OSError("missing"), subprocess.TimeoutExpired("rtk", 1), RuntimeError("exit 1")])
+@pytest.mark.parametrize(
+    "error",
+    [OSError("missing"), subprocess.TimeoutExpired("rtk", 1), RuntimeError("exit 1")],
+)
 def test_reducer_failure_returns_the_original(tmp_path, error):
     def broken(_raw):
         raise error
@@ -134,12 +151,18 @@ def test_hermes_plugin_replaces_only_reduced_terminal_output(tmp_path, monkeypat
 def test_hermes_plugin_loads_through_a_symlink_without_pythonpath(tmp_path):
     # The hermes launcher unsets PYTHONPATH and loads plugins by file location.
     link = tmp_path / "hermes_context_guard"
-    link.symlink_to(Path(guard.__file__).parents[1] / "harnesses" / "hermes_context_guard")
+    link.symlink_to(
+        Path(guard.__file__).parents[1] / "harnesses" / "hermes_context_guard"
+    )
     code = (
         "import importlib.util, sys\n"
         "spec = importlib.util.spec_from_file_location('plugin', sys.argv[1])\n"
         "spec.loader.exec_module(importlib.util.module_from_spec(spec))\n"
     )
-    completed = subprocess.run([sys.executable, "-I", "-c", code, str(link / "__init__.py")], capture_output=True, text=True)
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(link / "__init__.py")],
+        capture_output=True,
+        text=True,
+    )  # noqa: PLW1510
 
     assert completed.returncode == 0, completed.stderr

@@ -3,24 +3,28 @@ from __future__ import annotations
 import json
 import sys
 
-from optimizer_platform.interfaces.cli.main import main
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
+from optimizer_platform.interfaces.cli.main import main
 
 
 def test_executable_cli_runtime_config_promotes_and_resumes(tmp_path, capsys) -> None:
     command = [
         sys.executable,
         "-c",
-        "from pathlib import Path; import time; text=Path('input.txt').read_text(); "
-        "time.sleep(0.05 if text == '1' else 0); "
-        "score={'1': 0.1, '10': 0.9, '11': 0.8}[text]; "
-        "Path('score.txt').write_text(str(score))",
+        (
+            "from pathlib import Path; import time; text=Path('input.txt').read_text(); "
+            "time.sleep(0.05 if text == '1' else 0); "
+            "score={'1': 0.1, '10': 0.9, '11': 0.8}[text]; "
+            "Path('score.txt').write_text(str(score))"
+        ),
     ]
     verifier = [
         sys.executable,
         "-c",
-        "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-        "print(json.dumps({'score': score, 'success': True}))",
+        (
+            "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+            "print(json.dumps({'score': score, 'success': True}))"
+        ),
     ]
     tasks = [
         {
@@ -48,6 +52,7 @@ def test_executable_cli_runtime_config_promotes_and_resumes(tmp_path, capsys) ->
         candidate_quality=0.85,
     )
     spec = store.get_experiment("e")
+    assert spec is not None
     store.promote(spec["baseline_hash"], spec["baseline_hash"], 0)
     store.close()
     runtime = {

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionResult,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 
 
@@ -23,6 +27,7 @@ def test_sqlite_preserves_zero_na_and_unknown_cost_semantics(tmp_path) -> None:
     store.save_execution("e", result)
 
     restored = store.get_execution("key-1")
+    assert restored is not None
 
     assert restored.cost_breakdown.target_agent == 0
     assert restored.cost_breakdown.candidate_generation == NOT_APPLICABLE

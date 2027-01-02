@@ -8,9 +8,9 @@ policy.  SDK-specific types stay outside this module.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from typing import Any, Mapping
-
+from typing import Any
 
 HARNESS_SURFACES = {
     "H01": "task_decomposition",
@@ -34,7 +34,7 @@ HARNESS_SURFACES = {
 
 def _mapping(value: Any, field_name: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
-        raise ValueError(f"{field_name} must be a mapping")
+        raise ValueError(f"{field_name} must be a mapping")  # noqa: TRY004
     return value
 
 
@@ -107,7 +107,7 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
     """Validate editable surfaces without weakening protected policy."""
 
     if not isinstance(config, Mapping):
-        raise ValueError("harness config must be a mapping")
+        raise ValueError("harness config must be a mapping")  # noqa: TRY004
 
     decomposition = config.get("task_decomposition")
     if decomposition is not None:
@@ -138,7 +138,9 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         if "commands" in value:
             _command_mapping(value["commands"], "supervisor_worker.commands")
             if value.get("enabled", False) and "supervisor" not in value["commands"]:
-                raise ValueError("supervisor_worker.commands requires a supervisor command")
+                raise ValueError(
+                    "supervisor_worker.commands requires a supervisor command"
+                )
         if "role_costs" in value:
             _cost_mapping(value["role_costs"], "supervisor_worker.role_costs")
         if "role_categories" in value:
@@ -164,7 +166,10 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             raise ValueError("planning.enabled must be boolean")
         if "replan_on" in value:
             _string_list(value["replan_on"], "planning.replan_on")
-            if any(condition not in {"failed", "always"} for condition in value["replan_on"]):
+            if any(
+                condition not in {"failed", "always"}
+                for condition in value["replan_on"]
+            ):
                 raise ValueError("planning.replan_on only supports failed or always")
         if "commands" in value:
             _command_mapping(value["commands"], "planning.commands")
@@ -254,7 +259,9 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
             save = _mapping(value["save"], "memory_policy.save")
             for child in ("key", "value"):
                 if not isinstance(save.get(child), str) or not save[child]:
-                    raise ValueError(f"memory_policy.save.{child} must be a non-empty string")
+                    raise ValueError(
+                        f"memory_policy.save.{child} must be a non-empty string"
+                    )
             if "split" in save and (
                 not isinstance(save["split"], str) or not save["split"]
             ):
@@ -281,10 +288,10 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         }
         for index, agent in enumerate(agents):
             value = _mapping(agent, f"agents[{index}]")
-            role = value.get("role")
-            if not isinstance(role, str) or not role or role in roles:
+            agent_role = value.get("role")
+            if not isinstance(agent_role, str) or not agent_role or agent_role in roles:
                 raise ValueError("agents roles must be unique non-empty strings")
-            roles.add(role)
+            roles.add(agent_role)
             _argv(value.get("command"), f"agents[{index}].command")
             if "cost_micro_usd" in value and (
                 isinstance(value["cost_micro_usd"], bool)
@@ -306,7 +313,8 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
     }:
         raise ValueError("unsupported execution_mode")
     if "workspace_profile" in config and (
-        not isinstance(config["workspace_profile"], str) or not config["workspace_profile"]
+        not isinstance(config["workspace_profile"], str)
+        or not config["workspace_profile"]
     ):
         raise ValueError("workspace_profile must be a non-empty string")
 
@@ -317,7 +325,9 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         _string_list(paths, "diff_policy.allowed_paths")
         for path in paths:
             if path.startswith("/") or ".." in path.split("/"):
-                raise ValueError("diff_policy.allowed_paths must be relative safe paths")
+                raise ValueError(
+                    "diff_policy.allowed_paths must be relative safe paths"
+                )
         for child in ("auto_fix", "revert_on_failure"):
             if child in value and not isinstance(value[child], bool):
                 raise ValueError(f"diff_policy.{child} must be boolean")
@@ -358,9 +368,10 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         value = _mapping(audit, "audit_policy")
         if value.get("level", "standard") not in {"minimal", "standard", "detailed"}:
             raise ValueError("unsupported audit_policy.level")
-        if value.get("redaction", True) is not True or value.get(
-            "mandatory_evidence", True
-        ) is not True:
+        if (
+            value.get("redaction", True) is not True
+            or value.get("mandatory_evidence", True) is not True
+        ):
             raise ValueError("mandatory evidence and redaction cannot be disabled")
 
     controls = config.get("security_controls", [])
@@ -455,7 +466,7 @@ class HarnessConfig:
         object.__setattr__(self, "policy_refs", dict(self.policy_refs))
 
     @classmethod
-    def from_candidate(cls, version) -> "HarnessConfig":
+    def from_candidate(cls, version) -> HarnessConfig:
         return cls(parent_hash=version.parent_hash, config=version.to_payload())
 
     def to_payload(self) -> dict[str, Any]:

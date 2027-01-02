@@ -3,18 +3,28 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
-from optimizer_platform.contracts.evaluation import EvaluationEvidence, PairedTaskOutcome
+from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
+from optimizer_platform.contracts.evaluation import (
+    EvaluationEvidence,
+    PairedTaskOutcome,
+)
 from optimizer_platform.contracts.execution import (
     NOT_APPLICABLE,
     CostBreakdown,
     ExecutionResult,
 )
-from optimizer_platform.modules.evaluation.domain import GatePolicy, GateResult, GateStatus, PairedEvaluator, evaluate_gate
 from optimizer_platform.integrations.fakes import FakeRunner
+from optimizer_platform.modules.evaluation.domain import (
+    GatePolicy,
+    GateResult,
+    GateStatus,
+    PairedEvaluator,
+    evaluate_gate,
+)
 from optimizer_platform.modules.experiments.domain import Budget, Trial, TrialStatus
 from optimizer_platform.modules.registry.domain import Deployment, HarnessVersion
-from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 
 
 @dataclass
@@ -25,7 +35,9 @@ class FakeExperimentResult:
     rolled_back_to: str | None
 
 
-def _fake_pairs(baseline_quality: float, candidate_quality: float, sample_count: int) -> list[PairedTaskOutcome]:
+def _fake_pairs(
+    baseline_quality: float, candidate_quality: float, sample_count: int
+) -> list[PairedTaskOutcome]:
     """Create explicit binary fake evidence from demonstration parameters."""
 
     if sample_count < 1:
@@ -34,7 +46,7 @@ def _fake_pairs(baseline_quality: float, candidate_quality: float, sample_count:
     for quality in (baseline_quality, candidate_quality):
         if not 0.0 <= quality <= 1.0:
             raise ValueError("fake quality must be between 0 and 1")
-        values.append(min(sample_count, max(0, int(round(quality * sample_count)))))
+        values.append(min(sample_count, max(0, round(quality * sample_count))))
     baseline_success, candidate_success = values
     pairs = []
     for index in range(sample_count):
@@ -46,7 +58,9 @@ def _fake_pairs(baseline_quality: float, candidate_quality: float, sample_count:
             # Fake continuous quality may vary while the independent verifier
             # verdict remains explicit.  This avoids treating identical
             # observations as proof of a zero-variance population.
-            baseline_score = max(0.0, baseline_quality - (0.01 if index % 2 == 0 else 0.0))
+            baseline_score = max(
+                0.0, baseline_quality - (0.01 if index % 2 == 0 else 0.0)
+            )
         if candidate_verdict and candidate_success > 0:
             candidate_score = candidate_quality
         pairs.append(
@@ -76,15 +90,21 @@ def run_fake_experiment(
     budget = Budget(limit_micro_usd=budget_limit)
     runner = FakeRunner()
     deployment = Deployment()
+    # debt3: the fake path always builds versions carrying a content hash;
+    # the casts are runtime no-ops.
+    baseline_hash = cast(str, baseline.content_hash)
+    candidate_hash = cast(str, candidate.content_hash)
     # Seed the baseline as the initial active version so rollback has a target.
-    deployment.promote(baseline.content_hash, evaluated_hash=baseline.content_hash, expected_generation=0)
+    deployment.promote(
+        baseline_hash, evaluated_hash=baseline_hash, expected_generation=0
+    )
 
     pairs = _fake_pairs(baseline_quality, candidate_quality, sample_count)
     reservation = budget.reserve(1_000_000)
     trial = Trial(
         trial_id="t1",
         experiment_id="e1",
-        candidate_hash=candidate.content_hash,
+        candidate_hash=candidate_hash,
         task_revision="r1",
         attempt=1,
         idempotency_key=f"e1:{candidate.content_hash}:r1:1",
@@ -93,7 +113,9 @@ def run_fake_experiment(
     trial.reserved_cost = 1_000_000
 
     actual_cost = 500_000 if cost_known else None
-    result = runner.run(trial.idempotency_key, lambda: (EvaluationEvidence(tuple(pairs)), actual_cost))
+    result = runner.run(
+        trial.idempotency_key, lambda: (EvaluationEvidence(tuple(pairs)), actual_cost)
+    )
     trial.status = TrialStatus.SUCCEEDED
     trial.actual_cost = result.cost_micro_usd
     if cost_known:
@@ -117,17 +139,28 @@ def run_fake_experiment(
         candidate_cost=result.cost_breakdown,
     )
     if gate.status is not GateStatus.PASS:
-        return FakeExperimentResult(gate=gate, deployment=deployment, promoted_hash=None, rolled_back_to=None)
+        return FakeExperimentResult(
+            gate=gate, deployment=deployment, promoted_hash=None, rolled_back_to=None
+        )
 
-    deployment.promote(candidate.content_hash, candidate.content_hash, expected_generation=deployment.generation)
+    deployment.promote(
+        candidate_hash, candidate_hash, expected_generation=deployment.generation
+    )
     promoted = deployment.active_hash
 
     # Simulate a regression and roll back to the previous healthy version.
     deployment.rollback()
-    return FakeExperimentResult(gate=gate, deployment=deployment, promoted_hash=promoted, rolled_back_to=deployment.active_hash)
+    return FakeExperimentResult(
+        gate=gate,
+        deployment=deployment,
+        promoted_hash=promoted,
+        rolled_back_to=deployment.active_hash,
+    )
 
 
-def build_experiment_runner(store, experiment_id: str, runner=None, optimizer=None) -> ExperimentRunner:
+def build_experiment_runner(
+    store, experiment_id: str, runner=None, optimizer=None
+) -> ExperimentRunner:
     """Assemble concrete fake adapters at the bootstrap boundary."""
 
     spec = store.get_experiment(experiment_id)

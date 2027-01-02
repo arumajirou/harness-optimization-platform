@@ -6,13 +6,14 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-
-from optimizer_platform.contracts.candidate import canonical_hash
-from optimizer_platform.interfaces.cli.main import main
 from test_executable_cli import _run
 
+from optimizer_platform.contracts.candidate import canonical_hash
 
-def test_optuna_real_adapter_through_executable_cli(tmp_path, capsys, monkeypatch) -> None:
+
+def test_optuna_real_adapter_through_executable_cli(
+    tmp_path, capsys, monkeypatch
+) -> None:
     pytest.importorskip("optuna")
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
@@ -30,7 +31,11 @@ def test_optuna_real_adapter_through_executable_cli(tmp_path, capsys, monkeypatc
             body = json.dumps(
                 {
                     "choices": [{"message": {"content": json.dumps({"score": score})}}],
-                    "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                    "usage": {
+                        "prompt_tokens": 1,
+                        "completion_tokens": 1,
+                        "total_tokens": 2,
+                    },
                     "cost_micro_usd": cost,
                 }
             ).encode()
@@ -127,17 +132,44 @@ def test_optuna_real_adapter_through_executable_cli(tmp_path, capsys, monkeypatc
         )
         assert code == 0
         baseline_hash = canonical_hash({"model_ref": "base", "prompt_ref": "p1"})
-        code, _ = _run(capsys, *prefix, "deployment", "promote", "--hash", baseline_hash, "--evaluated", baseline_hash)
+        code, _ = _run(
+            capsys,
+            *prefix,
+            "deployment",
+            "promote",
+            "--hash",
+            baseline_hash,
+            "--evaluated",
+            baseline_hash,
+        )
         assert code == 0
 
-        code, first = _run(capsys, *prefix, "experiment", "run", "--id", "e", "--runtime-config", str(config_path))
+        code, first = _run(
+            capsys,
+            *prefix,
+            "experiment",
+            "run",
+            "--id",
+            "e",
+            "--runtime-config",
+            str(config_path),
+        )
         assert code == 0
         assert first["gate"] == "PASS"
         assert first["promoted"] is True
         assert first["candidate_hash"] != baseline_hash
         assert len(requests) == 4
 
-        code, second = _run(capsys, *prefix, "experiment", "run", "--id", "e", "--runtime-config", str(config_path))
+        code, second = _run(
+            capsys,
+            *prefix,
+            "experiment",
+            "run",
+            "--id",
+            "e",
+            "--runtime-config",
+            str(config_path),
+        )
         assert code == 0
         assert second["resumed"] is True
         assert len(requests) == 4

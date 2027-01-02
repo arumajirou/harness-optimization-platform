@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import pytest
 from uuid import UUID
+
+import pytest
 
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.integrations.telemetry.opik import OpikEventSink, TelemetryError
@@ -18,8 +19,8 @@ class FakeTrace:
 
 class FakeClient:
     def __init__(self, fail: bool = False) -> None:
-        self.calls = []
-        self.ended = []
+        self.calls: list = []
+        self.ended: list = []
         self.flush_count = 0
         self.fail = fail
 
@@ -39,7 +40,10 @@ def _event() -> Event:
         event_id="event-1",
         experiment_id="exp-1",
         kind="trial_finished",
-        payload={"api_key": "do-not-send", "nested": {"password": "also-secret", "ok": 1}},
+        payload={
+            "api_key": "do-not-send",
+            "nested": {"password": "also-secret", "ok": 1},
+        },
     )
 
 

@@ -4,7 +4,9 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from optimizer_platform.integrations.models.openai_compatible import OpenAICompatibleModelBackend
+from optimizer_platform.integrations.models.openai_compatible import (
+    OpenAICompatibleModelBackend,
+)
 
 
 def test_openai_compatible_loopback_http_contract(monkeypatch) -> None:
@@ -21,7 +23,11 @@ def test_openai_compatible_loopback_http_contract(monkeypatch) -> None:
             payload = json.dumps(
                 {
                     "choices": [{"message": {"content": "mock-response"}}],
-                    "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3},
+                    "usage": {
+                        "prompt_tokens": 2,
+                        "completion_tokens": 1,
+                        "total_tokens": 3,
+                    },
                     "cost_micro_usd": 125,
                 }
             ).encode()
@@ -51,6 +57,7 @@ def test_openai_compatible_loopback_http_contract(monkeypatch) -> None:
 
     assert result.text == "mock-response"
     assert result.cost_micro_usd == 125
+    assert result.usage is not None
     assert result.usage["total_tokens"] == 3
     assert len(requests) == 1
     path, headers, body = requests[0]

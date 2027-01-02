@@ -22,6 +22,7 @@ class FakeResponse:
 
     def read(self) -> bytes:
         import json
+
         return json.dumps(self.payload).encode()
 
 
@@ -49,6 +50,7 @@ def test_openai_compatible_records_usage_and_explicit_cost() -> None:
 
     assert result.text == "ok"
     assert result.cost_micro_usd == 700
+    assert result.usage is not None
     assert result.usage["total_tokens"] == 5
     assert result.cost_basis == "provider_reported_cost"
     request, timeout = calls[0]

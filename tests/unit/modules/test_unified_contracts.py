@@ -1,7 +1,10 @@
 import pytest
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
-from optimizer_platform.contracts.capabilities import AdapterCapabilities, CAP_COST_REPORTING
+from optimizer_platform.contracts.capabilities import (
+    CAP_COST_REPORTING,
+    AdapterCapabilities,
+)
 from optimizer_platform.contracts.ports import (
     BudgetAccounting,
     CandidateRegistry,
@@ -51,5 +54,5 @@ def test_proposal_rejects_unsupported_required_capability():
         config_diff={"model_ref": "new"},
         required_capabilities=frozenset({CAP_COST_REPORTING}),
     )
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         proposal.require_capabilities(AdapterCapabilities())

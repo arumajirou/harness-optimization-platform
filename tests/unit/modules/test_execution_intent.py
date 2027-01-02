@@ -44,6 +44,7 @@ def test_execution_request_carries_executable_identity() -> None:
     request = _request()
 
     assert request.config == {"model_ref": "m"}
+    assert request.task is not None
     assert request.task["task_id"] == "t1"
     assert request.verifier_revision == "verifier-1"
 
@@ -104,7 +105,9 @@ def test_sqlite_reservation_atomically_persists_execution_intent(tmp_path) -> No
     assert intent.dispatch_state == "PENDING"
 
     store.mark_execution_intent("key-1", "DISPATCHED")
-    assert store.get_execution_intent("key-1").dispatch_state == "DISPATCHED"
+    redispatched = store.get_execution_intent("key-1")
+    assert redispatched is not None
+    assert redispatched.dispatch_state == "DISPATCHED"
 
     # Use the real DTO so persistence sees the same complete cost contract as
     # executable adapters.
@@ -121,7 +124,9 @@ def test_sqlite_reservation_atomically_persists_execution_intent(tmp_path) -> No
         billing_state="UNKNOWN",
     )
     store.save_execution("e", result)
-    assert store.get_execution_intent("key-1").dispatch_state == "UNCERTAIN"
+    uncertain = store.get_execution_intent("key-1")
+    assert uncertain is not None
+    assert uncertain.dispatch_state == "UNCERTAIN"
     store.close()
 
 
@@ -142,10 +147,13 @@ def test_start_failure_and_restart_update_durable_intent(tmp_path) -> None:
     assert reservation
 
     store.record_start_failure("trial-1")
-    assert store.get_execution_intent("key-1").dispatch_state == "START_FAILED"
+    failed_intent = store.get_execution_intent("key-1")
+    assert failed_intent is not None
+    assert failed_intent.dispatch_state == "START_FAILED"
 
     replacement = store.restart_trial("trial-1", 1_000)
     intent = store.get_execution_intent("key-1")
+    assert intent is not None
     assert intent.dispatch_state == "PENDING"
     assert intent.reservation_id == replacement
     assert intent.request.reservation_id == replacement

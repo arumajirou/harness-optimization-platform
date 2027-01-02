@@ -4,7 +4,11 @@ import pytest
 
 from optimizer_platform.contracts.evaluation import PairedTaskOutcome
 from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
-from optimizer_platform.modules.evaluation.domain import GatePolicy, GateStatus, evaluate_gate
+from optimizer_platform.modules.evaluation.domain import (
+    GatePolicy,
+    GateStatus,
+    evaluate_gate,
+)
 
 
 def _pairs(baseline, candidate):
@@ -33,7 +37,13 @@ def _cost(target):
 
 
 def _policy(**overrides):
-    values = dict(quality_floor=0.8, tolerance=0.2, min_samples=5, confidence_level=0.95, min_cost_reduction=0.1)
+    values = {
+        "quality_floor": 0.8,
+        "tolerance": 0.2,
+        "min_samples": 5,
+        "confidence_level": 0.95,
+        "min_cost_reduction": 0.1,
+    }
     values.update(overrides)
     return GatePolicy(**values)
 
@@ -61,7 +71,13 @@ def test_paired_non_inferiority_rejects_regression_even_when_cheaper():
 
 
 def test_aggregate_scores_alone_cannot_pass():
-    result = evaluate_gate(_policy(), baseline_quality=0.9, candidate_quality=0.95, sample_count=20, cost_known=True)
+    result = evaluate_gate(
+        _policy(),
+        baseline_quality=0.9,
+        candidate_quality=0.95,
+        sample_count=20,
+        cost_known=True,
+    )
     assert result.status is GateStatus.INCONCLUSIVE
     assert "paired_evidence_required" in result.reasons
 
@@ -112,7 +128,12 @@ def test_unknown_cost_and_missing_cost_improvement_block_pass():
 
 
 def test_policy_values_are_validated():
-    for overrides in ({"quality_floor": math.nan}, {"tolerance": -0.1}, {"min_samples": 0}, {"confidence_level": 1.0}):
+    for overrides in (
+        {"quality_floor": math.nan},
+        {"tolerance": -0.1},
+        {"min_samples": 0},
+        {"confidence_level": 1.0},
+    ):
         with pytest.raises(ValueError):
             _policy(**overrides)
 
@@ -128,12 +149,20 @@ def test_confidence_bound_uses_student_t_for_small_samples():
         ),
         paired_outcomes=[
             PairedTaskOutcome(
-                "a", 0.5, 0.6, task_revision="r1",
-                baseline_verifier_success=True, candidate_verifier_success=True,
+                "a",
+                0.5,
+                0.6,
+                task_revision="r1",
+                baseline_verifier_success=True,
+                candidate_verifier_success=True,
             ),
             PairedTaskOutcome(
-                "b", 0.5, 0.7, task_revision="r1",
-                baseline_verifier_success=True, candidate_verifier_success=True,
+                "b",
+                0.5,
+                0.7,
+                task_revision="r1",
+                baseline_verifier_success=True,
+                candidate_verifier_success=True,
             ),
         ],
         baseline_cost=_cost(100),

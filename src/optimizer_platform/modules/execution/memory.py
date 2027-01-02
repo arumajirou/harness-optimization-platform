@@ -14,7 +14,6 @@ import re
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any
 
 _SENSITIVE_KEY = re.compile(r"(?i)(api[_-]?key|token|password|secret|credential)")
 _SENSITIVE_TEXT = re.compile(
@@ -46,10 +45,14 @@ class LocalMemory:
     """Save, search, and forget non-secret entries for allowed splits."""
 
     def __init__(
-        self, allowed_splits: set[str] | frozenset[str] | list[str], path: Path | None = None
+        self,
+        allowed_splits: set[str] | frozenset[str] | list[str],
+        path: Path | None = None,
     ) -> None:
         splits = frozenset(allowed_splits)
-        if not splits or any(not isinstance(split, str) or not split for split in splits):
+        if not splits or any(
+            not isinstance(split, str) or not split for split in splits
+        ):
             raise ValueError("memory allowed_splits must contain non-empty strings")
         if "test" in splits:
             raise ValueError("test split must never enter optimizer memory")
@@ -60,7 +63,11 @@ class LocalMemory:
         self._load()
 
     def _validate_split(self, split: str) -> None:
-        if not isinstance(split, str) or split not in self._allowed_splits or split == "test":
+        if (
+            not isinstance(split, str)
+            or split not in self._allowed_splits
+            or split == "test"
+        ):
             raise ValueError(f"memory split is not allowed: {split}")
 
     @staticmethod
@@ -75,14 +82,14 @@ class LocalMemory:
         except (OSError, ValueError) as exc:
             raise ValueError("memory store is invalid") from exc
         if not isinstance(raw, dict):
-            raise ValueError("memory store must contain an object")
+            raise ValueError("memory store must contain an object")  # noqa: TRY004
         for key, entry in raw.items():
             if not isinstance(entry, dict) or set(entry) != {"value", "split"}:
                 raise ValueError("memory store entry is invalid")
             value = entry.get("value")
             split = entry.get("split")
             if not isinstance(value, str) or not isinstance(split, str):
-                raise ValueError("memory store entry is invalid")
+                raise ValueError("memory store entry is invalid")  # noqa: TRY004
             self._validate_split(split)
             self._validate_entry(key, value)
             self._entries[key] = {"value": value, "split": split}
@@ -120,7 +127,7 @@ class LocalMemory:
 
     def search(self, query: str, split: str) -> list[dict[str, str]]:
         if not isinstance(query, str):
-            raise ValueError("memory search query must be a string")
+            raise ValueError("memory search query must be a string")  # noqa: TRY004
         self._validate_split(split)
         with self._lock:
             return [

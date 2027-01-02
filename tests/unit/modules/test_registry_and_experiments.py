@@ -2,7 +2,12 @@ import threading
 
 import pytest
 
-from optimizer_platform.modules.experiments.domain import Budget, BudgetError, Trial, TrialError, TrialStatus
+from optimizer_platform.modules.experiments.domain import (
+    Budget,
+    Trial,
+    TrialError,
+    TrialStatus,
+)
 from optimizer_platform.modules.registry.domain import (
     CandidateModified,
     Deployment,
@@ -17,21 +22,25 @@ def test_harness_hash_is_stable():
     a = {"model_ref": "m", "prompt_ref": "p", "reasoning_policy": {"x": 1, "y": 2}}
     b = {"prompt_ref": "p", "model_ref": "m", "reasoning_policy": {"y": 2, "x": 1}}
     assert canonical_hash(a) == canonical_hash(b)
-    v1 = HarnessVersion(model_ref="m", prompt_ref="p", reasoning_policy={"x": 1, "y": 2})
-    v2 = HarnessVersion(model_ref="m", prompt_ref="p", reasoning_policy={"y": 2, "x": 1})
+    v1 = HarnessVersion(
+        model_ref="m", prompt_ref="p", reasoning_policy={"x": 1, "y": 2}
+    )
+    v2 = HarnessVersion(
+        model_ref="m", prompt_ref="p", reasoning_policy={"y": 2, "x": 1}
+    )
     assert v1.content_hash == v2.content_hash
 
 
 # TDD 2: invalid budgets rejected
 def test_invalid_budget_rejected():
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         Budget(limit_micro_usd=-1)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         Budget(limit_micro_usd=100, currency="JPY")
     b = Budget(limit_micro_usd=100)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         b.reserve(101)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         b.reserve(0)
 
 
@@ -76,7 +85,9 @@ def test_timeout_preserves_reservation():
 def test_promote_uses_evaluated_hash():
     d = Deployment()
     with pytest.raises(CandidateModified):
-        d.promote("h_new", "h_evaluated", expected_generation=0)  # candidate changed after evaluation
+        d.promote(
+            "h_new", "h_evaluated", expected_generation=0
+        )  # candidate changed after evaluation
 
 
 # TDD 8: concurrent promotion conflicts

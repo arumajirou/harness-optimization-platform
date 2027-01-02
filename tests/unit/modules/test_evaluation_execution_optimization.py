@@ -2,9 +2,16 @@ import pytest
 
 from optimizer_platform.contracts.evaluation import PairedTaskOutcome
 from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
-from optimizer_platform.modules.evaluation.domain import GatePolicy, GateStatus, evaluate_gate
 from optimizer_platform.integrations.fakes import FakeRunner
-from optimizer_platform.modules.optimization.domain import CandidateProposal, ProposalRejected
+from optimizer_platform.modules.evaluation.domain import (
+    GatePolicy,
+    GateStatus,
+    evaluate_gate,
+)
+from optimizer_platform.modules.optimization.domain import (
+    CandidateProposal,
+    ProposalRejected,
+)
 from optimizer_platform.modules.tasks.domain import TaskSnapshot, visible_to_optimizer
 
 

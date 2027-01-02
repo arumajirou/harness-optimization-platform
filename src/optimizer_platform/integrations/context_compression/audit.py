@@ -7,14 +7,19 @@ import json
 import platform
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Mapping, Protocol
+from typing import Any, Protocol, cast
 
-from optimizer_platform.integrations.context_compression.measurement import measure_output
-from optimizer_platform.integrations.context_compression.runner import CommandResult, IsolatedCommandRunner
-
+from optimizer_platform.integrations.context_compression.measurement import (
+    measure_output,
+)
+from optimizer_platform.integrations.context_compression.runner import (
+    CommandResult,
+    IsolatedCommandRunner,
+)
 
 _STATUSES = ("PASS", "FAIL", "INCONCLUSIVE", "NOT_RUN")
 
@@ -191,7 +196,7 @@ def _check_retrieval(
             "reason": "PermissionError",
             "exact_match": None,
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return {
             "status": "FAIL",
             "reason": type(exc).__name__,
@@ -240,7 +245,7 @@ def run_candidate_audit(
             "execution": None,
             "retrieval": _retrieval_not_run("command was rejected"),
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return {
             "candidate": spec.to_payload(),
             "status": "FAIL",
@@ -291,7 +296,7 @@ def build_report(run_id: str, candidates: list[dict[str, object]], mode: str) ->
         "schema_version": "1",
         "run_id": run_id,
         "mode": mode,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "environment": {
             "python_version": sys.version.split()[0],
             "platform": platform.platform(),
@@ -312,7 +317,7 @@ def _markdown(report: Mapping[str, object]) -> str:
         "| Candidate | Status | Baseline bytes | Candidate bytes | Reduction % | Retrieval |",
         "|---|---|---:|---:|---:|---|",
     ]
-    for entry in report["candidates"]:  # type: ignore[index]
+    for entry in cast(list[dict[str, Any]], report["candidates"]):  # type: ignore[index]
         candidate = entry["candidate"]
         measurement = entry.get("measurement")
         retrieval = entry.get("retrieval") or {}

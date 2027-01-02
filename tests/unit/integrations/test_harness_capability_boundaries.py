@@ -40,8 +40,10 @@ def _request(command: tuple[str, ...], config: dict) -> ExecutionRequest:
         {"skill_policy": {"enabled": True, "skills": ["skill-1@1.0.0"]}},
     ],
 )
-def test_unsupported_executor_surface_is_rejected_before_execution(tmp_path, config) -> None:
-    command = (sys.executable, "-c", "pass")
+def test_unsupported_executor_surface_is_rejected_before_execution(
+    tmp_path, config
+) -> None:
+    command: tuple[str, ...] = (sys.executable, "-c", "pass")
     runner = LocalSandboxRunner(tmp_path, allowed_commands={command})
     with pytest.raises(UnsupportedCapability):
         runner.run(_request(command, config))
@@ -49,7 +51,7 @@ def test_unsupported_executor_surface_is_rejected_before_execution(tmp_path, con
 
 
 def test_tool_policy_allowed_tools_is_enforced(tmp_path) -> None:
-    command = (sys.executable, "-c", "pass")
+    command: tuple[str, ...] = (sys.executable, "-c", "pass")
     runner = LocalSandboxRunner(tmp_path, allowed_commands={command})
     with pytest.raises(UnsupportedCapability):
         runner.run(

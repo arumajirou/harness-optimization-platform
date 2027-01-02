@@ -3,11 +3,27 @@ import pytest
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 from optimizer_platform.bootstrap.fake_experiment import build_experiment_runner
 from optimizer_platform.contracts.candidate import CandidateProposal
-from optimizer_platform.contracts.capabilities import CAP_CANCEL, AdapterCapabilities, UnsupportedCapability
-from optimizer_platform.contracts.evaluation import EvaluationEvidence, EvaluationReport, PairedTaskOutcome
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionResult
-from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB, FakeRunner
+from optimizer_platform.contracts.capabilities import (
+    CAP_CANCEL,
+    AdapterCapabilities,
+    UnsupportedCapability,
+)
+from optimizer_platform.contracts.evaluation import (
+    EvaluationEvidence,
+    EvaluationReport,
+    PairedTaskOutcome,
+)
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionResult,
+)
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
+from optimizer_platform.integrations.fakes import (
+    FakeOptimizerA,
+    FakeOptimizerB,
+    FakeRunner,
+)
 from optimizer_platform.modules.evaluation.domain import PairedEvaluator
 from optimizer_platform.modules.experiments.domain import BudgetError
 
@@ -23,7 +39,9 @@ def _cost(target):
     )
 
 
-def _create(store, experiment_id, *, optimizer_enabled=False, candidate_score=1, min_samples=2):
+def _create(
+    store, experiment_id, *, optimizer_enabled=False, candidate_score=1, min_samples=2
+):
     pairs = [
         {
             "task_id": str(i),
@@ -90,11 +108,16 @@ def _runner(output_pairs=None, **kwargs):
 def test_two_fake_optimizers_run_through_same_application_flow(tmp_path):
     for experiment_id, optimizer in (
         ("a", FakeOptimizerA(options=[{"prompt_ref": "p-new"}], feedback=[1])),
-        ("b", FakeOptimizerB(options=[{"reasoning_policy": {"budget": 2}}], feedback=[1])),
+        (
+            "b",
+            FakeOptimizerB(options=[{"reasoning_policy": {"budget": 2}}], feedback=[1]),
+        ),
     ):
         store = SqliteStore(tmp_path / f"{experiment_id}.sqlite")
         _create(store, experiment_id, optimizer_enabled=True)
-        result = build_experiment_runner(store, experiment_id, runner=_runner(), optimizer=optimizer).run(experiment_id)
+        result = build_experiment_runner(
+            store, experiment_id, runner=_runner(), optimizer=optimizer
+        ).run(experiment_id)
         assert result.gate_status == "PASS"
         assert result.promoted
         assert store.active() == result.candidate_hash
@@ -110,7 +133,9 @@ def test_optimizer_with_unknown_cost_coverage_cannot_promote(tmp_path):
         cost_breakdown=CostBreakdown(target_agent=0),
     )
     runner = _runner()
-    result = build_experiment_runner(store, "e", runner=runner, optimizer=optimizer).run("e")
+    result = build_experiment_runner(
+        store, "e", runner=runner, optimizer=optimizer
+    ).run("e")
     assert result.gate_status == "INCONCLUSIVE"
     assert "unknown_cost" in result.reasons
     assert not result.promoted
@@ -138,7 +163,9 @@ def test_capability_rejection_happens_before_execution(tmp_path):
     _create(store, "e", optimizer_enabled=True)
     optimizer = RequiringOptimizer(options=[{"prompt_ref": "p-new"}], feedback=[1])
     with pytest.raises(UnsupportedCapability):
-        build_experiment_runner(store, "e", runner=LimitedRunner(), optimizer=optimizer).run("e")
+        build_experiment_runner(
+            store, "e", runner=LimitedRunner(), optimizer=optimizer
+        ).run("e")
     assert store.list_trials("e") == []
     store.close()
 
@@ -182,14 +209,14 @@ def test_failed_recovery_settlement_cannot_return_stale_pass(tmp_path):
     candidate_hash = spec["candidate_hash"]
     key = f"e:{candidate_hash}:r1:1"
     reservation = store.reserve("e", 1_000_000)
-    store.insert_trial("running-trial", "e", candidate_hash, "r1", 1, key, "RUNNING", 1_000_000)
+    store.insert_trial(
+        "running-trial", "e", candidate_hash, "r1", 1, key, "RUNNING", 1_000_000
+    )
     store.save_execution(
         "e",
         ExecutionResult(
             config_hash=candidate_hash,
-            output=EvaluationEvidence(
-                tuple(_pair(i) for i in range(10))
-            ),
+            output=EvaluationEvidence(tuple(_pair(i) for i in range(10))),
             cost_breakdown=_cost(500_000),
             idempotency_key=key,
             reservation_id=reservation,
@@ -222,7 +249,14 @@ def test_stale_pass_report_revision_cannot_promote_on_restart(tmp_path):
     candidate_hash = spec["candidate_hash"]
     key = f"e:{candidate_hash}:r1:1"
     store.insert_trial(
-        "terminal-stale-report", "e", candidate_hash, "r1", 1, key, "SUCCEEDED", 1_000_000
+        "terminal-stale-report",
+        "e",
+        candidate_hash,
+        "r1",
+        1,
+        key,
+        "SUCCEEDED",
+        1_000_000,
     )
     store.save_evaluation(
         "e",
@@ -334,9 +368,7 @@ def test_application_persists_request_reservation_on_custom_runner_result(tmp_pa
             self.call_count += 1
             self.calls.append(request)
             return ExecutionResult(
-                output=EvaluationEvidence(
-                    tuple(_pair(i) for i in range(10))
-                ),
+                output=EvaluationEvidence(tuple(_pair(i) for i in range(10))),
                 cost_breakdown=_cost(500_000),
                 idempotency_key=request.idempotency_key,
             )
@@ -389,7 +421,16 @@ def test_terminal_trial_without_execution_evidence_cannot_pass_on_restart(tmp_pa
     spec = store.get_experiment("e")
     candidate_hash = spec["candidate_hash"]
     key = f"e:{candidate_hash}:r1:1"
-    store.insert_trial("terminal-without-result", "e", candidate_hash, "r1", 1, key, "SUCCEEDED", 1_000_000)
+    store.insert_trial(
+        "terminal-without-result",
+        "e",
+        candidate_hash,
+        "r1",
+        1,
+        key,
+        "SUCCEEDED",
+        1_000_000,
+    )
 
     runner = _runner()
     result = build_experiment_runner(store, "e", runner=runner).run("e")
@@ -408,7 +449,14 @@ def test_terminal_execution_without_reservation_intent_cannot_pass_on_restart(tm
     candidate_hash = spec["candidate_hash"]
     key = f"e:{candidate_hash}:r1:1"
     store.insert_trial(
-        "terminal-without-intent", "e", candidate_hash, "r1", 1, key, "SUCCEEDED", 1_000_000
+        "terminal-without-intent",
+        "e",
+        candidate_hash,
+        "r1",
+        1,
+        key,
+        "SUCCEEDED",
+        1_000_000,
     )
     store.save_execution(
         "e",
@@ -438,16 +486,16 @@ def test_resume_reconciles_persisted_terminal_execution(tmp_path):
     key = f"e:{candidate_hash}:r1:1"
     reservation = store.reserve("e", 1_000_000)
     other_reservation = store.reserve("e", 100_000)
-    store.insert_trial("running-trial", "e", candidate_hash, "r1", 1, key, "RUNNING", 1_000_000)
+    store.insert_trial(
+        "running-trial", "e", candidate_hash, "r1", 1, key, "RUNNING", 1_000_000
+    )
     store.save_execution(
         "e",
         ExecutionResult(
             config_hash=candidate_hash,
             task_revision="r1",
             environment_revision="fake-env",
-            output=EvaluationEvidence(
-                tuple(_pair(i) for i in range(10))
-            ),
+            output=EvaluationEvidence(tuple(_pair(i) for i in range(10))),
             cost_breakdown=_cost(500_000),
             idempotency_key=key,
             reservation_id=reservation,
@@ -477,7 +525,14 @@ def test_recovery_does_not_guess_open_reservation_without_reference(tmp_path):
     key = f"e:{candidate_hash}:r1:1"
     reservation = store.reserve("e", 1_000_000)
     store.insert_trial(
-        "running-without-reference", "e", candidate_hash, "r1", 1, key, "RUNNING", 1_000_000
+        "running-without-reference",
+        "e",
+        candidate_hash,
+        "r1",
+        1,
+        key,
+        "RUNNING",
+        1_000_000,
     )
     store.save_execution(
         "e",
@@ -504,7 +559,9 @@ def test_optimizer_resume_reuses_persisted_candidate_without_asking_again(tmp_pa
     _create(store, "e", optimizer_enabled=True)
     optimizer = FakeOptimizerA(options=[{"prompt_ref": "p-final"}], feedback=[1])
     runner = _runner()
-    application = build_experiment_runner(store, "e", runner=runner, optimizer=optimizer)
+    application = build_experiment_runner(
+        store, "e", runner=runner, optimizer=optimizer
+    )
 
     first = application.run("e")
     second = application.run("e")
@@ -525,16 +582,21 @@ def test_restart_without_evaluation_uses_persisted_execution(tmp_path):
     key = f"e:{candidate_hash}:r1:1"
     reservation = store.reserve("e", 1_000_000)
     store.insert_trial(
-        "persisted-trial", "e", candidate_hash, "r1", 1, key, "SUCCEEDED", 1_000_000,
+        "persisted-trial",
+        "e",
+        candidate_hash,
+        "r1",
+        1,
+        key,
+        "SUCCEEDED",
+        1_000_000,
         reservation_id=reservation,
     )
     persisted = ExecutionResult(
         config_hash=candidate_hash,
         task_revision="r1",
         environment_revision="fake-env",
-        output=EvaluationEvidence(
-            tuple(_pair(i, 1, 0) for i in range(10))
-        ),
+        output=EvaluationEvidence(tuple(_pair(i, 1, 0) for i in range(10))),
         cost_breakdown=_cost(500_000),
         idempotency_key=key,
         reservation_id=reservation,

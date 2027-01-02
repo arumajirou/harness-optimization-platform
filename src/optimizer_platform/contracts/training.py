@@ -7,9 +7,10 @@ are not serialized into these DTOs.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,13 @@ class TrainingResult:
     reason: str = ""
 
     def __post_init__(self) -> None:
-        if self.status not in {"NOT_RUN", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"}:
+        if self.status not in {
+            "NOT_RUN",
+            "RUNNING",
+            "SUCCEEDED",
+            "FAILED",
+            "CANCELLED",
+        }:
             raise ValueError(f"invalid training status: {self.status}")
         if self.status == "NOT_RUN" and self.training_id is not None:
             raise ValueError("NOT_RUN training must not have a training_id")

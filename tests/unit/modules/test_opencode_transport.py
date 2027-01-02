@@ -3,6 +3,7 @@
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
 
 import pytest
 
@@ -10,7 +11,7 @@ from optimizer_platform.modules.operations.opencode_transport import OpenCodeTra
 
 
 class _Fake(BaseHTTPRequestHandler):
-    calls: list = []
+    calls: ClassVar[list] = []
     reply_text = "NEED_PERMISSION: push"
 
     def log_message(self, *args):
@@ -25,7 +26,9 @@ class _Fake(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode() if length else ""
-        type(self).calls.append(("POST", self.path, self.headers.get("Authorization"), body))
+        type(self).calls.append(
+            ("POST", self.path, self.headers.get("Authorization"), body)
+        )
         if self.path == "/api/session":
             self._send(200, json.dumps({"id": "ses_test"}).encode())
         elif self.path.endswith("/prompt"):
@@ -36,10 +39,22 @@ class _Fake(BaseHTTPRequestHandler):
             self._send(404)
 
     def do_GET(self):
-        type(self).calls.append(("GET", self.path, self.headers.get("Authorization"), ""))
+        type(self).calls.append(
+            ("GET", self.path, self.headers.get("Authorization"), "")
+        )
         if self.path.startswith("/api/session/ses_test/message"):
-            record = {"data": [{"type": "assistant", "content": [
-                {"type": "step-start"}, {"type": "text", "text": self.reply_text}]}], "cursor": {}}
+            record = {
+                "data": [
+                    {
+                        "type": "assistant",
+                        "content": [
+                            {"type": "step-start"},
+                            {"type": "text", "text": self.reply_text},
+                        ],
+                    }
+                ],
+                "cursor": {},
+            }
             self._send(200, json.dumps(record).encode())
         else:
             self._send(404)
@@ -92,7 +107,9 @@ def test_non_loopback_host_is_refused():
         OpenCodeTransport("http://192.168.1.10:4096")
 
 
-def test_missing_password_is_an_error_not_a_silent_unauthenticated_call(server, monkeypatch):
+def test_missing_password_is_an_error_not_a_silent_unauthenticated_call(
+    server, monkeypatch
+):
     monkeypatch.delenv("OPENCODE_SERVER_PASSWORD", raising=False)
     with pytest.raises(RuntimeError):
         OpenCodeTransport(server).send("x")

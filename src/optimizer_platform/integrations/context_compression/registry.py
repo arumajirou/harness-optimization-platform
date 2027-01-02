@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from optimizer_platform.integrations.context_compression.audit import CandidateSpec
 
-
 _COMMON_MUST_KEEP = {
     "task_id": b"TASK-123",
     "error": b"ERROR: login failed",

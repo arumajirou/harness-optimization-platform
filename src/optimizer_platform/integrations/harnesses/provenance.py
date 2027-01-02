@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.execution import ExecutionRequest, ExecutionResult
@@ -16,9 +17,7 @@ def _json_default(value: Any) -> Any:
     if hasattr(value, "items"):
         return dict(value)
     if hasattr(value, "__dataclass_fields__"):
-        return {
-            name: getattr(value, name) for name in value.__dataclass_fields__
-        }
+        return {name: getattr(value, name) for name in value.__dataclass_fields__}
     if isinstance(value, (tuple, list)):
         return list(value)
     return str(value)
@@ -76,7 +75,11 @@ class ProvenanceRecordingRunner:
                 return value
         if isinstance(request.task, Mapping):
             command = request.task.get("command")
-            if isinstance(command, (list, tuple)) and command and isinstance(command[0], str):
+            if (
+                isinstance(command, (list, tuple))
+                and command
+                and isinstance(command[0], str)
+            ):
                 return command[0]
         return "unknown"
 

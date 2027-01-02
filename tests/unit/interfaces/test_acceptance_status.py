@@ -15,7 +15,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from optimizer_platform.interfaces.cli import acceptance_status as acceptance_status_module
+from optimizer_platform.interfaces.cli import (
+    acceptance_status as acceptance_status_module,
+)
 from optimizer_platform.interfaces.cli.acceptance_status import (
     LEDGER_STATUSES,
     acceptance_status,
@@ -78,7 +80,12 @@ def test_only_four_values_accepted(tmp_path: Path) -> None:
         _entry("X04", "RHA", "NOT_RUN"),
     ]
     loaded = load_acceptance_ledger(_write(tmp_path, entries))
-    assert [entry["status"] for entry in loaded] == ["PASS", "FAIL", "BLOCKED", "NOT_RUN"]
+    assert [entry["status"] for entry in loaded] == [
+        "PASS",
+        "FAIL",
+        "BLOCKED",
+        "NOT_RUN",
+    ]
 
 
 def test_duplicate_id_rejected(tmp_path: Path) -> None:
@@ -141,7 +148,9 @@ def test_cli_acceptance_status_exits_zero(capsys, monkeypatch) -> None:
     assert payload["progress"]["OSS"] == {"passed": 2, "total": 8}
 
 
-def test_cli_acceptance_status_rejects_invalid_ledger(tmp_path, capsys, monkeypatch) -> None:
+def test_cli_acceptance_status_rejects_invalid_ledger(
+    tmp_path, capsys, monkeypatch
+) -> None:
     bad = _write(tmp_path, [_entry("X01", "O", "PASS")])
     monkeypatch.setattr(acceptance_status_module, "DEFAULT_LEDGER_PATH", bad)
     code = main(["acceptance", "status"])

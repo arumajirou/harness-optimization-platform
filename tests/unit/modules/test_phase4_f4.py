@@ -75,7 +75,7 @@ def test_f402_exclusive_lease_mutual_exclusion_under_stress():
 
     def worker(i: int) -> None:
         for _ in range(10):
-            l = lease.acquire(f"m{i % 3}", 1000, owner=f"w{i}", wait_seconds=5.0)
+            held = lease.acquire(f"m{i % 3}", 1000, owner=f"w{i}", wait_seconds=5.0)
             with guard:
                 concurrency["now"] += 1
                 concurrency["max"] = max(concurrency["max"], concurrency["now"])
@@ -84,7 +84,7 @@ def test_f402_exclusive_lease_mutual_exclusion_under_stress():
             time.sleep(0.002)
             with guard:
                 concurrency["now"] -= 1
-            lease.release(l.token, owner=f"w{i}")
+            lease.release(held.token, owner=f"w{i}")
 
     threads = [threading.Thread(target=worker, args=(i,)) for i in range(6)]
     for t in threads:

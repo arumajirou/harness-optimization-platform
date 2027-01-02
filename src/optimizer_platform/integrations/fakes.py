@@ -8,18 +8,22 @@ optimization or claim real model quality.
 from __future__ import annotations
 
 import math
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from optimizer_platform.contracts.candidate import CandidateProposal, CandidateVersion
-from optimizer_platform.contracts.capabilities import ALL_CAPABILITIES, AdapterCapabilities
+from optimizer_platform.contracts.capabilities import (
+    ALL_CAPABILITIES,
+    AdapterCapabilities,
+)
 from optimizer_platform.contracts.evaluation import EvaluationReport
-from optimizer_platform.contracts.ports import ModelResponse
 from optimizer_platform.contracts.execution import (
     NOT_APPLICABLE,
     CostBreakdown,
     ExecutionRequest,
     ExecutionResult,
 )
+from optimizer_platform.contracts.ports import ModelResponse
 
 
 def _fake_cost(total_micro_usd: int | None) -> CostBreakdown:
@@ -43,7 +47,9 @@ _FAKE_ZERO_COST = _fake_cost(0)
 class FakeModelBackend:
     """A deterministic model backend with explicit, optionally unknown cost."""
 
-    def __init__(self, response_text: str = "ok", cost_micro_usd: int | None = None) -> None:
+    def __init__(
+        self, response_text: str = "ok", cost_micro_usd: int | None = None
+    ) -> None:
         if cost_micro_usd is not None and cost_micro_usd < 0:
             raise ValueError("model cost must be non-negative or unknown")
         self._response_text = response_text
@@ -55,7 +61,11 @@ class FakeModelBackend:
 
     def generate(self, prompt: str, model_ref: str) -> ModelResponse:
         self.calls.append((prompt, model_ref))
-        return ModelResponse(text=self._response_text, model_ref=model_ref, cost_micro_usd=self._cost_micro_usd)
+        return ModelResponse(
+            text=self._response_text,
+            model_ref=model_ref,
+            cost_micro_usd=self._cost_micro_usd,
+        )
 
 
 class _ControlledFakeOptimizer:
@@ -95,14 +105,26 @@ class _ControlledFakeOptimizer:
         return tuple(dict.fromkeys(key for option in self._options for key in option))
 
     def _validate_context(self, context: dict[str, Any]) -> None:
-        forbidden = {"hidden_tests", "test_split", "evaluator_revision", "quality_floor", "operator_policy"}
+        forbidden = {
+            "hidden_tests",
+            "test_split",
+            "evaluator_revision",
+            "quality_floor",
+            "operator_policy",
+        }
         exposed = forbidden & set(context)
         if exposed:
-            raise ValueError(f"optimizer context contains protected evidence: {sorted(exposed)}")
+            raise ValueError(
+                f"optimizer context contains protected evidence: {sorted(exposed)}"
+            )
 
-    def ask(self, parent: CandidateVersion, context: dict[str, Any]) -> CandidateProposal:
+    def ask(
+        self, parent: CandidateVersion, context: dict[str, Any]
+    ) -> CandidateProposal:
         self._validate_context(context)
-        available = [index for index in range(len(self._options)) if index not in self._tried]
+        available = [
+            index for index in range(len(self._options)) if index not in self._tried
+        ]
         if not available:
             raise RuntimeError("no untried fake optimizer options")
         # Stable tie breaking by original option order.
@@ -189,21 +211,21 @@ class FakeRunner:
             return self._completed[key]
         self.call_count += 1
         self.calls.append(request)
-        result = self._results_by_hash.get(request.config_hash, self._default_result)
-        if result is None:
+        scripted = self._results_by_hash.get(request.config_hash, self._default_result)
+        if scripted is None:
             raise KeyError(f"no fake execution scripted for {request.config_hash}")
         result = ExecutionResult(
             config_hash=request.config_hash,
             task_revision=request.task_revision,
             environment_revision=request.environment_revision,
-            terminal_status=result.terminal_status,
-            evidence_refs=result.evidence_refs,
-            cost_breakdown=result.cost_breakdown,
-            output=result.output,
+            terminal_status=scripted.terminal_status,
+            evidence_refs=scripted.evidence_refs,
+            cost_breakdown=scripted.cost_breakdown,
+            output=scripted.output,
             idempotency_key=key,
             reservation_id=request.reservation_id,
-            execution_state=result.execution_state,
-            billing_state=result.billing_state,
+            execution_state=scripted.execution_state,
+            billing_state=scripted.billing_state,
         )
         self._completed[key] = result
         return result

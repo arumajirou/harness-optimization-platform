@@ -6,7 +6,12 @@ from pathlib import Path
 import pytest
 
 from optimizer_platform.contracts.capabilities import UnsupportedCapability
-from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown, ExecutionRequest, ExecutionResult
+from optimizer_platform.contracts.execution import (
+    NOT_APPLICABLE,
+    CostBreakdown,
+    ExecutionRequest,
+    ExecutionResult,
+)
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.sandboxes.local import LocalSandboxRunner
 
@@ -17,7 +22,12 @@ def _task(task_id: str = "t1", command: tuple[str, ...] | None = None) -> dict:
         "revision": "r1",
         "split": "validation",
         "input": "hello",
-        "command": command or (sys.executable, "-c", "from pathlib import Path; Path('output.txt').write_text(Path('input.txt').read_text().upper())"),
+        "command": command
+        or (
+            sys.executable,
+            "-c",
+            "from pathlib import Path; Path('output.txt').write_text(Path('input.txt').read_text().upper())",
+        ),
         "verifier_ref": "score",
         "environment_digest": "env-1",
     }
@@ -73,7 +83,9 @@ def _cost(target: int) -> CostBreakdown:
     )
 
 
-def _execution(config_hash: str, key: str, workspaces: list[Path], scores: list[float]) -> ExecutionResult:
+def _execution(
+    config_hash: str, key: str, workspaces: list[Path], scores: list[float]
+) -> ExecutionResult:
     outputs = []
     for index, (workspace, score) in enumerate(zip(workspaces, scores), 1):
         workspace.mkdir()
@@ -105,8 +117,12 @@ def test_independent_verifier_runs_trusted_commands_and_builds_gate(tmp_path) ->
         }
         for index in (1, 2)
     }
-    baseline = _execution("b" * 64, "baseline-key", [tmp_path / "b1", tmp_path / "b2"], [0.1, 0.2])
-    candidate = _execution("c" * 64, "candidate-key", [tmp_path / "c1", tmp_path / "c2"], [0.9, 0.8])
+    baseline = _execution(
+        "b" * 64, "baseline-key", [tmp_path / "b1", tmp_path / "b2"], [0.1, 0.2]
+    )
+    candidate = _execution(
+        "c" * 64, "candidate-key", [tmp_path / "c1", tmp_path / "c2"], [0.9, 0.8]
+    )
     verifier = IndependentVerifier(
         verifiers={"score": command},
         task_registry=registry,
@@ -116,7 +132,11 @@ def test_independent_verifier_runs_trusted_commands_and_builds_gate(tmp_path) ->
 
     from optimizer_platform.modules.evaluation.domain import GatePolicy
 
-    report = verifier.evaluate(baseline, candidate, GatePolicy(quality_floor=0.5, min_samples=2, min_cost_reduction=0.1))
+    report = verifier.evaluate(
+        baseline,
+        candidate,
+        GatePolicy(quality_floor=0.5, min_samples=2, min_cost_reduction=0.1),
+    )
 
     assert report.gate_status == "PASS"
     assert report.baseline_hash == "b" * 64

@@ -35,14 +35,14 @@ def _pair(task_id="task-1", revision="r1", baseline=1, candidate=1, **kwargs):
 
 
 def _result(config_hash="candidate", **kwargs):
-    values = dict(
-        config_hash=config_hash,
-        task_revision="r1",
-        environment_revision="env-1",
-        terminal_status="SUCCEEDED",
-        cost_breakdown=_cost(),
-        idempotency_key="evidence-1",
-    )
+    values = {
+        "config_hash": config_hash,
+        "task_revision": "r1",
+        "environment_revision": "env-1",
+        "terminal_status": "SUCCEEDED",
+        "cost_breakdown": _cost(),
+        "idempotency_key": "evidence-1",
+    }
     values.update(kwargs)
     return ExecutionResult(**values)
 
@@ -109,7 +109,7 @@ def test_candidate_cannot_replace_trusted_baseline_outcomes():
         baseline,
         candidate,
         GatePolicy(quality_floor=0.0, min_samples=2, min_cost_reduction=0.0),
-   )
+    )
     assert report.gate_status == "INCONCLUSIVE"
     assert "baseline_evidence_mismatch" in report.reasons
 
@@ -164,7 +164,7 @@ def test_evaluator_validates_baseline_evidence_envelope_identity():
             baseline_hash="baseline",
             candidate_hash="candidate",
             evidence_id="evidence-1",
-        )
+        ),
     )
     report = PairedEvaluator().evaluate(
         baseline,
@@ -191,6 +191,6 @@ def test_evaluator_checks_evidence_identity_and_candidate_hash():
         baseline,
         candidate,
         GatePolicy(quality_floor=0.0, min_samples=2, min_cost_reduction=0.0),
-        )
+    )
     assert report.gate_status == "INCONCLUSIVE"
     assert "evidence_identity_mismatch" in report.reasons

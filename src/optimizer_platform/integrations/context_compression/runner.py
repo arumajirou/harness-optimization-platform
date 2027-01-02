@@ -13,10 +13,9 @@ import re
 import signal
 import subprocess
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
-
 
 _SENSITIVE_ENV = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.IGNORECASE)
 _RESERVED_ENV = {
@@ -149,7 +148,9 @@ class IsolatedCommandRunner:
         """
 
         if requires_network or requires_secrets:
-            raise PermissionError("network/secret command execution is disabled in this audit")
+            raise PermissionError(
+                "network/secret command execution is disabled in this audit"
+            )
         if isinstance(command, (str, bytes)) or not command:
             raise ValueError("command must be a non-empty argument sequence")
         arguments = tuple(command)
@@ -177,7 +178,9 @@ class IsolatedCommandRunner:
         )
         timed_out = False
         try:
-            stdout, stderr = process.communicate(input=bytes(input_bytes), timeout=timeout)
+            stdout, stderr = process.communicate(
+                input=bytes(input_bytes), timeout=timeout
+            )
         except subprocess.TimeoutExpired:
             timed_out = True
             self._kill_process(process)

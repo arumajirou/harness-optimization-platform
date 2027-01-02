@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = ROOT / "scripts" / "quality"
 sys.path.insert(0, str(SCRIPTS))
 
-from compaction_e2e import ITEMS, build_manifest
+from compaction_e2e import ITEMS, build_manifest  # noqa: E402  (sys.path setup must run first)
 
 
 def _run(args: list[str], env: dict) -> subprocess.CompletedProcess:

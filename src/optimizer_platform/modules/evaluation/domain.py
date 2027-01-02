@@ -8,10 +8,13 @@ documented in docs/architecture/INTEGRATED_PLATFORM.md and README.md.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 from optimizer_platform.contracts.evaluation import (
     EvaluationEvidence,
@@ -88,11 +91,130 @@ class GateResult:
         )
 
 
+def _canonical_digest(payload: Any) -> str:
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _task_identity(task: Mapping[str, Any]) -> tuple[str, str]:
+    task_id = task.get("task_id")
+    revision = task.get("revision", task.get("task_revision"))
+    if not task_id or not revision:
+        raise ValueError("every plan task requires task_id and revision")
+    return str(task_id), str(revision)
+
+
+def split_task_digest(tasks: Sequence[Mapping[str, Any]], split: str) -> str:
+    """Digest of the sorted task identities belonging to one split."""
+
+    identities = sorted(
+        _task_identity(task) for task in tasks if task.get("split") == split
+    )
+    return _canonical_digest(identities)
+
+
+def task_identity_duplicates(tasks: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """Identities used more than once (MDD ComparisonPlan duplicate check)."""
+
+    seen: dict[tuple[str, str], int] = {}
+    for task in tasks:
+        key = _task_identity(task)
+        seen[key] = seen.get(key, 0) + 1
+    return [key for key, count in seen.items() if count > 1]
+
+
+@dataclass(frozen=True)
+class ComparisonPlan:
+    """Pre-fixed comparison plan (FOLLOWUP_MDD), fixed before the first proposal.
+
+    The plan is a pure digest record: it is derived from the experiment's
+    baseline identity, split-composed task identities, verifier, gate policy
+    and selection rule, and it is immutable.  Any later change of the
+    underlying data surfaces as a digest mismatch at the confirmation
+    boundary instead of silently redefining the comparison.
+    """
+
+    baseline_hash: str
+    task_set_digest: str
+    train_digest: str
+    validation_digest: str
+    holdout_digest: str
+    verifier_digest: str
+    policy_digest: str
+    selection_rule: str
+    sample_plan: tuple[tuple[str, int], ...]
+
+    @classmethod
+    def from_experiment(
+        cls,
+        *,
+        baseline_hash: str,
+        tasks: Sequence[Mapping[str, Any]],
+        verifier_digest: str,
+        policy: GatePolicy,
+        selection_rule: str,
+    ) -> ComparisonPlan:
+        duplicates = task_identity_duplicates(tasks)
+        if duplicates:
+            raise ValueError(
+                f"duplicate task identities in comparison plan: {sorted(duplicates)}"
+            )
+        splits: dict[str, int] = {}
+        for task in tasks:
+            split = task.get("split")
+            if split not in {"train", "validation", "test"}:
+                raise ValueError(f"unknown split {split!r} in comparison plan")
+            splits[split] = splits.get(split, 0) + 1
+        policy_digest = _canonical_digest(
+            [
+                policy.quality_floor,
+                policy.tolerance,
+                policy.min_samples,
+                policy.confidence_level,
+                policy.min_cost_reduction,
+                policy.cost_metric,
+            ]
+        )
+        return cls(
+            baseline_hash=str(baseline_hash),
+            task_set_digest=_canonical_digest(
+                sorted(_task_identity(task) for task in tasks)
+            ),
+            train_digest=split_task_digest(tasks, "train"),
+            validation_digest=split_task_digest(tasks, "validation"),
+            holdout_digest=split_task_digest(tasks, "test"),
+            verifier_digest=str(verifier_digest),
+            policy_digest=policy_digest,
+            selection_rule=str(selection_rule),
+            sample_plan=tuple(sorted(splits.items())),
+        )
+
+    def plan_digest(self) -> str:
+        return _canonical_digest(
+            [
+                self.baseline_hash,
+                self.task_set_digest,
+                self.train_digest,
+                self.validation_digest,
+                self.holdout_digest,
+                self.verifier_digest,
+                self.policy_digest,
+                self.selection_rule,
+                [list(item) for item in self.sample_plan],
+            ]
+        )
+
+    def matches(self, other: ComparisonPlan) -> bool:
+        return isinstance(other, ComparisonPlan) and (
+            self.plan_digest() == other.plan_digest()
+        )
+
+
 def _score(value: Any) -> float:
     if isinstance(value, bool):
         return float(value)
     if not isinstance(value, (int, float)):
-        raise ValueError("score must be numeric")
+        raise ValueError("score must be numeric")  # noqa: TRY004
     result = float(value)
     if not math.isfinite(result) or not 0.0 <= result <= 1.0:
         raise ValueError("score must be finite and between 0 and 1")
@@ -128,7 +250,7 @@ def _normalise_paired_outcomes(value: Any) -> list[PairedTaskOutcome]:
         if value is None:
             raise ValueError("evaluation mapping does not contain pairs")
     if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
-        raise ValueError("paired outcomes must be a sequence")
+        raise ValueError("paired outcomes must be a sequence")  # noqa: TRY004
     pairs: list[PairedTaskOutcome] = []
     for index, item in enumerate(value):
         if isinstance(item, PairedTaskOutcome):
@@ -156,7 +278,7 @@ def _normalise_side(value: Any, *, strict: bool = False) -> list[TaskScore]:
     if isinstance(value, Mapping) and "baseline" in value:
         value = value["baseline"]
     if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
-        raise ValueError("task outcomes must be a sequence")
+        raise ValueError("task outcomes must be a sequence")  # noqa: TRY004
     result: list[TaskScore] = []
     for index, item in enumerate(value):
         if isinstance(item, TaskScore):
@@ -171,8 +293,11 @@ def _normalise_side(value: Any, *, strict: bool = False) -> list[TaskScore]:
                 quality = item.get("success")
             if quality is None:
                 raise ValueError("task outcome is missing a score")
+            # debt3 allowlist: strict mode deliberately passes a missing
+            # task_id through as None (TaskScore does not validate; downstream
+            # treats task_id as an opaque key).  Runtime behavior unchanged.
             score = TaskScore(
-                task_id=task_id,
+                task_id=task_id,  # type: ignore[arg-type]
                 score=quality,
                 task_revision=item.get("task_revision"),
                 success=item.get("success", item.get("verifier_success")),
@@ -473,9 +598,7 @@ def evaluate_gate(
     }
     quality_fail = {"below_quality_floor", "quality_regression"}
     cost_fail = {"cost_improvement_required"}
-    if any(reason in quality_fail for reason in reasons) and not any(reason in quality_hold for reason in reasons):
-        status = GateStatus.FAIL
-    elif any(reason in cost_fail for reason in reasons) and not any(
+    if any(reason in quality_fail for reason in reasons) and not any(reason in quality_hold for reason in reasons) or any(reason in cost_fail for reason in reasons) and not any(
         reason in quality_hold | {"unknown_cost", "no_successful_tasks"} for reason in reasons
     ):
         status = GateStatus.FAIL
@@ -543,7 +666,7 @@ def _hold_report(
 
 def _validate_evidence_envelope(
     evidence: EvaluationEvidence, baseline: ExecutionResult, candidate: ExecutionResult
-) -> list[str]:
+) -> tuple[str, ...]:
     reasons: list[str] = []
     expected = {
         "task_revision": candidate.task_revision,

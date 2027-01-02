@@ -67,11 +67,12 @@ def _harness512(g):
     )
 
 
-_CLOCK = lambda: "2027-01-01T00:00:00+00:00"
+def _clock():
+    return "2027-01-01T00:00:00+00:00"
 
 
 def _guard(g):
-    return g.SessionGuard(clock=_CLOCK)
+    return g.SessionGuard(clock=_clock)
 
 
 # T01 Session initial model fixation

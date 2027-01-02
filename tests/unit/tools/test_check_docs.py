@@ -5,17 +5,18 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+if str(Path(__file__).resolve().parents[3]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from scripts import check_docs  # noqa: E402
+from scripts import check_docs
 
 
 def test_broken_relative_link_is_reported(tmp_path):
     docs = tmp_path / "docs"
     docs.mkdir()
-    (docs / "a.md").write_text("参照 [x](./nope.md) と [y](../missing.md)。\n", encoding="utf-8")
+    (docs / "a.md").write_text(
+        "参照 [x](./nope.md) と [y](../missing.md)。\n", encoding="utf-8"
+    )
     checked, missing = check_docs.scan_markdown_links(tmp_path)
     assert checked == 2
     assert len(missing) == 2

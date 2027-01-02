@@ -1,7 +1,6 @@
 import pytest
 
 from optimizer_platform.contracts.execution import (
-    NOT_APPLICABLE,
     CostBreakdown,
     ExecutionRequest,
     ExecutionResult,

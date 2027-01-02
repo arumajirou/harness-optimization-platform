@@ -10,9 +10,18 @@ from typing import Any
 from optimizer_platform.contracts.capabilities import AdapterCapabilities
 from optimizer_platform.contracts.events import Event
 from optimizer_platform.contracts.telemetry import TelemetryResult
+from optimizer_platform.integrations.telemetry.destination_policy import (
+    TelemetryDestinationPolicy,
+)
 
-
-_SECRET_KEY_PARTS = ("secret", "api_key", "apikey", "token", "password", "authorization")
+_SECRET_KEY_PARTS = (
+    "secret",
+    "api_key",
+    "apikey",
+    "token",
+    "password",
+    "authorization",
+)
 
 
 class TelemetryError(RuntimeError):
@@ -48,17 +57,22 @@ class OpikEventSink:
         project_name: str = "harness-optimization-platform",
         host: str | None = None,
         timeout: float = 10.0,
+        destination_policy: TelemetryDestinationPolicy | None = None,
     ) -> None:
         if timeout <= 0:
             raise ValueError("telemetry timeout must be positive")
         self._project_name = project_name
         self._timeout = timeout
+        self._host = host
+        self._destination_policy = destination_policy
         self._seen: set[str] = set()
         if client is None:
             try:
                 import opik
             except ImportError as exc:  # pragma: no cover - optional dependency
-                raise RuntimeError("Opik is not installed; install the pinned 'opik' extra") from exc
+                raise RuntimeError(
+                    "Opik is not installed; install the pinned 'opik' extra"
+                ) from exc
             client = opik.Opik(
                 project_name=project_name,
                 host=host or os.environ.get("OPIK_HOST"),
@@ -67,11 +81,23 @@ class OpikEventSink:
             )
         self._client = client
 
+    def _check_destination(self) -> None:
+        """Refuse before any communication when a destination policy is set."""
+
+        if self._destination_policy is None:
+            return
+        decision = self._destination_policy.check(self._host)
+        if not decision.allowed:
+            raise TelemetryError(
+                f"telemetry destination refused before send: {decision.reason}"
+            )
+
     def append(self, event: Event) -> bool:
         """Send one event; return False only for an already-sent event ID."""
 
         if event.event_id in self._seen:
             return False
+        self._check_destination()
         try:
             trace = self._client.trace(
                 id=_trace_id(event.event_id),
@@ -95,11 +121,14 @@ class OpikEventSink:
         except TelemetryError:
             raise
         except Exception as exc:
-            raise TelemetryError(f"Opik telemetry failed: {type(exc).__name__}") from exc
+            raise TelemetryError(
+                f"Opik telemetry failed: {type(exc).__name__}"
+            ) from exc
         self._seen.add(event.event_id)
         return True
 
     def flush(self) -> None:
+        self._check_destination()
         try:
             self._client.flush(timeout=max(1, int(self._timeout)))
         except Exception as exc:
@@ -123,7 +152,7 @@ class OpikTelemetry:
             return TelemetryResult(status="NOT_RUN", reason="disabled")
         try:
             self._client.log_event(event)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # Exception text can contain credentials or endpoint details.
             return TelemetryResult(status="FAILED", reason=type(exc).__name__)
         return TelemetryResult(status="DELIVERED")

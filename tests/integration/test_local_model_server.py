@@ -11,9 +11,14 @@ from pathlib import Path
 import pytest
 
 from optimizer_platform.contracts.execution import ExecutionNotStarted
-from optimizer_platform.integrations.models.local_server import LocalModelServer, ModelServerConfig
+from optimizer_platform.integrations.models.local_server import (
+    LocalModelServer,
+    ModelServerConfig,
+)
 
-FLAKY_SERVER = Path(__file__).resolve().parents[2] / "examples/local_model_server/flaky_server.py"
+FLAKY_SERVER = (
+    Path(__file__).resolve().parents[2] / "examples/local_model_server/flaky_server.py"
+)
 
 
 @pytest.fixture
@@ -36,8 +41,14 @@ def _server(tmp_path, port, *, fail_times=0, command=None, **overrides):
     values = {
         "command": command
         or (
-            sys.executable, str(FLAKY_SERVER), "--port", str(port),
-            "--state", str(tmp_path / "launches"), "--fail-times", str(fail_times),
+            sys.executable,
+            str(FLAKY_SERVER),
+            "--port",
+            str(port),
+            "--state",
+            str(tmp_path / "launches"),
+            "--fail-times",
+            str(fail_times),
         ),
         "health_url": f"http://127.0.0.1:{port}/health",
         "log_path": tmp_path / "server.log",
@@ -80,7 +91,11 @@ def test_hanging_start_is_stopped_before_the_next_attempt(tmp_path, port):
     script = f"import os,time; open({str(marker)!r},'a').write(f'{{os.getpid()}}\\n'); time.sleep(60)"
     with pytest.raises(ExecutionNotStarted, match="startup timeout"):
         _server(
-            tmp_path, port, command=(sys.executable, "-c", script), startup_timeout=1.0, max_start_attempts=2
+            tmp_path,
+            port,
+            command=(sys.executable, "-c", script),
+            startup_timeout=1.0,
+            max_start_attempts=2,
         ).ensure_ready()
     pids = [int(line) for line in marker.read_text().splitlines()]
     assert len(pids) == 2
@@ -121,7 +136,11 @@ def test_listening_but_loading_server_is_not_duplicated(tmp_path):
     ],
 )
 def test_invalid_config_is_rejected(tmp_path, overrides):
-    values = {"command": ("x",), "health_url": "http://127.0.0.1:1/health", "log_path": tmp_path / "l"}
+    values = {
+        "command": ("x",),
+        "health_url": "http://127.0.0.1:1/health",
+        "log_path": tmp_path / "l",
+    }
     with pytest.raises(ValueError):
         ModelServerConfig(**{**values, **overrides})
 
@@ -135,9 +154,18 @@ def test_service_manager_launch_reports_no_pid(tmp_path, port, cleanup):
         "open(sys.argv[1], 'w').write(str(p.pid))"
     )
     command = (
-        sys.executable, "-c", script, str(child),
-        sys.executable, "-c", "import time, runpy, sys; time.sleep(1); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')",
-        str(FLAKY_SERVER), "--port", str(port), "--state", str(tmp_path / "launches"),
+        sys.executable,
+        "-c",
+        script,
+        str(child),
+        sys.executable,
+        "-c",
+        "import time, runpy, sys; time.sleep(1); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')",
+        str(FLAKY_SERVER),
+        "--port",
+        str(port),
+        "--state",
+        str(tmp_path / "launches"),
     )
     status = _server(tmp_path, port, command=command).ensure_ready()
     try:

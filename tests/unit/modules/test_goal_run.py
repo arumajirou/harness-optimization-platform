@@ -8,6 +8,7 @@ from optimizer_platform.modules.operations.goal_run import (
     GoalRun,
     TurnOutcome,
     drive,
+    make_turn,
 )
 
 
@@ -30,7 +31,10 @@ def _run(checks, **kwargs):
 def test_agent_saying_done_does_not_complete_the_run():
     checks = Checks(tests=False)
     run = _run(checks)
-    assert run.record_turn(TurnOutcome(progressed=True), agent_says_done=True) is Decision.CONTINUE
+    assert (
+        run.record_turn(TurnOutcome(progressed=True), agent_says_done=True)
+        is Decision.CONTINUE
+    )
     assert run.unmet() == ("tests", "lint")
 
 
@@ -54,7 +58,9 @@ def test_progress_resets_the_no_progress_count():
 def test_two_no_progress_turns_trigger_a_narrower_recovery_not_a_stop():
     run = _run(Checks(), max_no_progress=2)
     run.record_turn(TurnOutcome(progressed=False, failed=True))
-    assert run.record_turn(TurnOutcome(progressed=False, failed=True)) is Decision.CONTINUE
+    assert (
+        run.record_turn(TurnOutcome(progressed=False, failed=True)) is Decision.CONTINUE
+    )
     assert run.recoveries == 1
     assert "smaller" in run.continuation_prompt()
 
@@ -75,13 +81,18 @@ def test_turn_budget_stops_the_run():
 def test_permission_request_asks_once_and_is_not_completion():
     checks = Checks(tests=True, lint=True)
     run = _run(checks)
-    assert run.record_turn(TurnOutcome(progressed=True, needs_permission=True)) is Decision.ASK_PERMISSION
+    assert (
+        run.record_turn(TurnOutcome(progressed=True, needs_permission=True))
+        is Decision.ASK_PERMISSION
+    )
     assert run.history[-1][1] is Decision.ASK_PERMISSION
 
 
 def test_failures_are_retried_rather_than_asked_about():
     run = _run(Checks())
-    assert run.record_turn(TurnOutcome(progressed=False, failed=True)) is Decision.CONTINUE
+    assert (
+        run.record_turn(TurnOutcome(progressed=False, failed=True)) is Decision.CONTINUE
+    )
 
 
 def test_continuation_prompt_names_unmet_checks():
@@ -123,24 +134,29 @@ def test_drive_keeps_going_until_checks_pass_even_if_the_agent_stops_early():
 
 
 def test_drive_stops_at_the_budget_instead_of_looping_forever():
-    final = drive(_run(Checks(), max_turns=4), lambda prompt: TurnOutcome(progressed=True))
+    final = drive(
+        _run(Checks(), max_turns=4), lambda prompt: TurnOutcome(progressed=True)
+    )
     assert final is Decision.STOP_BUDGET
 
 
 def test_drive_returns_a_permission_question_to_the_operator():
-    final = drive(_run(Checks()), lambda prompt: TurnOutcome(progressed=True, needs_permission=True))
+    final = drive(
+        _run(Checks()),
+        lambda prompt: TurnOutcome(progressed=True, needs_permission=True),
+    )
     assert final is Decision.ASK_PERMISSION
-
-
-from optimizer_platform.modules.operations.goal_run import make_turn  # noqa: E402
 
 
 def test_turn_progress_comes_from_state_change_not_reply_text():
     states = iter(["a", "a", "a", "b"])  # two reads per turn: before and after
     replies = []
-    turn = make_turn(lambda prompt: replies.append(prompt) or "done, everything works", lambda: next(states))
+    turn = make_turn(
+        lambda prompt: replies.append(prompt) or "done, everything works",
+        lambda: next(states),
+    )
     assert turn("p1").progressed is False  # state unchanged, despite a confident reply
-    assert turn("p2").progressed is True   # state changed
+    assert turn("p2").progressed is True  # state changed
 
 
 def test_a_failed_send_is_a_failed_turn_not_a_stop():

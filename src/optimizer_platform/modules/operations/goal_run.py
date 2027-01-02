@@ -90,14 +90,20 @@ class GoalRun:
         if not self.criteria:
             raise ValueError("a goal needs at least one check")
         if self.max_turns < 1 or self.max_no_progress < 1 or self.max_recoveries < 0:
-            raise ValueError("max_turns and max_no_progress must be positive; max_recoveries non-negative")
+            raise ValueError(
+                "max_turns and max_no_progress must be positive; max_recoveries non-negative"
+            )
 
     def unmet(self) -> tuple[str, ...]:
         """Names of checks that do not pass right now.  Evaluated fresh on every call."""
 
-        return tuple(criterion.name for criterion in self.criteria if not criterion.passed())
+        return tuple(
+            criterion.name for criterion in self.criteria if not criterion.passed()
+        )
 
-    def record_turn(self, outcome: TurnOutcome, agent_says_done: bool = False) -> Decision:
+    def record_turn(
+        self, outcome: TurnOutcome, agent_says_done: bool = False
+    ) -> Decision:
         # agent_says_done is recorded for the log only; it never completes a run.
         self.turns += 1
         self.last_finish_reason = outcome.finish_reason
@@ -134,7 +140,9 @@ class GoalRun:
                 "or runs a check, do it, and report the result."
             )
         else:
-            lines.append("Continue until every check passes. Do not stop to ask unless a step needs permission.")
+            lines.append(
+                "Continue until every check passes. Do not stop to ask unless a step needs permission."
+            )
         return "\n".join(lines)
 
 

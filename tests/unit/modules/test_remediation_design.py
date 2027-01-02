@@ -205,7 +205,9 @@ def test_t9_request_queue():
     gate.complete("r2")
     assert gate.can_unload()
     # FIFO order of queued requests is preserved
-    gate.enqueue("q1"); gate.enqueue("q2"); gate.enqueue("q3")
+    gate.enqueue("q1")
+    gate.enqueue("q2")
+    gate.enqueue("q3")
     assert gate.next_in_queue() == ["q1", "q2", "q3"]
 
 
@@ -219,8 +221,12 @@ def test_t10_lease_conflict():
 
     now = 100.0
     boot = "boot-1"
-    alive = lambda pid: True
-    dead = lambda pid: False
+
+    def alive(pid):
+        return True
+
+    def dead(pid):
+        return False
 
     rec = LeaseRecord(owner="alice", pid=10, start_time="s1", boot_id=boot, expires_at=200.0)
     # same owner within term -> renew
@@ -304,8 +310,12 @@ def test_t13_long_running_transitions():
         sm2.transition("READY")
     # illegal: UNLOADED -> RESIDENT
     sm3 = RecoveryStateMachine()
-    sm3.transition("LOADING"); sm3.transition("READY"); sm3.transition("RESIDENT")
-    sm3.transition("DRAINING"); sm3.transition("UNLOADING"); sm3.transition("UNLOADED")
+    sm3.transition("LOADING")
+    sm3.transition("READY")
+    sm3.transition("RESIDENT")
+    sm3.transition("DRAINING")
+    sm3.transition("UNLOADING")
+    sm3.transition("UNLOADED")
     with pytest.raises(IllegalTransition):
         sm3.transition("RESIDENT")
     # persistence roundtrip across "crash"
