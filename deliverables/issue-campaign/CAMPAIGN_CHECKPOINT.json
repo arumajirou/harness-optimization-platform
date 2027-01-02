@@ -65,8 +65,14 @@
   "main_cpu_mock_e2e": "async_pipeline arm A 1.0s vs arm D 0.6026s makespan (x2 iters); soak_fake 100 tasks zero duplicate dispatch, rollback 1 cycle, violations 0, unknown-cost BILLING_UNCERTAIN",
   "issues_commented": ["#53", "#34"]
  },
+ "wave3": {
+  "status": "VERIFIED_ON_FEATURE_BRANCH",
+  "date": "2027-01-02",
+  "pr57_benchmark_slice": "119 tests 0 fail (PR #57 unmerged) + adapter contract 4/0 (B03 provenance fail-closed)",
+  "adoption": "adopted: evalplus/bfcl/lm-eval/harbor/swebench + pinned git-rev longbench/longmemeval/livecodebench; rejected (no existing impl/pinned recipe): evalscope/lighteval/evalhub/aiperf/guidellm/ruler/helmet/inspect_ai; GPU live measurement BLOCKED",
+  "issues_commented": ["#35", "#36", "#37"]
+ },
  "next": [
-  "wave3 #35-37 benchmark integrations (reuse PR#57/#65 diffs)",
   "wave4 #38/#33 autonomous optimization",
   "wave5 #62 final acceptance + judge"
  ]

@@ -1,4 +1,20 @@
 {
+ "wave3_benchmark_integrations": {
+  "pr57_benchmark_slice": {
+   "branch": "origin/feat/all-benchmark-integrations (PR #57, NOT merged; 245 files +36607 vs main)",
+   "tests": 119, "failures": 0, "rc": 0, "date": "2027-01-02",
+   "junit": "var/runs/issue-campaign-20270103/wave3_pr57_bench.xml",
+   "files": "campaign evidence/recovery-service/recovery-worker/service/watchdog + benchmark comparison/contracts + campaign matrix/recovery-domain/v4-simulation"
+  },
+  "adapter_contract_b03": {"tests": 4, "failures": 0, "rc": 0, "date": "2027-01-02", "note": "4-axis provenance fail-closed ingestion (dataset/model/engine/environment name+revision)"},
+  "adoption_map": {
+   "adopted_existing_pinned": ["evalplus==0.3.1", "bfcl-eval==2026.3.23", "lm_eval==0.4.12", "harbor==0.20.0", "swebench==5.0.2", "longbench@2e00731f", "longmemeval@9e0b455f", "livecodebench@28fef95e", "pytest>=8 harness-surfaces"],
+   "rejected_no_existing_impl_no_pinned_recipe": ["evalscope", "lighteval", "evalhub", "aiperf", "guidellm", "ruler", "helmet", "inspect_ai"],
+   "rejection_reason": "no existing implementation/repo/revision/license recipe in repo; AdapterSpec stays INVESTIGATION_REQUIRED (None until investigated); new package installs not authorized",
+   "gpu_live_measurement": "BLOCKED (unauthorized GPU; live serving benchmarks need GPU)"
+  },
+  "fake_offline_live": "offline contract tests verified (catalog+contracts+campaign); native live execution GPU-dependent -> BLOCKED"
+ },
  "wave2_async_contracts": {
   "pr65_benchmark_contracts": {
    "branch": "origin/fix/campaign-safety-slice (PR #65, NOT merged)",
