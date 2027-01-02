@@ -1,0 +1,40 @@
+candidate,official_source,pinned_version_or_revision,license,py_compat,maintenance_status,overlap_with_existing,rejection_evidence
+pytest-split,PyPI pytest-split,0.11.0,MIT,py3.x,active,pytest-xdist (in uv.lock),single CI runner; no sharding distribution need; xdist measured faster in v1
+hypothesis,PyPI hypothesis,6.179.0,MPL-2.0,py3.x,active,in-repo contract tests,suite is deterministic contract tests; no property-testing gap measured
+mutmut,PyPI mutmut,3.10.0,BSD-3-Clause,py3.x,active,quality gate (ruff/mypy/pytest),mutation testing outside current gate; cost not justified by measurements
+SCIP,GitHub sourcegraph/scip,not installed,Apache-2.0,n/a,active,CodeGraphContext (repaired),cgc covers code-graph retrieval need
+Repomix,PyPI/GitHub,not installed,MIT,n/a,active,Headroom 0.32.1,no measured context-token bottleneck; compression layer present
+LLMLingua,PyPI/GitHub,not installed,MIT,n/a,active,Headroom 0.32.1,compression handled by Headroom layer
+mise,GitHub jdx/mise,latest (pushed 2027-01-02),MIT,n/a,37.7k stars active,uv + Makefile + scripts/quality,task running covered; no measured gap
+Moon,GitHub titon/moon,latest (pushed 2027-01-02),MIT,n/a,4.3k stars active,Makefile,no JS/TS polyrepo build in repo
+Dagger,GitHub dagger,not installed,Apache-2.0,n/a,active,GitHub Actions + Make,no container pipeline need
+Pants,GitHub pantsbuild,not installed,Apache-2.0,n/a,active,uv workspace,build orchestration covered by uv+Make
+VizTracer,PyPI,not installed,MIT,n/a,active,py-spy + pytest durations,profiling need covered
+Memray,PyPI,1.21.1,Apache-2.0,py3.x,active,/usr/bin/time MAXRSS,RSS ~100MB measured; deep memory profiling not needed
+Scalene,PyPI,2.4.0,MIT,py3.x,active,py-spy/Memray-equivalents,CPU profiling need covered; no measured hotspot requiring it
+Perfetto,UI tool,not installed,Apache-2.0,n/a,active,pytest timing,trace-UI not applicable to CLI/pytest workload
+orjson,PyPI,3.13.0,MPL-2.0,py3.x,active,stdlib json,no measured serialization bottleneck; stdlib by design
+msgspec,PyPI,0.23.0,MIT,py3.x,active,stdlib json/dataclasses,same
+uvloop,PyPI,0.24.0,MIT,py3.x,active,no asyncio server,CLI/pytest synchronous; no server loop
+Granian,PyPI,3.0.0,BSD-3-Clause,py3.x,active,no ASGI server,no ASGI server in repo
+DiskCache,PyPI,5.6.4,Apache-2.0,py3.x,active,SQLite + EvidenceStore CAS,architectural persistence choice is SQLite
+cachetools,PyPI,6.2.1,Apache-2.0,py>=3.9,active,stdlib lru_cache + EvidenceStore,no measured cache gap
+Polars,PyPI,2.2.0,MIT,py3.x,active,no dataframe workload,no dataframe workload in repo
+DuckDB,PyPI,2.0.1,Apache-2.0,py3.x,active,SQLite persistence,architectural decision SQLite
+PyO3,GitHub PyO3/pyo3,not installed,Apache-2.0,n/a,active,no Rust extension,no Rust extension planned
+OSV-Scanner,GitHub,not installed,Apache-2.0,n/a,active,pip-audit (uv.lock) + gitleaks,dependency/secret scope covered by existing tools
+Grype,GitHub anchore,not installed,Apache-2.0,n/a,active,pip-audit,vuln scanning covered for current scope
+Deptry,PyPI,0.25.1,MIT,py3.x,active,ruff,ruff covers unused-import/dead-code basics
+Vulture,PyPI,2.18,MIT,py3.x,active,ruff,same
+Import Linter,PyPI,2.18,MIT,py3.x,active,review + architecture docs,boundaries enforced by review; no measured violation
+Biome,npm,missing,MIT? (unverified),n/a,active,no JS/TS build,no JS/TS build in repo
+esbuild,npm,missing,MIT,n/a,active,no JS build,no JS build
+SWC,npm,missing,MIT? (unverified),n/a,active,no JS build,no JS build
+Rolldown,npm,missing,MIT,n/a,active,no JS build,no JS build
+tsx,npm,missing,MIT,n/a,active,no JS build,no JS build
+Vitest,npm,missing,MIT,n/a,active,no JS tests,no JS tests in repo
+cito,PyPI cito,0.3.0,UNVERIFIED,py>=3.9,active,rustest/testmon evaluation,license unverified on PyPI; mission rule: unverifiable => not adopted
+kyto,PyPI kyto,0.5.0,MIT,py>=3.9,active,rustest/testmon,overlaps fast-runner evaluation; install needs approval; no measured runner gap
+hammett,PyPI hammett,0.10.0,BSD,requires_python=None,active,rustest/testmon,py3.13 compat unverified (requires_python None); mission rule => not adopted
+Pyright,PyPI,1.1.414,MIT,py>=3.7,active,mypy 2.5.0 + ty 1.5.0 gates,type gate covered; no measured type-check gap; install needs approval
+Pyrefly,PyPI,1.5.3,MIT,py>=3.8,active,mypy + ty,same

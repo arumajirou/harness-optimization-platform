@@ -1,0 +1,34 @@
+{
+  "version": "2.0",
+  "date": "2027-01-02",
+  "base_sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142",
+  "branch": "chore/udeo-v2-optimization-20270102",
+  "fixed_denominator": {
+    "oss_candidates_v1": 51,
+    "oss_candidates_new_v2": 10,
+    "oss_candidates_total": 61,
+    "campaign_conditions": 13,
+    "campaign_runs_per_condition": 3,
+    "acceptance_items": 12,
+    "deliverables": 16
+  },
+  "tasks": [
+    {"id": "V2-01", "name": "continuity-integrity-check", "status": "VERIFIED", "evidence": "origin/main=2d68dde unchanged; v1 branch 7fff1a7 remote 10 files; issues/PRs unchanged; v1 persisted logs LACK pytest summary lines (evidence gap recorded)"},
+    {"id": "V2-02", "name": "oss-reevaluation", "status": "VERIFIED", "evidence": "OSS_REEVALUATION.csv + REJECTION_EVIDENCE.csv; PyPI/GitHub official metadata; RTK identity resolved (rtk-ai/rtk Apache-2.0); rustest/cito/kyto/hammett/pytest-picked/Pyright/Pyrefly/bpftrace/cachetools/dmypy evaluated"},
+    {"id": "V2-03", "name": "test-performance-campaign", "status": "RUNNING", "evidence": "proc_3883cc313783; serial/n2/n4/n6/n8/load/loadscope/loadfile/worksteal/testmon c-w-changed/rustest-probe/coverage; 3 runs each; absolute PYTHONPATH fix for F4 subprocess probe"},
+    {"id": "V2-04", "name": "command-performance-campaign", "status": "PENDING", "evidence": "hyperfine script ready (run_command_campaign.sh); executes after test campaign (no concurrent benchmarks)"},
+    {"id": "V2-05", "name": "cache-dag-audit", "status": "PENDING", "evidence": "EvidenceStore/fingerprint/writer_lock audit done (read); cache_bench.py cold/warm/changed/corrupted/legacy probes ready"},
+    {"id": "V2-06", "name": "context-optimization-measurement", "status": "PENDING", "evidence": "Headroom 0.32.1 idle (tokens_saved=0 normal); RTK install BLOCKED (approval); GPU items BLOCKED (Basalt resident); CPU-side tool-output measurement pending"},
+    {"id": "V2-07", "name": "disk-environment", "status": "VERIFIED", "evidence": "/ 97% (34G free), /mnt/e 96% (160G free); uv cache prune STILL lock-held -> BLOCKED (force-unlock forbidden); load avg ~6 from submit-rpa+basalt (not killable: user processes)"},
+    {"id": "V2-08", "name": "remote-implementation", "status": "PENDING", "evidence": "if campaign confirms parallel win: Makefile test-parallel target + docs on branch; TDD where applicable"},
+    {"id": "V2-09", "name": "acceptance", "status": "PENDING", "evidence": "ruff/mypy/full pytest/coverage/gitleaks/pip-audit; SBOM BLOCKED (syft install approval); independent judge BLOCKED (external)"},
+    {"id": "V2-10", "name": "delivery", "status": "PENDING", "evidence": "16 deliverables + SHA256SUMS + push + readback"}
+  ],
+  "blocked_items": [
+    {"id": "B-01", "item": "uv cache prune", "reason": "lock held by external process; force-unlock forbidden"},
+    {"id": "B-02", "item": "SBOM (Syft), actionlint, zizmor, RTK install", "reason": "additional installs need explicit approval"},
+    {"id": "B-03", "item": "GPU-dependent context metrics (TTFT/TPS/P50/P95)", "reason": "Basalt resident; GPU workloads forbidden"},
+    {"id": "B-04", "item": "independent judge", "reason": "external provision required; overall status cannot be VERIFIED"},
+    {"id": "B-05", "item": "PR merges (#57/#59/#65)", "reason": "no explicit authorization"}
+  ]
+}

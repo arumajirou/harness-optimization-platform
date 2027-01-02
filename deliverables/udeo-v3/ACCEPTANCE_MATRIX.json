@@ -1,0 +1,21 @@
+{
+  "matrix_id": "udeo-v3-acceptance",
+  "denominator固定": true,
+  "checks": [
+    {"name": "ruff", "command": "uv run --extra dev ruff check .", "gate": "exit 0, zero new findings vs baseline"},
+    {"name": "mypy", "command": "uv run --extra dev mypy src", "gate": "exit 0"},
+    {"name": "full pytest", "command": "make test (absolute PYTHONPATH)", "gate": "exit 0, summary line persisted"},
+    {"name": "coverage", "command": "pytest --cov (repo addopts)", "gate": "no regression vs baseline"},
+    {"name": "E2E", "command": "examples/fake_experiment/run.py + fake E2E tests", "gate": "exit 0"},
+    {"name": "negative controls", "command": "runner unit tests incl. corruption/missing-summary cases", "gate": "exit 0"},
+    {"name": "gitleaks", "command": "make security (if available)", "gate": "exit 0 or BLOCKED_WITH_REASON"},
+    {"name": "dependency audit", "command": "uv pip audit / pip-audit if available", "gate": "exit 0 or BLOCKED_WITH_REASON"},
+    {"name": "SBOM", "command": "syft (not installed)", "gate": "BLOCKED_WITH_REASON (install authorization required)"},
+    {"name": "cache correctness", "command": "cache_bench.py cold/warm/changed/corrupted", "gate": "corrupted rejected, warm hit"},
+    {"name": "process cleanup", "command": "no surviving campaign children after stop", "gate": "verified"},
+    {"name": "checkpoint recovery", "command": "runner resume skips VERIFIED/REUSED", "gate": "unit-tested"},
+    {"name": "independent judge", "command": "external judge unavailable", "gate": "BLOCKED_WITH_REASON => overall VERIFIED forbidden"},
+    {"name": "remote readback", "command": "git ls-remote + fetch compare", "gate": "HEAD match"},
+    {"name": "SHA256SUMS", "command": "sha256sum deliverables/udeo-v3/*", "gate": "recompute matches"}
+  ]
+}

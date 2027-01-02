@@ -20,13 +20,13 @@ MYPY := $(if $(UV),$(UV) mypy,mypy)
 RUNNER := $(PY) scripts/quality/run_step.py
 MKDIR := mkdir -p $(QUALITY_DIR)
 
-.PHONY: doctor test test-incremental lint typecheck security check evidence fingerprints lock unlock lock-run lock-status all diagnose git-sync run-id
+.PHONY: doctor test test-incremental test-parallel lint typecheck security check evidence fingerprints lock unlock lock-run lock-status all diagnose git-sync run-id
 
 doctor:
 	@$(MKDIR) && $(RUNNER) --step doctor --evidence-dir $(QUALITY_DIR) --timeout 120 -- bash scripts/quality/doctor.sh
 
 test:
-	@$(MKDIR) && $(RUNNER) --step test --evidence-dir $(QUALITY_DIR) --timeout 900 -- env PYTHONPATH=src $(PY) -m pytest tests -o addopts='' -q
+	@$(MKDIR) && $(RUNNER) --step test --evidence-dir $(QUALITY_DIR) --timeout 900 -- env PYTHONPATH=$(CURDIR)/src $(PY) -m pytest tests -o addopts='' -q
 
 lint:
 	@$(MKDIR) && $(RUNNER) --step lint --evidence-dir $(QUALITY_DIR) --timeout 300 -- $(RUFF) check . --output-format concise
@@ -66,7 +66,12 @@ all:
 	@$(MKDIR) && $(PY) scripts/quality/check.py --evidence-dir $(QUALITY_DIR)
 
 test-incremental:
-	@$(MKDIR) && $(RUNNER) --step test-incremental --evidence-dir $(QUALITY_DIR) --timeout 900 -- env PYTHONPATH=src $(PY) -m pytest tests -o addopts='' -q --lf
+	@$(MKDIR) && $(RUNNER) --step test-incremental --evidence-dir $(QUALITY_DIR) --timeout 900 -- env PYTHONPATH=$(CURDIR)/src $(PY) -m pytest tests -o addopts='' -q --lf
+
+# Parallel regression target (UDEO v2.0): xdist measured faster than serial at
+# identical collected/passed counts; CPU fan-out capped at 8 (MAX_JOBS policy).
+test-parallel:
+	@$(MKDIR) && $(RUNNER) --step test-parallel --evidence-dir $(QUALITY_DIR) --timeout 900 -- env PYTHONPATH=$(CURDIR)/src $(PY) -m pytest tests -o addopts='' -q -n 8 --dist loadscope
 
 diagnose:
 	@$(PY) scripts/quality/diagnose.py --run-dir $(EVID_DIR)
