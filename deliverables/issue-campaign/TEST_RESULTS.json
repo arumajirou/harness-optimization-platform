@@ -1,4 +1,25 @@
 {
+ "wave2_async_contracts": {
+  "pr65_benchmark_contracts": {
+   "branch": "origin/fix/campaign-safety-slice (PR #65, NOT merged)",
+   "tests": 84, "failures": 0, "rc": 0, "date": "2027-01-02",
+   "covers": ["fixed 40-hex revision required", "duplicate task/score rejection", "missing tasks INCONCLUSIVE", "tamper/anomaly score rejection", "returncode ERROR never passes", "campaign recovery persistence (domain+service)"],
+   "junit": "var/runs/issue-campaign-20270103/wave2_pr65_benchcontracts.xml"
+  },
+  "pr59_executors": {
+   "branch": "origin/feat/adaptive-executor (PR #59, NOT merged)",
+   "tests": 120, "failures": 0, "rc": 0, "date": "2027-01-02",
+   "covers": ["adaptive executor", "persistent worker", "scheduler", "security", "timeout recovery", "MCP batch boundary"],
+   "junit": "var/runs/issue-campaign-20270103/wave2_pr59_executors.xml"
+  },
+  "main_cpu_mock_e2e": {
+   "async_pipeline_arm_a_sync_makespan_s": 1.0,
+   "async_pipeline_arm_d_async_makespan_s": 0.6026,
+   "iterations": 2, "rc": 0,
+   "soak_fake": {"task_count": 100, "duplicate_dispatch_rerun_resumed": true, "trials": 1, "trial_finished_events": 1, "rollback_cycles": 1, "violations": 0, "unknown_cost_status": "BILLING_UNCERTAIN", "rc": 0},
+   "date": "2027-01-02"
+  }
+ },
  "wave1_rp_slices": {
   "main_slice": {
    "command": "PYTHONPATH=src pytest -q tests/unit/modules/test_phase4_f4.py test_audit_remediation.py test_runtime_supervisor_recovery.py test_supervisor.py test_gpu_lease_store.py test_model_registry_alias.py test_runtime_evidence_auth.py test_reliability_repair.py test_audit_v4.py test_audit_v5.py tests/unit/integrations/models/test_residency_guard.py tests/integration/test_lease_acquire_atomic.py",
