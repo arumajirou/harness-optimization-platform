@@ -189,9 +189,13 @@ def build_recovery_goal(ctx: RecoveryContext,
     )
 
 
-def drive_with_transport(run: GoalRun, send: Callable[[str], str], fingerprint: Callable[[], str]) -> Decision:
-    """§3.5-compatible: permission blockers stay task-local; independent criteria keep running."""
-    return drive(run, make_turn(send, fingerprint))
+def drive_with_transport(run: GoalRun, send: Callable[[str], str], fingerprint: Callable[[], str],
+                         ledger: object | None = None, operation: str = "", scope: str = "",
+                         target_sha: str = "") -> Decision:
+    """§3.5-compatible: permission blockers stay task-local; independent criteria keep running.
+    Approval is decided by the ledger (operation+scope+sha), never by body text (§3 T04)."""
+    return drive(run, make_turn(send, fingerprint, ledger=ledger, operation=operation,
+                                scope=scope, target_sha=target_sha))
 
 
 def dump_checkpoint(run: GoalRun, ctx: RecoveryContext, path: Path) -> dict:

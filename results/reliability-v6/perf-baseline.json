@@ -1,0 +1,15 @@
+{
+  "measured_at_epoch": 1798773700,
+  "conditions": "CPU-only, idle host, no GPU; .venv python 3.13; worktree wt-rel",
+  "tasks_20": {"prepare_wall_s": 0.286, "result": "STOP_APPROVAL_PENDING", "completed_before_gate": 19},
+  "checkpoint": {"load_parse_s": 0.00021, "size_bytes": 6085, "version": 2},
+  "evidence_replay_s": 0.0003,
+  "hook_replay": {"wall_s": 0.0614, "rc": 0, "path": "hook_bridge.py payload+evidence_root+verify argv, real runner"},
+  "memory_children_max_rss_kb": 22988,
+  "retries_total": 1,
+  "retries_detail": {"flaky": 1, "all_others": 0},
+  "duplicate_invocations": 0,
+  "markers_present": 20,
+  "process_model": "one start_new_session group per task launch; flaky fail_once fired exactly once (flaky.done present)",
+  "note": "New baseline for future comparison; no improvement claims made."
+}

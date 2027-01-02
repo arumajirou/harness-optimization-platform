@@ -1,0 +1,476 @@
+{
+  "mission": "UATEP v1.3 — Universal LLM Runtime Reliability & Self-Recovery Platform",
+  "generated_at": "2027-01-01",
+  "denominator_policy": "fixed task list; statuses may only move forward (VERIFIED target); no task removal",
+  "status_legend": [
+    "VERIFIED",
+    "PARTIALLY_VERIFIED",
+    "BLOCKED",
+    "FAILED",
+    "NOT_RUN",
+    "IN_PROGRESS"
+  ],
+  "tasks": [
+    {
+      "id": "T01",
+      "phase": "scope",
+      "name": "ミッション範囲・安全境界（保護スタック/承認ゲート）確認",
+      "status": "VERIFIED",
+      "evidence": "CHECKPOINT.md, RUN_LOG.md"
+    },
+    {
+      "id": "T02",
+      "phase": "impl",
+      "name": "プラットフォームコア v1.0 (C1 identity, C3 lease, C4 protection, C6 state machine, reconciliation, C7 signal attribution, boot recovery, loop guard)",
+      "status": "VERIFIED",
+      "evidence": "commit 53e7e91, tests 30"
+    },
+    {
+      "id": "T03",
+      "phase": "impl",
+      "name": "Gap closure v1.1",
+      "status": "VERIFIED",
+      "evidence": "commit 71d5de0, tests +11"
+    },
+    {
+      "id": "T04",
+      "phase": "judge",
+      "name": "Independent Judge Round 1 (HEAD 71d5de0)",
+      "status": "VERIFIED",
+      "evidence": "rr-judge-output2.txt: PASS_WITH_FINDINGS (Major 1 + Minor 7)"
+    },
+    {
+      "id": "T05",
+      "phase": "repair",
+      "name": "修復サイクル1: Judge R1 全 8 件 (TDD RED→GREEN)",
+      "status": "VERIFIED",
+      "evidence": "commit 8d6b4a7; R2 judge が真修復を独立確認"
+    },
+    {
+      "id": "T06",
+      "phase": "impl",
+      "name": "Phase 2: GPULeaseAuthority 実装 (flock 排他真実源/generation/owner 束縛/fail-closed/audit) + テスト",
+      "status": "VERIFIED",
+      "evidence": "commit 7dffa3c (11 tests) + 8fa9e36 (cycle-2 3 tests); 計 61/61"
+    },
+    {
+      "id": "T07",
+      "phase": "audit",
+      "name": "Phase 2: ライブ GPU lock 監査 (実測 /proc/locks + record 照合)",
+      "status": "VERIFIED",
+      "evidence": "GPU_LEASE_AUDIT.md (gpu_0.lock=stale-record-live-holder 等 3 判定)"
+    },
+    {
+      "id": "T08",
+      "phase": "prod",
+      "name": "GPU lease 本番移行 (router 統合・Basalt ロック設計変更)",
+      "status": "BLOCKED",
+      "evidence": "GPU_LEASE_MIGRATION.md — 承認ゲート: 公式実装確認+GPU モデル停止必須、loto repo 読み取り専用"
+    },
+    {
+      "id": "T09",
+      "phase": "audit",
+      "name": "Phase 3: Gateway 起動失敗の根本原因特定 (読み取り専用フォレンジック)",
+      "status": "VERIFIED",
+      "evidence": "GATEWAY_RECOVERY.md — ProtectSystem=strict × ~/.cache/uv 読み取り専用 → uv os error 30 ×5 → StartLimitBurst"
+    },
+    {
+      "id": "T10",
+      "phase": "prod",
+      "name": "Gateway 修復適用 (unit 変更+再起動)",
+      "status": "BLOCKED",
+      "evidence": "GATEWAY_RECOVERY.md 修復候補 (案 B) のみ提供 — 承認ゲート"
+    },
+    {
+      "id": "T11",
+      "phase": "judge",
+      "name": "Independent Judge Round 2 (HEAD 7dffa3c)",
+      "status": "VERIFIED",
+      "evidence": "rr-judge-output3.txt: PASS_WITH_FINDINGS, P0/P1 ゼロ, Minor 5 (rr-judge-prompt-r2.txt)"
+    },
+    {
+      "id": "T12",
+      "phase": "repair",
+      "name": "修復サイクル2: R2 残存 Minor 5 件 (TDD RED 3 → GREEN 61/61)",
+      "status": "VERIFIED",
+      "evidence": "commit 8fa9e36"
+    },
+    {
+      "id": "T13",
+      "phase": "judge",
+      "name": "Independent Judge Round 3 (HEAD 8fa9e36, cycle-2 検証)",
+      "status": "VERIFIED",
+      "evidence": "rr-judge-output4.txt: PASS_WITH_FINDINGS — P0/P1 ゼロ・Final Acceptance 進行可・R2 所見 5 件全確認・新規 3 件は既存負債/記述精度 Minor"
+    },
+    {
+      "id": "T14",
+      "phase": "verify",
+      "name": "CPU 回帰・品質ゲート (target 61/61, full pytest, ruff, mypy 12 files)",
+      "status": "VERIFIED",
+      "evidence": "全 exit 0 (2027-01-01 実測, pipe 通過なし)"
+    },
+    {
+      "id": "T15",
+      "phase": "verify",
+      "name": "セキュリティスキャン (gitleaks src/test/docs)",
+      "status": "PARTIALLY_VERIFIED",
+      "evidence": "gitleaks 0+0+0 findings exit 0 ×3; dependency audit (pip-audit) = TOOL_UNAVAILABLE (未インストール)"
+    },
+    {
+      "id": "T16",
+      "phase": "verify",
+      "name": "GPU 実機テスト・ベンチマーク (router P50/P95/P99, contention, recovery)",
+      "status": "NOT_RUN",
+      "evidence": "GPU_BENCH_PLAN.md — 承認ゲート (保護スタック無停止必須)"
+    },
+    {
+      "id": "T17",
+      "phase": "prod",
+      "name": "Agent 統合配線 (Hermes/OpenCode/Codex hook/MCP/bypass 検査)",
+      "status": "BLOCKED",
+      "evidence": "ライブラリのみ実装済み; 本番配線は承認ゲート — 未配線を未実装と正直記録"
+    },
+    {
+      "id": "T18",
+      "phase": "delivery",
+      "name": "証跡連鎖 (CHECKPOINT/RUN_LOG/SHA256SUMS) + GitHub 納品 (PR #69 readback/CI)",
+      "status": "VERIFIED",
+      "evidence": "最終コミット push + readback 一致 + PR #69 head 一致 + CI pass (push 後に再確認)"
+    }
+  ],
+  "progress": {
+    "total": 18,
+    "verified": 13,
+    "partially_verified": 1,
+    "in_progress": 0,
+    "blocked": 3,
+    "not_run": 1,
+    "failed": 0,
+    "ratio_verified": 0.722,
+    "note": "進捗率は固定分母 18 task 中 VERIFIED の割合。BLOCKED/NOT_RUN/PARTIALLY はすべて承認ゲートまたはツール起因でコード側残作業なし。"
+  },
+  "current_run": {
+    "generated_at": "2027-01-02",
+    "denominator": 42,
+    "denominator_policy": "fixed original denominator of 42; statuses reflect current evidence and may move backward when earlier evidence is stale",
+    "tasks": [
+      {
+        "id": "P01",
+        "phase": "inspection",
+        "name": "Project guidance, dependency locks, checkpoints and all 33 PR69 inline comments",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "P02",
+        "phase": "repair",
+        "name": "TDD fixes for confirmed lease, persistence, evidence, request, recovery and reconciliation defects",
+        "status": "PARTIALLY_VERIFIED"
+      },
+      {
+        "id": "P03",
+        "phase": "integration_audit",
+        "name": "OpenCode/Hermes/llama-swap/Basalt/readiness/lease/switch/recovery call-path audit",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "P04",
+        "phase": "verification",
+        "name": "CPU tests, lint, typing, secret scan and dependency audit",
+        "status": "PARTIALLY_VERIFIED"
+      },
+      {
+        "id": "P05",
+        "phase": "independent_judge",
+        "name": "Read-only independent final review and falsification attempt",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "P06",
+        "phase": "delivery",
+        "name": "Evidence, commit, fast-forward feature push, and PR/Actions readback",
+        "status": "VERIFIED",
+        "source_commit_sha": "5f47f723fc2ba49d2093bbbc0a133a3dba0242dc",
+        "evidence_commit_sha": "9db9fdc95ebb882b33edee39586228bb74ef7e43",
+        "pr_head_readback": "9db9fdc95ebb882b33edee39586228bb74ef7e43",
+        "workflow_run_id": 53164213112,
+        "workflow_conclusion": "success",
+        "workflow_jobs": {
+          "test": 164631432074,
+          "oss-contract": 164631431756
+        }
+      },
+      {
+        "id": "F02",
+        "phase": "finding",
+        "name": "Live recorded holder could be displaced",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F03",
+        "phase": "finding",
+        "name": "Stale heartbeat overwrote current owner",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F04",
+        "phase": "finding",
+        "name": "Same owner label allowed takeover",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F05",
+        "phase": "finding",
+        "name": "Stale release removed replacement lease",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F06",
+        "phase": "finding",
+        "name": "Request could enter during unload",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F07",
+        "phase": "finding",
+        "name": "Duplicate request IDs hid active work",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F08",
+        "phase": "finding",
+        "name": "Caller assertion bypassed lease proof",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F09",
+        "phase": "finding",
+        "name": "Drain returned before deadline",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F10",
+        "phase": "finding",
+        "name": "Manifest escaped evidence root",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F11",
+        "phase": "finding",
+        "name": "Save failure advanced memory state",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F12",
+        "phase": "finding",
+        "name": "Concurrent transition lost history",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F13",
+        "phase": "finding",
+        "name": "Raised check aborted coordinator",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F14",
+        "phase": "finding",
+        "name": "Incomplete boot sequence could report READY",
+        "status": "VERIFIED",
+        "commit_sha": "5f47f723fc2ba49d2093bbbc0a133a3dba0242dc",
+        "test_command": "PYTHONPATH=src python -m pytest tests/unit/modules/test_runtime_reliability.py -q",
+        "test_exit_code": 0,
+        "evidence_path": "docs/runtime-reliability/TEST_REPORT.md",
+        "evidence_hash": "a6e7bf933dffd9853f3dc3cae46d48ccf0dd639c59268d2483f7976bcf838311",
+        "judge_result": "P0=0 P1=0 P2=sync callback hang remains",
+        "blocker": "none for canonical order; F23 remains separate"
+      },
+      {
+        "id": "F15",
+        "phase": "finding",
+        "name": "BLOCKED recovery lacked operator gate",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F16",
+        "phase": "finding",
+        "name": "Same model name hid identity drift",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F17",
+        "phase": "finding",
+        "name": "Signal event time lost",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F18",
+        "phase": "finding",
+        "name": "Mutable manifest could hide joint alteration",
+        "status": "PARTIALLY_VERIFIED"
+      },
+      {
+        "id": "F19",
+        "phase": "finding",
+        "name": "Malformed recovery history accepted",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F20",
+        "phase": "finding",
+        "name": "Malformed lease fields escaped typed error",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F21",
+        "phase": "finding",
+        "name": "Concurrent same-key calls duplicated work",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F22",
+        "phase": "finding",
+        "name": "Unique keys grew memory unbounded",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F23",
+        "phase": "finding",
+        "name": "Hung synchronous check stalled recovery",
+        "status": "BLOCKED"
+      },
+      {
+        "id": "F24",
+        "phase": "finding",
+        "name": "Empty/truncated manifest verified intact",
+        "status": "PARTIALLY_VERIFIED"
+      },
+      {
+        "id": "F25",
+        "phase": "finding",
+        "name": "Unknown signal lines disappeared",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F26",
+        "phase": "finding",
+        "name": "Router endpoint drift undetected",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F27",
+        "phase": "finding",
+        "name": "New proposal replaced earlier artifacts",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F28",
+        "phase": "finding",
+        "name": "Symlinked outputs redirected writes",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F29",
+        "phase": "finding",
+        "name": "Lease renewal test did not assert expiry",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F30",
+        "phase": "finding",
+        "name": "Retry limit test did not count calls",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F31",
+        "phase": "finding",
+        "name": "Lease decisions coupled to filesystem",
+        "status": "PARTIALLY_VERIFIED"
+      },
+      {
+        "id": "F34",
+        "phase": "finding",
+        "name": "Authority handle operations raced in one process",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F35",
+        "phase": "finding",
+        "name": "Switch approval replay/expiry and missing validator",
+        "status": "PARTIALLY_VERIFIED"
+      },
+      {
+        "id": "F36",
+        "phase": "finding",
+        "name": "Forged heartbeat token rewrote current metadata",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F01",
+        "phase": "finding",
+        "name": "Concurrent acquisition was not atomic",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F32",
+        "phase": "finding",
+        "name": "Concurrent workers both acquire lease (duplicate thread)",
+        "status": "VERIFIED"
+      },
+      {
+        "id": "F33",
+        "phase": "finding",
+        "name": "Live lease holder gets displaced (duplicate thread)",
+        "status": "VERIFIED"
+      }
+    ],
+    "progress": {
+      "total": 42,
+      "verified": 35,
+      "partially_verified": 6,
+      "in_progress": 0,
+      "blocked": 1,
+      "not_run": 0,
+      "failed": 0,
+      "verified_ratio": 0.833
+    },
+    "session_reassessment": {
+      "run_id": "RRV5-20270102",
+      "starting_sha": "1b046143947383ec05194da12f5b9f1137f9a6ab",
+      "review_threads": {
+        "total": 33,
+        "current_unresolved": 8,
+        "current_high": 3,
+        "current_medium": 5,
+        "outdated_unresolved": 23,
+        "resolved": 2,
+        "remote_thread_changes": 0
+      },
+      "local_checks": {
+        "focused_runtime_and_related": "145 passed in 5.11 s; exit 0",
+        "full_pytest": "1434 passed, 5 skipped, 3 warnings in 96.43 s; exit 0",
+        "changed_scope_ruff": "pass",
+        "changed_scope_mypy": "pass",
+        "repo_ruff": "215 findings; exit 1",
+        "repo_mypy": "114 errors / 21 files; exit 1",
+        "changed_scope_gitleaks": "0 findings; exit 0",
+        "dependency_audit": "pip-audit unavailable",
+        "first_full_attempt": "inconclusive/interrupted exit 130; bounded fail-fast rerun passed",
+        "evidence_manifest": "27 unique entries; sha256sum -c exit 0; verify_manifest=[]"
+      },
+      "f18": "Ed25519 API/tested; external production trust provisioning not run",
+      "f23": "spawned worker tested for ordinary interruption; universal hard interruption remains blocked",
+      "implementation_commit_sha": "8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9",
+      "tested_sha": "8d3505340729d5ed4b30ffcfb96c5c6dd1600bc9",
+      "judge": "PARTIALLY_VERIFIED; P0=0; P1=0; P2 F23 remains",
+      "rollback_review": "Judge passed preserve-first plan; destructive cleanup approval-gated",
+      "git_remote": {
+        "readback_before_push": "1b046143947383ec05194da12f5b9f1137f9a6ab",
+        "https_push_dry_run": "success; no remote update",
+        "actual_push": "exit 0; ordinary fast-forward",
+        "pr_head_readback": "9db9fdc95ebb882b33edee39586228bb74ef7e43",
+        "workflow_run_id": 53164213112,
+        "workflow_conclusion": "success"
+      }
+    }
+  }
+}

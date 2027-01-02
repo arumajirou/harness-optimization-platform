@@ -22,6 +22,8 @@ import os
 import urllib.request
 from urllib.parse import urlparse
 
+from optimizer_platform.modules.operations.goal_run import WorkerResponse
+
 PASSWORD_ENV = "OPENCODE_SERVER_PASSWORD"
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
@@ -68,7 +70,7 @@ class OpenCodeTransport:
             self._session_id = body["id"]
         return self._session_id
 
-    def send(self, prompt: str) -> str:
+    def send(self, prompt: str) -> WorkerResponse:
         session = self._ensure_session()
         self._request("POST", f"/api/session/{session}/prompt", {"text": prompt})
         self._request("POST", f"/api/experimental/session/{session}/wait")
@@ -84,4 +86,10 @@ class OpenCodeTransport:
             for part in message.get("content", [])
             if part.get("type") == "text"
         ]
-        return "\n".join(parts)
+        # R05: structured contract.  OpenCode exposes no finish_reason/usage on
+        # this route — those stay UNKNOWN, never fabricated.
+        return WorkerResponse(
+            text="\n".join(parts),
+            session_id=session,
+            provider_id="opencode",
+        )

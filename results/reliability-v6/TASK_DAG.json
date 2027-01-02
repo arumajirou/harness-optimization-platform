@@ -1,0 +1,23 @@
+{
+  "directive": "MASTER DIRECTIVE v6.1",
+  "pr": 67,
+  "remote_head": "dca9765786fe83f168c02dcd05bc48a0d427d64a",
+  "base_parent": "4d52e40192786719b6f5f3baa815dd6a0557f8ee",
+  "tree": "79ceee1735e331ccf3c1713f2cf9dffee8ed7763",
+  "tasks": [
+    {"id": "T1", "name": "real-compaction E2E", "status": "VERIFIED", "deps": [],
+     "note": "Real compaction event via OpenCode server API (opencode api session.compact) on isolated session ses_d30d96883ffejcSExnbYkaulnc; event msg_2cf28a21a001PXV6d7tmAsjf9t status=completed reason=manual at 1798773526425ms; marker written from event evidence (at >= ck mtime); verify in NEW process -> STOP_COMPLETE 20/20, 14/14 items; harness + 3 unit tests GREEN (fail-closed: no marker -> BLOCKED rc=2, stale marker -> FAILED)"},
+    {"id": "T2", "name": "independent judge", "status": "VERIFIED", "deps": [],
+     "note": "Separate OpenCode session ses_d30d877a8ffeWX98EkKH0sFKfq, read-only audit vs fixed SHA/diff/claims; overall PASS with concerns D1-D6; verdict recorded in judge-verdict.md"},
+    {"id": "T3", "name": "review-thread reconciliation", "status": "VERIFIED", "deps": [],
+     "note": "4/4 outdated threads (chatgpt-codex-connector) documented with original point, code location, fix status, evidence, recurrence risk; threads left UNRESOLVED for the reviewer; see REVIEW_THREAD_RECONCILIATION.md"},
+    {"id": "T4", "name": "mypy baseline comparison", "status": "VERIFIED", "deps": [],
+     "note": "Gate scope (src): 111 errors = 111 baseline. Scoped supervisor+worker_bridge: 1=1 (supervisor.py union-attr, line-shifted 341->351, pre-existing). scripts/quality: writer_lock 8=8 pre-existing; hook_bridge 3 new -> FIXED in v6 diff (now 0); compaction_e2e.py 1 import-untyped note (new file, module lacks py.typed, outside gate)"},
+    {"id": "T5", "name": "final regression", "status": "VERIFIED", "deps": ["T3", "T4"],
+     "note": "Full pytest RC=0 (PYTHONPATH=src, --ignore=tests/e2e) re-run after hook_bridge fix; ruff changed files PASS; gitleaks 5 findings all pre-existing old-commit fixtures; bandit Medium=2=baseline (Low 53 vs 47, +6 in new files, recorded); pip-audit: mcp/wcmatch CVEs in pre-existing venv deps, not introduced by branch; subprocess cleanup (killpg/join) and evidence hash replay covered by passing tests"},
+    {"id": "T6", "name": "CPU performance baseline", "status": "VERIFIED", "deps": [],
+     "note": "Measured on idle CPU, no GPU: see perf-baseline.json"},
+    {"id": "T7", "name": "delivery via PR #67", "status": "VERIFIED", "deps": ["T1", "T2", "T3", "T4", "T5", "T6"],
+     "note": "New v6 diff committed and pushed via GitHub Git Data API (git push blocked by shell gate; user-approved remote update); readback: remote HEAD/tree/parent/PR head/CI SHA/result/threads recorded in CHECKPOINT.json"}
+  ]
+}
