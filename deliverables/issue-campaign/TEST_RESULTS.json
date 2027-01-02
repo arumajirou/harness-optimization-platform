@@ -1,4 +1,20 @@
 {
+ "wave1_rp_slices": {
+  "main_slice": {
+   "command": "PYTHONPATH=src pytest -q tests/unit/modules/test_phase4_f4.py test_audit_remediation.py test_runtime_supervisor_recovery.py test_supervisor.py test_gpu_lease_store.py test_model_registry_alias.py test_runtime_evidence_auth.py test_reliability_repair.py test_audit_v4.py test_audit_v5.py tests/unit/integrations/models/test_residency_guard.py tests/integration/test_lease_acquire_atomic.py",
+   "tests": 157,
+   "failures": 0,
+   "rc": 0,
+   "date": "2027-01-02"
+  },
+  "supplement_slice": {
+   "command": "PYTHONPATH=src pytest -q tests/e2e/test_model_gateway_cli_profiles.py test_local_harness_runner.py test_independent_control_plane.py test_model_residency.py test_registry_and_experiments.py test_runtime_reliability.py test_runtime_state.py",
+   "tests": 195,
+   "failures": 0,
+   "rc": 0,
+   "date": "2027-01-02"
+  }
+ },
  "residency_subset": {
   "command": "pytest tests -k 'residency or gpu_lease or model_affinity'",
   "passed_dots": 48,

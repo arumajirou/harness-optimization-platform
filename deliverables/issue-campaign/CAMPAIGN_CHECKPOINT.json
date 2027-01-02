@@ -2,11 +2,65 @@
  "wave0_complete": true,
  "main_sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142",
  "branch": "chore/issue-campaign-20270103",
+ "wave1": {
+  "status": "VERIFIED_ON_FEATURE_BRANCH",
+  "date": "2027-01-02",
+  "rp_slices": {
+   "main_slice": {
+    "tests": 157,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "rc": 0,
+    "junit": "var/runs/issue-campaign-20270103/wave1_rp_slice_final.xml",
+    "junit_sha256_16": "1481ab8aa0580d67",
+    "log_sha256_16": "a612db64867cbca5"
+   },
+   "supplement_slice": {
+    "tests": 195,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "rc": 0,
+    "junit": "var/runs/issue-campaign-20270103/wave1_rp_slice_supp.xml",
+    "junit_sha256_16": "d3ea3dd0024fa573"
+   }
+  },
+  "rp_01_04_acceptance_items_covered": [
+   "fail-closed acceptance (rp01 x6 + rp04 non-success x9)",
+   "judge verdict-SHA binding (test_audit_remediation + rp01)",
+   "immutable checkpoint (rp02 tamper x3 + immutable artifacts)",
+   "graph tamper rejection (test_rp02_deps_tamper_rejected)",
+   "command allowlist (rp03 x13 + allowlist x6)",
+   "sanitized environment (test_rp03_sanitized_env_and_no_shell)",
+   "recovery state machine (state_machine x4 + transition_table)",
+   "GPU lease exclusivity (test_f402 stress + lease atomic)",
+   "authorization replay rejection (replay x3 + one-time transition)",
+   "model affinity (test_affinity_is_fail_closed_and_never_substitutes)",
+   "alias fingerprint (alias x15 incl. f404 drift)",
+   "cancellation (cancel x7)",
+   "timeout (timeout + cp09)",
+   "process cleanup (process-group kill + boot-worker cleanup)",
+   "rollback (cp09/cp10 + apply_and_rollback)"
+  ],
+  "audit_originals": {
+   "path": "var/runs/audit-universal-20261231/",
+   "sha256sum_check": "all OK (0 failures)",
+   "A-06": "P2 SUSPECTED judge identity/separation-of-duties binding",
+   "A-07": "P3 CONFIRMED quality baselines not reproducible (ruff/mypy undeclared/unpinned)",
+   "A-08": "P3 CONFIRMED bandit baseline 1H/9M/57L (FPs triaged) + shellcheck",
+   "A-09": "P3 SUSPECTED thinking/modes.py reads config-named files before executor validation",
+   "A-10": "P3 CONFIRMED request_stop unguarded JSON read; broad exception swallow",
+   "A-11": "P2 REPRODUCED stale/misbound evidence in incident run dir"
+  },
+  "pr65_review": "NOT merged; 44 files +7987 vs main; safety fixes (service recovery, campaign recovery domain, benchmark contracts) deferred for reuse in Wave 2/3",
+  "issues_commented": ["#60", "#61"],
+  "judge": "deferred to Wave 5 final acceptance (read-only independent judge authorized this campaign)"
+ },
  "next": [
-  "wave1 RP-01/02/04 verification slices",
-  "PR#65 review",
-  "#53 CPU-mock E2E",
-  "#35-37 CPU fixtures",
-  "judge authorization"
+  "wave2 #53/#34 async execution + benchmark contracts",
+  "wave3 #35-37 benchmark integrations (reuse PR#57/#65 diffs)",
+  "wave4 #38/#33 autonomous optimization",
+  "wave5 #62 final acceptance + judge"
  ]
 }
