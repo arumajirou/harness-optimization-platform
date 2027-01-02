@@ -1,0 +1,37 @@
+{
+ "campaign_id": "issue-campaign-batch-20270103",
+ "parent_campaign": "issue-campaign-20270103",
+ "fixed_sha_ref": "chore/issue-campaign-20270103",
+ "denominator": 5,
+ "resource_policy": {"cpu_max": 8, "gpu_exclusive": true, "writer_max": 1, "bench_isolation": true},
+ "tasks": [
+  {"id": "C01", "batch": "C01", "resource_class": "NETWORK_BOUND", "deps": [],
+   "command": "mkdir -p var/issue-campaign-run/pr-recon; for N in 57 59 65; do gh pr diff $N --name-only > var/issue-campaign-run/pr-recon/pr$N.files 2>/dev/null || true; done; git merge-tree --write-tree --name-only origin/main HEAD > var/issue-campaign-run/pr-recon/mergetree.txt 2>&1 || true; python3 -c 'import json,pathlib; d=pathlib.Path(\"var/issue-campaign-run/pr-recon\"); out={\"files\":{n:(d/(\"pr%d.files\"%n)).read_text().splitlines() for n in (57,59,65)},\"mergetree_head\":(d/\"mergetree.txt\").read_text().splitlines()[:5]}; (d/\"summary.json\").write_text(json.dumps(out,indent=1))'; test -f var/issue-campaign-run/pr-recon/summary.json",
+   "resources": {"cpu": 1, "gpu": 0, "writer": false, "bench": false}, "timeout": 180, "retry": 2,
+   "acceptance": {"type": "exit_code", "value": 0}},
+  {"id": "C02", "batch": "C02", "resource_class": "CPU_BOUND", "deps": [],
+   "command": "mkdir -p var/issue-campaign-run; env PATH=\"$PWD/.venv/bin:$PATH\" PYTHONPATH=src COVERAGE_FILE=var/issue-campaign-run/.coverage .venv/bin/python -m pytest tests -n 4 -q --cov=src/optimizer_platform --cov-report=term > var/issue-campaign-run/regression_pytest.log 2>&1 && env PATH=\"$PWD/.venv/bin:$PATH\" .venv/bin/python -m mypy > var/issue-campaign-run/regression_mypy.log 2>&1 && env PATH=\"$PWD/.venv/bin:$PATH\" .venv/bin/ruff check . > var/issue-campaign-run/regression_ruff.log 2>&1",
+   "resources": {"cpu": 4, "gpu": 0, "writer": false, "bench": false}, "timeout": 1200, "retry": 2,
+   "acceptance": {"type": "exit_code", "value": 0}},
+  {"id": "C03", "batch": "C03", "resource_class": "NETWORK_BOUND", "deps": [],
+   "command": "mkdir -p var/issue-campaign-run; git rev-parse HEAD > var/issue-campaign-run/frozen_sha.txt; REMOTE=$(git ls-remote origin chore/issue-campaign-20270103 | cut -f1); LOCAL=$(git rev-parse HEAD); echo \"local=$LOCAL remote=$REMOTE\" > var/issue-campaign-run/readback.txt; test \"$LOCAL\" = \"$REMOTE\"",
+   "resources": {"cpu": 1, "gpu": 0, "writer": false, "bench": false}, "timeout": 120, "retry": 2,
+   "acceptance": {"type": "exit_code", "value": 0}},
+  {"id": "C04", "batch": "C04", "resource_class": "CPU_BOUND", "deps": ["C02", "C03"],
+   "command": "python3 -c 'import json,pathlib,re; r=pathlib.Path(\"var/issue-campaign-run\"); pt=(r/\"regression_pytest.log\").read_text(); my=(r/\"regression_mypy.log\").read_text(); ru=(r/\"regression_ruff.log\").read_text(); cov=[l for l in pt.splitlines() if l.startswith(\"TOTAL\")]; fails=[l for l in pt.splitlines() if \" failed\" in l or \" error\" in l]; rb=(r/\"readback.txt\").read_text().strip(); kpi={\"pytest_has_failures\": bool(fails), \"coverage_total\": cov[-1] if cov else \"missing\", \"mypy_clean\": \"no issues found\" in my, \"ruff_clean\": \"No issues found\" in ru or \"All checks passed\" in ru, \"readback\": rb, \"readback_match\": rb.split(\"local=\")[1].split()[0]==rb.split(\"remote=\")[1], \"frozen_sha\": (r/\"frozen_sha.txt\").read_text().strip()}; (r/\"kpi.json\").write_text(json.dumps(kpi,indent=1)); assert not kpi[\"pytest_has_failures\"] and kpi[\"mypy_clean\"] and kpi[\"ruff_clean\"] and kpi[\"readback_match\"]'",
+   "resources": {"cpu": 1, "gpu": 0, "writer": false, "bench": false}, "timeout": 120, "retry": 1,
+   "acceptance": {"type": "exit_code", "value": 0}},
+  {"id": "C05", "batch": "C05", "resource_class": "CPU_BOUND", "deps": ["C04"],
+   "command": "python3 -c 'import json,pathlib; r=pathlib.Path(\"var/issue-campaign-run\"); k=json.loads((r/\"kpi.json\").read_text()); pr=json.loads((r/\"pr-recon/summary.json\").read_text()); decision={\"campaign\":\"issue-campaign-batch-20270103\",\"gates\":{\"full_regression\": not k[\"pytest_has_failures\"], \"mypy\": k[\"mypy_clean\"], \"ruff\": k[\"ruff_clean\"], \"coverage\": k[\"coverage_total\"], \"readback\": k[\"readback_match\"], \"pr_recon_files\": {n: len(pr[\"files\"][str(n)]) for n in (57,59,65)}},\"verdict\":\"ACCEPTED\" if all([not k[\"pytest_has_failures\"],k[\"mypy_clean\"],k[\"ruff_clean\"],k[\"readback_match\"]]) else \"REJECTED\"}; (r/\"final_decision.json\").write_text(json.dumps(decision,indent=1)); assert decision[\"verdict\"]==\"ACCEPTED\"'",
+   "resources": {"cpu": 1, "gpu": 0, "writer": false, "bench": false}, "timeout": 60, "retry": 1,
+   "acceptance": {"type": "exit_code", "value": 0}}
+ ],
+ "blocked_gates": [
+  {"id": "J1", "gate": "independent judge", "reason": "no independent-session path in environment (v1.3 section 6 investigation recorded)", "affects": ["issue acceptance for #60 #61 #53 #34 #35 #37 #36 #38 #33 #62"]},
+  {"id": "M1", "gate": "PR merge #57 #59 #65", "reason": "merge approval required (user)", "affects": ["post-merge verification"]},
+  {"id": "M2", "gate": "post-merge verification", "reason": "depends on M1", "affects": ["main integration proofs"]},
+  {"id": "G1", "gate": "GPU live measurement #36", "reason": "GPU not authorized; Basalt active (protected)", "affects": ["#36 live gate"]},
+  {"id": "X1", "gate": "issue close #60 #61", "reason": "close approval required; judge gate unmet", "affects": ["issue lifecycle"]}
+ ],
+ "note": "v1.4 G01-G14 artifacts NOT FOUND in main/udeo-v3/overnight/master registers (searched 2027-01-02) — not fabricated; remaining engineering per mission section 8. Runnable tasks = 5; blocked gates listed for batch approval presentation, they do not block C01-C05."
+}

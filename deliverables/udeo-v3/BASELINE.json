@@ -1,0 +1,30 @@
+{
+  "scope": "UDEO v2.0 baseline (re-established; v1 evidence partially unverifiable)",
+  "sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142",
+  "environment": {
+    "cpu_cores": 32,
+    "load_average_at_campaign_start": [9.08, 6.25, 5.82],
+    "load_sources": ["submit-rpa (user process, ~100% one core, not killable)", "basalt LLM server (resident, GPU forbidden)"],
+    "venv_python": "3.13 (.venv)",
+    "system_python": "3.14.9 (used by F4 subprocess probe)",
+    "disk": {"/": "97% used, 34G free", "/mnt/e": "96% used, 160G free"}
+  },
+  "v1_claimed": {
+    "serial_wall_s_median": 145.66,
+    "xdist_n4_wall_s_median": 56.46,
+    "tests": 1608,
+    "exit": 0,
+    "improvement_pct": 61.2
+  },
+  "v1_evidence_gap": {
+    "finding": "persisted v1 logs contain NO pytest summary lines; full_run1.log missing; full_run2.log 35B; targeted.log 20B; xdist_run.log 17B; only WALL= timing lines preserved",
+    "consequence": "v1 '1608 passed exit 0' and -61.2% claims are NOT verifiable from persisted evidence; v2 re-measures with per-run summary capture",
+    "classification": "EVIDENCE_INTEGRITY_GAP"
+  },
+  "v2_preflight": {
+    "f4_tests": "PASS with absolute PYTHONPATH (rc=0)",
+    "f4_root_cause": "supervisor probe subprocess runs with cwd=run_dir; relative PYTHONPATH=src breaks `python3 -m optimizer_platform.ops_probe` import -> tasks fail -> STOP_STAGNATION; absolute PYTHONPATH required",
+    "collect": {"runs": 3, "wall_s": [0.92, 0.86, 0.96], "collected": 1608, "exit": 0}
+  },
+  "v2_campaign": "see TEST_PERFORMANCE_MATRIX.csv (filled after proc_3883cc313783 completes)"
+}

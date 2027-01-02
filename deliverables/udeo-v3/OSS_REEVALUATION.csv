@@ -1,0 +1,63 @@
+category,candidate,version_or_state,license,py_compat,maintenance,v1_class,v2_class,v2_rationale
+TEST,pytest-xdist,3.6.1 in uv.lock,BSD,py3.x,active dev dep,REUSE,REUSE,campaign measures serial/n2/n4/n6/n8/load/loadscope/loadfile/worksteal at 2d68dde
+TEST,pytest-testmon,2.4.2 overlay (not installed),MIT,py>=3.7,active,REJECT,MEASURING,v2 mission requires cold/warm/changed-path measurement; adoption needs approval
+TEST,pytest-split,0.11.0 PyPI,MIT,py3.x,active,REJECT,REJECT,single CI runner; no sharding need; no measured distribution gap
+TEST,pytest-picked,0.5.1 PyPI,MIT,py>=3.8,active,new,REJECT,incremental-by-changed-files overlaps testmon evaluation; install needs approval; no measured incremental gap yet
+TEST,hypothesis,6.179.0 PyPI,MPL-2.0,py3.x,active,REJECT,REJECT,deterministic contract suite; no property-testing gap measured
+TEST,mutmut,3.10.0 PyPI,BSD-3-Clause,py3.x,active,REJECT,REJECT,mutation testing outside quality gate; cost not justified
+CONTEXT,RTK,rtk-ai/rtk (GitHub),Apache-2.0,n/a,92k stars pushed 2027-01-01,BLOCKED,BLOCKED,identity resolved (v1 BLOCKED cause removed): real token-reduction CLI proxy; overlaps Headroom role; install needs approval
+CONTEXT,Headroom,0.32.1 installed (uv tool),proprietary,n/a,active,REUSE,REUSE,proxy/compression/cache layer deployed; tokens_saved=0 in idle proxy logs (not abnormal)
+CONTEXT,Serena,serena-agent installed,n/a,n/a,active,REUSE,REUSE,existing asset
+CONTEXT,CodeGraphContext,cgc repaired v1,n/a,n/a,active,REUSE,REUSE,repaired uv env; reusable
+CONTEXT,SCIP,not installed,Apache-2.0,n/a,active,REJECT,REJECT,CodeGraphContext covers code-graph need
+CONTEXT,Repomix,not installed,MIT,n/a,active,REJECT,REJECT,no measured context-token bottleneck; Headroom layer present (v2 §6 measures)
+CONTEXT,LLMLingua,not installed,MIT,n/a,active,REJECT,REJECT,compression handled by Headroom layer
+CONTEXT,Aider Repository Map,aider 0.86.2 repaired v1,n/a,n/a,active,REUSE,REUSE,repo-map capability installed
+EXECUTION,mise,jdx/mise GitHub,MIT,n/a,37.7k stars pushed 2027-01-02,REJECT,REJECT,real+active; uv+Makefile+scripts/quality cover task running; no measured gap
+EXECUTION,Moon,titon/moon (moonrepo/moon redirects),MIT,n/a,4.3k stars pushed 2027-01-02,REJECT,REJECT,real+active; no JS/TS polyrepo build in repo
+EXECUTION,Dagger,not installed,Apache-2.0,n/a,active,REJECT,REJECT,CI is GitHub Actions+Make; no container pipeline need
+EXECUTION,Pants,not installed,Apache-2.0,n/a,active,REJECT,REJECT,uv workspace sufficient
+EXECUTION,Task,installed,n/a,n/a,active,REUSE,REUSE,existing asset
+EXECUTION,Just,installed,n/a,n/a,active,REUSE,REUSE,existing asset
+EXECUTION,Persistent Worker,supervisor/recovery modules,internal,n/a,in-repo,REUSE,REUSE,existing harness implementation
+PROFILING,py-spy,installed (uv tool),MIT,n/a,active,REUSE,REUSE,existing asset
+PROFILING,VizTracer,not installed,MIT,n/a,active,REJECT,REJECT,py-spy+pytest durations sufficient
+PROFILING,Memray,1.21.1 PyPI,Apache-2.0,py3.x,active,REJECT,REJECT,RSS covered by /usr/bin/time MAXRSS (~100MB)
+PROFILING,Scalene,2.4.0 PyPI,MIT,py3.x,active,REJECT,REJECT,same as Memray; license resolved (was ?)
+PROFILING,Perfetto,not installed,Apache-2.0,n/a,active,REJECT,REJECT,trace-UI tool; not applicable to this workload
+PROFILING,hyperfine,1.19.0 installed,Apache-2.0 (GitHub API),n/a,active,REUSE,REUSE,used for command campaign; existing asset
+PROFILING,bpftrace,0.25.0 installed (apt),n/a,kernel,n/a,new,REUSE,real installed tool for command-level tracing if needed
+RUNTIME,orjson,3.13.0 PyPI,MPL-2.0,py3.x,active,REJECT,REJECT,no measured serialization bottleneck; stdlib json by design
+RUNTIME,msgspec,0.23.0 PyPI,MIT,py3.x,active,REJECT,REJECT,same
+RUNTIME,uvloop,0.24.0 PyPI,MIT,py3.x,active,REJECT,REJECT,no asyncio server loop; CLI/pytest synchronous
+RUNTIME,Granian,3.0.0 PyPI,BSD-3-Clause,py3.x,active,REJECT,REJECT,no ASGI server in repo
+RUNTIME,DiskCache,5.6.4 PyPI,Apache-2.0,py3.x,active,REJECT,REJECT,SQLite+CAS is the architectural persistence choice
+RUNTIME,cachetools,6.2.1 PyPI,Apache-2.0,py>=3.9,active,new,REJECT,stdlib lru_cache + EvidenceStore cover caching; no measured cache gap
+RUNTIME,Polars,2.2.0 PyPI,MIT,py3.x,active,REJECT,REJECT,no dataframe workload; license resolved
+RUNTIME,DuckDB,2.0.1 PyPI,Apache-2.0,py3.x,active,REJECT,REJECT,SQLite persistence architectural decision; license resolved
+RUNTIME,PyO3,not installed,Apache-2.0 (GitHub API),n/a,active,REJECT,REJECT,no Rust extension planned
+QUALITY,actionlint,missing,MIT,n/a,active,BLOCKED,BLOCKED,workflow lint valuable; binary install needs approval
+QUALITY,zizmor,1.34.0 PyPI,MIT,py>=3.11,active,BLOCKED,BLOCKED,existence+license verified via PyPI; pip install needs approval
+QUALITY,ShellCheck,installed,n/a,shell,n/a,REUSE,REUSE,existing asset
+QUALITY,OSV-Scanner,missing,Apache-2.0,n/a,active,REJECT,REJECT,pip-audit (uv.lock)+gitleaks cover current scope
+QUALITY,Syft,missing,Apache-2.0,n/a,active,BLOCKED,BLOCKED,SBOM acceptance item; install needs approval; SBOM NOT_RUN
+QUALITY,Grype,missing,Apache-2.0,n/a,active,REJECT,REJECT,vuln scanning covered by pip-audit
+QUALITY,Deptry,0.25.1 PyPI,MIT,py3.x,active,REJECT,REJECT,ruff covers unused-import/dead-code basics
+QUALITY,Vulture,2.18 PyPI,MIT,py3.x,active,REJECT,REJECT,same
+QUALITY,Import Linter,2.18 PyPI,MIT,py3.x,active,REJECT,REJECT,license corrected (v1 said BSD-2); boundaries enforced by review; no measured violation
+TYPE,mypy+dmypy,2.5.0 installed (uv tool),Apache-2.0/MIT,py3.x,active,new,REUSE,dmypy daemon ships with mypy; make typecheck gate exists
+TYPE,ty,1.5.0 installed (uv tool),n/a,py3.x,active,new,REUSE,existing asset
+TYPE,Pyright,1.1.414 PyPI,MIT,py>=3.7,active,new,REJECT,mypy+ty cover type gate; no measured type-check gap; install needs approval
+TYPE,Pyrefly,1.5.3 PyPI,MIT,py>=3.8,active,new,REJECT,same as Pyright
+NPM,Biome,missing,n/a,js,n/a,REJECT,REJECT,no JS/TS build in repo
+NPM,Oxlint,installed,n/a,js,n/a,REUSE,REUSE,existing asset
+NPM,ast-grep,0.51.4 ELF installed,n/a,native,n/a,REUSE,REUSE,existing asset (ELF real; no ~/.local/bin link)
+NPM,esbuild,missing,n/a,js,n/a,REJECT,REJECT,no JS build
+NPM,SWC,missing,n/a,js,n/a,REJECT,REJECT,no JS build
+NPM,Rolldown,missing,n/a,js,n/a,REJECT,REJECT,no JS build
+NPM,tsx,missing,n/a,js,n/a,REJECT,REJECT,no JS build
+NPM,Vitest,missing,n/a,js,n/a,REJECT,REJECT,no JS tests
+RUNNER,rustest,1.1.5 PyPI,MIT,py>=3.12,active,new,MEASURING,pytest-compatible Rust runner probe timeboxed in campaign; repo venv py3.13 compatible
+RUNNER,cito,0.3.0 PyPI,?,py>=3.9,active,new,REJECT,Rust pytest-compatible collector; license unverified on PyPI; mission rule: unverified license => not adopted
+RUNNER,kyto,0.5.0 PyPI,MIT,py>=3.9,active,new,REJECT,Rust pytest-compatible runner; overlaps rustest/testmon evaluation; install needs approval
+RUNNER,hammett,0.10.0 PyPI,BSD,py None,active,new,REJECT,fast runner; requires_python unspecified => py3.13 compat unverified; mission rule => not adopted

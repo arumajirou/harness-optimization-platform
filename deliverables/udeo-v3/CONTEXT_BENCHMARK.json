@@ -1,0 +1,23 @@
+{
+  "measured_at": "2027-01-02",
+  "sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142",
+  "source_bytes": {
+    "src_optimizer_platform_py_total": 1278695,
+    "src_py_files": 194,
+    "tests_py_total": 1065827
+  },
+  "retrieval_comparison": {
+    "full_source_dump_bytes": 1278695,
+    "symbol_index_rg_def_class_bytes": 17327,
+    "ratio": 0.0136,
+    "note": "rg symbol extraction ~1.4% of full source; context-window cost drops proportionally"
+  },
+  "llm_latency": {
+    "status": "NOT_RUN",
+    "reason": "GPU exclusive to resident Basalt; no unauthorized GPU workload; TTFT/TPS/P50/P95 require GPU inference"
+  },
+  "token_savings_proxy": {
+    "headroom_stats": "tokens_saved=0 / router:noop on short prompts is normal (proxy layer, not context growth source)",
+    "context_growth_source": "Hermes tools/skills/system-prompt injection dominates, not Mellum2 thinking nor Headroom"
+  }
+}

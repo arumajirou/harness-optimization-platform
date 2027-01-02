@@ -1,0 +1,13 @@
+{
+  "policy_id": "udeo-v3-resource-policy",
+  "cpu_max_parallel": 8,
+  "gpu": {"mode": "exclusive_lease", "authorized": false, "note": "GPU workloads require explicit authorization; Basalt resident => none started"},
+  "writer_max": 1,
+  "bench_isolation": {
+    "lock": "var/udeo-v3/bench.lock (flock)",
+    "rule": "measuring tasks never overlap; competing tasks queued, not stopped"
+  },
+  "thread_caps": {"OMP_NUM_THREADS": "<= task cpu", "BLAS": "<= task cpu", "rayon/torch": "n/a (not used)"},
+  "network_budget": "read-only API queries + branch push only",
+  "disk_io_budget": "no destructive cache ops; uv cache prune BLOCKED (lock held, force-release forbidden)"
+}
