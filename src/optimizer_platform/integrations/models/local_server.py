@@ -66,7 +66,7 @@ class ModelServerConfig:
     def load(cls, path: Path) -> ModelServerConfig:
         values: Any = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(values, dict):
-            raise ValueError("model server config must be a JSON object")
+            raise ValueError("model server config must be a JSON object")  # noqa: TRY004
         known = {field.name for field in fields(cls)}
         if set(values) - known or not {"command", "health_url", "log_path"} <= set(values):
             raise ValueError("model server config has missing or unknown fields")

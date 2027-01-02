@@ -119,9 +119,8 @@ def test_only_steered_rows_lose_the_direction() -> None:
 
 
 def test_wrong_width_is_refused() -> None:
-    with pytest.raises(ValueError, match="another model"):
-        with st.Steer({1: torch.ones(7)}).on(tiny()):
-            pass
+    with pytest.raises(ValueError, match="another model"), st.Steer({1: torch.ones(7)}).on(tiny()):
+        pass
 
 
 def test_generate_steers_only_its_kind() -> None:

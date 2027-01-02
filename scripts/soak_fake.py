@@ -134,7 +134,7 @@ def soak(task_count: int) -> dict[str, Any]:
                 violations.append("unknown-cost experiment declares cost_known")
 
             # --- criterion 5: unknown-cost control runs first, stays held ---
-            code_u, payload_u = _cli(db, "experiment", "run", "--id", UNKNOWN_ID)
+            _code_u, payload_u = _cli(db, "experiment", "run", "--id", UNKNOWN_ID)
             if payload_u.get("gate") != "INCONCLUSIVE":
                 violations.append(
                     f"unknown-cost gate {payload_u.get('gate')} != INCONCLUSIVE "
@@ -155,7 +155,7 @@ def soak(task_count: int) -> dict[str, Any]:
                 )
 
             # --- main run: PASS and promoted ---
-            code_m, payload_m = _cli(db, "experiment", "run", "--id", MAIN_ID)
+            _code_m, payload_m = _cli(db, "experiment", "run", "--id", MAIN_ID)
             if payload_m.get("gate") != "PASS":
                 violations.append(
                     f"main gate {payload_m.get('gate')} != PASS reasons={payload_m.get('reasons')}"
@@ -173,7 +173,7 @@ def soak(task_count: int) -> dict[str, Any]:
                 for event in store.list_events(MAIN_ID)
                 if event["kind"] == "trial_finished"
             ]
-            code_r, payload_r = _cli(db, "experiment", "run", "--id", MAIN_ID)
+            _code_r, payload_r = _cli(db, "experiment", "run", "--id", MAIN_ID)
             trials_after = store.list_trials(MAIN_ID)
             budget_after = store.budget_snapshot(MAIN_ID)
             events_after = [

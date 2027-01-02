@@ -120,6 +120,7 @@ def run_program(
                     cwd=work,
                     env=env,
                     timeout=timeout,
+                    check=False,
                     preexec_fn=lambda: _limits(int(timeout) + 1, language != "python"),
                 ).returncode
                 note = ""

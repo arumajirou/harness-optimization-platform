@@ -4,10 +4,10 @@
  "date": "2027-01-02",
  "dependency_audit": {
   "tool": "pip-audit 2.8.0 (declared dev dependency) against uv export --frozen requirements (9 top-level packages)",
-  "rc": 1,
-  "vulnerable": [{"name": "cryptography", "version": "46.0.7", "advisories": ["PYSEC-2026-3552", "PYSEC-2026-3553", "PYSEC-2026-3554", "GHSA-537c-gmf6-5ccf"]}],
-  "disposition": "recorded; upgrade requires uv.lock change (PR#57 recorded lock digest depends on current pins) — pending approval",
-  "evidence": "var/runs/issue-campaign-20270103/wave5_pip_audit.json"
+  "rc": 0,
+  "vulnerable": [],
+  "remediation": "cryptography 46.0.7 -> 51.0.1 (pyproject constraint >=44,<47 -> >=50,<52; uv lock --upgrade-package + uv sync). All 4 advisories cleared: PYSEC-2026-3552 (fix 50.0.0), PYSEC-2026-3553 (49.0.0), PYSEC-2026-3554 (49.0.0), GHSA-537c-gmf6-5ccf (48.0.1). Ed25519 signing usage API-stable; pytest 1610/0 green post-upgrade.",
+  "evidence": "var/runs/issue-campaign-20270103/v12_pip_audit.json (0 vulns), v12_post_crypto_pytest.log (exit 0)"
  },
  "secret_scan": {
   "tool": "gitleaks (real secret scanner, /home/az/.local/bin/gitleaks)",
@@ -16,14 +16,15 @@
   "evidence": "var/runs/issue-campaign-20270103/wave5_gitleaks.json"
  },
  "sbom": {
-  "file": "var/runs/issue-campaign-20270103/wave5_sbom.json",
+  "file": "var/runs/issue-campaign-20270103/v12_sbom.json",
   "components": 180,
-  "sha256_16": "b0a1e7fb6f18af2c",
-  "note": "lock-derived (uv.lock frozen); no cyclonedx/syft tool in environment — honestly labeled, not tool-generated"
+  "sha256_16": "695573cb48491245",
+  "note": "lock-derived (uv.lock frozen, post cryptography-51.0.1 upgrade); no cyclonedx/syft tool in environment — honestly labeled, not tool-generated"
  },
  "quality_baselines": {
-  "ruff_errors": 214,
+  "ruff_errors": 0,
+  "ruff_note": "214 -> 0 this campaign (safe+unsafe autofixes; manual ISC004/B017/C408/RUF059/EXE001/PLW1510/S110/RUF012/F402/SIM102/SIM117/PLC3002/FLY002/RUF046 fixes; TRY004/BLE001 scoped noqa with rationale for intentional runtime guards/best-effort catches). pytest 1610/0 green.",
   "mypy_errors": 103,
-  "disposition": "pre-existing main baseline (A-07: ruff/mypy undeclared/unpinned, CI runs neither); campaign diff vs main is JSON-only (13 files, 530 insertions, zero Python) — campaign introduced no lint/type regression; gate not weakened"
+  "mypy_note": "PRE-EXISTING deep typing debt (54 union-attr polymorphic-port, 20 arg-type None-narrowing, 10 index, 9 assignment, etc.). Not safely bulk-fixable without behavior-affecting None guards / signature refactors across functions; recorded as remaining baseline debt (exact list: var/runs/issue-campaign-20270103/v12_mypy_remaining.log). mypy is NOT a CI gate (A-07); gate not weakened, no blanket suppression added."
  }
 }

@@ -42,9 +42,9 @@ def _setup(tmp_path, candidate_extra=None):
     command = (
         sys.executable,
         "-c",
-        "from pathlib import Path; text=Path('input.txt').read_text(); "
+        ("from pathlib import Path; text=Path('input.txt').read_text(); "
         "score={'1': 0.1, '10': 0.9, '11': 0.8}[text]; "
-        "Path('score.txt').write_text(str(score))",
+        "Path('score.txt').write_text(str(score))"),
     )
     tasks = [
         {
@@ -70,8 +70,8 @@ def _setup(tmp_path, candidate_extra=None):
     verifier_command = (
         sys.executable,
         "-c",
-        "import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
-        "print(json.dumps({'score': score, 'success': True}))",
+        ("import json; from pathlib import Path; score=float(Path('score.txt').read_text()); "
+        "print(json.dumps({'score': score, 'success': True}))"),
     )
     workspace_root = tmp_path / "workspaces"
     runner = CostControlledRunner(

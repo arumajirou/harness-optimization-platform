@@ -51,7 +51,7 @@ def call(tmp_path):
         env |= {"PATH": path or f"{tmp_path / 'bin'}:{env['PATH']}", "CONTEXT_GUARD_STORE": str(tmp_path / "store")}
         completed = subprocess.run(
             [NODE, "--input-type=module", "-e", RUN_HOOK, str(link)],
-            input=json.dumps(event), capture_output=True, text=True, env=env, cwd=work, timeout=60,
+            input=json.dumps(event), capture_output=True, text=True, env=env, cwd=work, timeout=60, check=False,
         )
         assert completed.returncode == 0, completed.stderr
         after = json.loads(completed.stdout)

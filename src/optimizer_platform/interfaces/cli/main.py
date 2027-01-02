@@ -663,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
             _print(record)
             return 0
         return 2
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
         _print({"error": str(exc)})
         return 1
     finally:

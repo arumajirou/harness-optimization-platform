@@ -34,7 +34,7 @@ HARNESS_SURFACES = {
 
 def _mapping(value: Any, field_name: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
-        raise ValueError(f"{field_name} must be a mapping")
+        raise ValueError(f"{field_name} must be a mapping")  # noqa: TRY004
     return value
 
 
@@ -107,7 +107,7 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
     """Validate editable surfaces without weakening protected policy."""
 
     if not isinstance(config, Mapping):
-        raise ValueError("harness config must be a mapping")
+        raise ValueError("harness config must be a mapping")  # noqa: TRY004
 
     decomposition = config.get("task_decomposition")
     if decomposition is not None:

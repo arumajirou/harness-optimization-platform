@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from optimizer_platform.interfaces.html.study_report import headline, render
 from optimizer_platform.modules.evaluation.study import Label, Study, Trial, compare
@@ -23,7 +23,7 @@ def study(score: Any = lambda n: 1.0, seconds: float = 1.0, count: int = 40, **m
 
 
 class Balanced(HTMLParser):
-    VOID = {"meta", "br", "line", "circle", "rect"}
+    VOID: ClassVar[frozenset[str]] = frozenset({"meta", "br", "line", "circle", "rect"})
 
     def __init__(self) -> None:
         super().__init__()

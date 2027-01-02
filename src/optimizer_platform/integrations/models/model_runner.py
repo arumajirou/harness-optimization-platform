@@ -95,11 +95,11 @@ class ModelBackendRunner:
 
     def run(self, request: ExecutionRequest) -> ExecutionResult:
         if not isinstance(request.task, Mapping) or not isinstance(request.config, Mapping):
-            raise ValueError("model runner requires request.task and request.config")
+            raise ValueError("model runner requires request.task and request.config")  # noqa: TRY004
         self._validate_config(request.config)
         prompt = request.task.get("prompt", request.task.get("input"))
         if not isinstance(prompt, str):
-            raise ValueError("model task requires a string prompt or input")
+            raise ValueError("model task requires a string prompt or input")  # noqa: TRY004
         model_ref = request.config.get("model_ref")
         if not isinstance(model_ref, str) or not model_ref:
             raise ValueError("model task requires config.model_ref")

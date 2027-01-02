@@ -46,23 +46,7 @@ def _task_command() -> list[str]:
     tie.
     """
 
-    script = "\n".join(
-        [
-            "import time",
-            "from pathlib import Path",
-            "lines = Path('input.txt').read_text().splitlines()",
-            "index = int(lines[0])",
-            "model_ref_path = Path('model_ref.txt')",
-            "model = model_ref_path.read_text() if model_ref_path.exists() else ''",
-            "if model == 'base':",
-            "    time.sleep(0.5)",
-            "    scores = [0.5, 0.55]",
-            "else:",
-            "    scores = [0.8, 0.8]",
-            "Path('score.txt').write_text(str(scores[index]))",
-            "print(scores[index])",
-        ]
-    )
+    script = "import time\nfrom pathlib import Path\nlines = Path('input.txt').read_text().splitlines()\nindex = int(lines[0])\nmodel_ref_path = Path('model_ref.txt')\nmodel = model_ref_path.read_text() if model_ref_path.exists() else ''\nif model == 'base':\n    time.sleep(0.5)\n    scores = [0.5, 0.55]\nelse:\n    scores = [0.8, 0.8]\nPath('score.txt').write_text(str(scores[index]))\nprint(scores[index])"
     return [sys.executable, "-c", script]
 
 
@@ -74,9 +58,9 @@ def _verifier_command() -> list[str]:
     return [
         sys.executable,
         "-c",
-        "import json; from pathlib import Path; "
+        ("import json; from pathlib import Path; "
         "print(json.dumps({'score': float(Path('score.txt').read_text()), "
-        "'success': True}))",
+        "'success': True}))"),
     ]
 
 

@@ -12,6 +12,7 @@ def test_fake_experiment_example_runs_without_external_services():
         [sys.executable, str(root / "examples" / "fake_experiment" / "run.py")],
         cwd=root,
         env=env,
+        check=False,
         capture_output=True,
         text=True,
         timeout=30,

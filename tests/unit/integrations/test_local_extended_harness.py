@@ -15,9 +15,9 @@ def _command(role: str, log: Path) -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        "import sys; from pathlib import Path; "
+        ("import sys; from pathlib import Path; "
         "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); "
-        "print(sys.argv[2])",
+        "print(sys.argv[2])"),
         str(log),
         role,
     )
@@ -27,9 +27,9 @@ def _slow_command(role: str, log: Path) -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        "import sys,time; from pathlib import Path; "
+        ("import sys,time; from pathlib import Path; "
         "time.sleep(0.2); p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); "
-        "print(sys.argv[2])",
+        "print(sys.argv[2])"),
         str(log),
         role,
     )
@@ -39,10 +39,10 @@ def _step_command(step_id: str, log: Path) -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        "import sys; from pathlib import Path; "
+        ("import sys; from pathlib import Path; "
         "text=Path('input.txt').read_text(); "
         "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+':'+text+'\\n'); "
-        "print(sys.argv[2])",
+        "print(sys.argv[2])"),
         str(log),
         step_id,
     )

@@ -131,7 +131,7 @@ class IndependentVerifier:
             ]
             data = json.loads(lines[-1]) if lines else None
             if not isinstance(data, Mapping):
-                raise ValueError("verifier output must be an object")
+                raise ValueError("verifier output must be an object")  # noqa: TRY004
             score = float(data["score"])
             success = data["success"]
             if (

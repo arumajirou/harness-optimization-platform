@@ -43,7 +43,7 @@ def _fake_pairs(baseline_quality: float, candidate_quality: float, sample_count:
     for quality in (baseline_quality, candidate_quality):
         if not 0.0 <= quality <= 1.0:
             raise ValueError("fake quality must be between 0 and 1")
-        values.append(min(sample_count, max(0, int(round(quality * sample_count)))))
+        values.append(min(sample_count, max(0, round(quality * sample_count))))
     baseline_success, candidate_success = values
     pairs = []
     for index in range(sample_count):

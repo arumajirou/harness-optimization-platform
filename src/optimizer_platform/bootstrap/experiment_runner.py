@@ -223,7 +223,7 @@ class ExperimentRunner:
         # Telemetry is best-effort and must not roll back a business transaction.
         try:
             self.events.append(Event(experiment_id=experiment_id, kind=kind, payload=payload))  # type: ignore[attr-defined]
-        except Exception:
+        except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             return
 
     def _trial_for_key(self, experiment_id: str, key: str) -> dict[str, Any] | None:
@@ -332,7 +332,7 @@ class ExperimentRunner:
             self._save_execution(spec["experiment_id"], result)
         try:
             self.budget.hold_unknown(reservation_id)
-        except Exception:
+        except Exception:  # noqa: S110, BLE001# best-effort budget hold; must not mask the primary failure/return path
             pass
         self.store.finalize_trial(trial_id, status, result.cost_micro_usd if result else None)
         report = EvaluationReport(
@@ -489,7 +489,7 @@ class ExperimentRunner:
         if callable(method):
             try:
                 method(idempotency_key, state)
-            except Exception:
+            except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
                 # Preserve the original execution/recovery error.
                 return
 
@@ -635,7 +635,7 @@ class ExperimentRunner:
                 self._mark_intent(key, "UNCERTAIN")
                 try:
                     self.budget.hold_unknown(reservation_id)
-                except Exception:
+                except Exception:  # noqa: S110, BLE001# best-effort budget hold on failed first dispatch; original error re-raised below
                     pass
             else:
                 self.store.release_reservation(reservation_id)  # type: ignore[attr-defined]
@@ -708,7 +708,7 @@ class ExperimentRunner:
             return RunResult(
                 "INCONCLUSIVE", ("execution_not_started",), False, candidate.hash
             )
-        except Exception:
+        except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             return RunResult(
                 "INCONCLUSIVE",
                 ("baseline_execution_uncertain", "unknown_cost"),
@@ -786,7 +786,7 @@ class ExperimentRunner:
                             persisted.terminal_status,
                             persisted.cost_micro_usd,
                         )
-                    except Exception:
+                    except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
                         return RunResult(
                             "INCONCLUSIVE",
                             ("budget_reconciliation_required",),
@@ -902,7 +902,7 @@ class ExperimentRunner:
                 "EXECUTION_UNCERTAIN",
                 (reason, "unknown_cost"),
             )
-        except Exception:
+        except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             return self._uncertain(
                 spec,
                 candidate.hash,
@@ -924,7 +924,7 @@ class ExperimentRunner:
             )
         try:
             self.budget.settle(reservation_id, result.cost_micro_usd)
-        except Exception:
+        except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             return self._uncertain(
                 spec,
                 candidate.hash,
@@ -941,7 +941,7 @@ class ExperimentRunner:
         if proposal is not None and self.optimizer is not None:
             try:
                 self.optimizer.tell(proposal, report)
-            except Exception:
+            except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
                 self._event(
                     experiment_id,
                     "optimizer_feedback_failed",
@@ -1117,7 +1117,7 @@ class ExperimentRunner:
                             self.store.finalize_trial(
                                 existing["trial_id"], persisted.terminal_status, persisted.cost_micro_usd
                             )
-                        except Exception:
+                        except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
                             return RunResult(
                                 "INCONCLUSIVE",
                                 ("budget_reconciliation_required",),
@@ -1199,7 +1199,7 @@ class ExperimentRunner:
                 )
             record_start_failure(trial_id)
             return RunResult("INCONCLUSIVE", ("execution_not_started",), restarting, candidate.hash)
-        except Exception:
+        except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             return self._uncertain(
                 spec, candidate.hash, trial_id, reservation_id, None, "EXECUTION_UNCERTAIN",
                 ("execution_uncertain", "unknown_cost"),
@@ -1241,7 +1241,7 @@ class ExperimentRunner:
             if result.cost_micro_usd is not None and result.billing_state == "REPORTED":
                 try:
                     self.budget.settle(reservation_id, result.cost_micro_usd)
-                except Exception:
+                except Exception:  # noqa: S110, BLE001# best-effort settle on uncertain path; returns UNCERTAIN below regardless
                     pass
             return self._uncertain(
                 spec, candidate.hash, trial_id, reservation_id, result, "EXECUTION_UNCERTAIN",
@@ -1253,7 +1253,7 @@ class ExperimentRunner:
         self._save_execution(experiment_id, result)
         try:
             self.budget.settle(reservation_id, result.cost_micro_usd)
-        except Exception:
+        except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             return self._uncertain(
                 spec, candidate.hash, trial_id, reservation_id, result, "BILLING_UNCERTAIN",
                 ("budget_settlement_failed", "unknown_cost"),
@@ -1267,7 +1267,7 @@ class ExperimentRunner:
         if proposal is not None and self.optimizer is not None:
             try:
                 self.optimizer.tell(proposal, report)
-            except Exception:
+            except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
                 self._event(experiment_id, "optimizer_feedback_failed", {"proposal": proposal.optimizer_source})
 
         promoted = self._promote_if_pass(experiment_id, candidate, report)

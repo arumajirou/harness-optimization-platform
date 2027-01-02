@@ -31,7 +31,7 @@ class LiveCallPolicy:
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> LiveCallPolicy:
         if not isinstance(value, Mapping):
-            raise ValueError("live call policy must be a mapping")
+            raise ValueError("live call policy must be a mapping")  # noqa: TRY004
         known = {
             "allow_external",
             "allow_model_download",
@@ -83,7 +83,7 @@ class LiveCallPolicy:
         if not isinstance(self.allow_external, bool) or not isinstance(
             self.allow_model_download, bool
         ):
-            raise ValueError("live opt-in flags must be boolean")
+            raise ValueError("live opt-in flags must be boolean")  # noqa: TRY004
         if not self.allow_external and not self.allow_model_download:
             if (
                 self.endpoint is not None

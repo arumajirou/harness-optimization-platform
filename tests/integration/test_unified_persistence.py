@@ -9,6 +9,7 @@ from optimizer_platform.contracts.execution import NOT_APPLICABLE, CostBreakdown
 from optimizer_platform.contracts.ports import CandidateRegistry
 from optimizer_platform.infrastructure.persistence.sqlite_store import SqliteStore
 from optimizer_platform.modules.experiments.domain import BudgetError
+from optimizer_platform.modules.registry.domain import CandidateModified
 
 
 def _create(store, experiment_id="e1", budget=1_000):
@@ -180,7 +181,7 @@ def test_registry_promotion_requires_registered_exact_hash(tmp_path):
         store.promote("missing", "missing", 0)
     version = CandidateVersion(config={"model_ref": "m"})
     store.register(version)
-    with pytest.raises(Exception):
+    with pytest.raises(CandidateModified):
         store.promote(version.hash, "0" * 64, 0)
     store.save_evaluation(
         "e1",

@@ -37,7 +37,7 @@ def _cost(target):
 
 
 def _policy(**overrides):
-    values = dict(quality_floor=0.8, tolerance=0.2, min_samples=5, confidence_level=0.95, min_cost_reduction=0.1)
+    values = {"quality_floor": 0.8, "tolerance": 0.2, "min_samples": 5, "confidence_level": 0.95, "min_cost_reduction": 0.1}
     values.update(overrides)
     return GatePolicy(**values)
 

@@ -196,7 +196,7 @@ def _check_retrieval(
             "reason": "PermissionError",
             "exact_match": None,
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
         return {
             "status": "FAIL",
             "reason": type(exc).__name__,
@@ -245,7 +245,7 @@ def run_candidate_audit(
             "execution": None,
             "retrieval": _retrieval_not_run("command was rejected"),
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
         return {
             "candidate": spec.to_payload(),
             "status": "FAIL",

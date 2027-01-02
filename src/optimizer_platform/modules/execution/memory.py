@@ -74,14 +74,14 @@ class LocalMemory:
         except (OSError, ValueError) as exc:
             raise ValueError("memory store is invalid") from exc
         if not isinstance(raw, dict):
-            raise ValueError("memory store must contain an object")
+            raise ValueError("memory store must contain an object")  # noqa: TRY004
         for key, entry in raw.items():
             if not isinstance(entry, dict) or set(entry) != {"value", "split"}:
                 raise ValueError("memory store entry is invalid")
             value = entry.get("value")
             split = entry.get("split")
             if not isinstance(value, str) or not isinstance(split, str):
-                raise ValueError("memory store entry is invalid")
+                raise ValueError("memory store entry is invalid")  # noqa: TRY004
             self._validate_split(split)
             self._validate_entry(key, value)
             self._entries[key] = {"value": value, "split": split}
@@ -119,7 +119,7 @@ class LocalMemory:
 
     def search(self, query: str, split: str) -> list[dict[str, str]]:
         if not isinstance(query, str):
-            raise ValueError("memory search query must be a string")
+            raise ValueError("memory search query must be a string")  # noqa: TRY004
         self._validate_split(split)
         with self._lock:
             return [

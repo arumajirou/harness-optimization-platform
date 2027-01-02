@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         summary = report["summary"]
         return 0 if summary.get("PASS", 0) > 0 and summary.get("FAIL", 0) == 0 else 1
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
         # Do not include exception text: subprocess arguments can contain secrets.
         print(json.dumps({"error": type(exc).__name__}))
         return 1

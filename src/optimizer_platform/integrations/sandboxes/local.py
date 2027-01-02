@@ -204,7 +204,7 @@ class LocalSandboxRunner:
         if isinstance(related, str):
             related = [related]
         if not isinstance(related, (list, tuple)):
-            raise ValueError("task.related_files must be a list of strings")
+            raise ValueError("task.related_files must be a list of strings")  # noqa: TRY004
         if any(not isinstance(item, str) for item in related):
             raise ValueError("task.related_files must be a list of strings")
         parts.extend(related)
@@ -386,7 +386,7 @@ class LocalSandboxRunner:
 
     def run(self, request: ExecutionRequest) -> ExecutionResult:
         if not isinstance(request.task, Mapping) or not isinstance(request.config, Mapping):
-            raise ValueError("local sandbox requires request.task and request.config")
+            raise ValueError("local sandbox requires request.task and request.config")  # noqa: TRY004
         self._validate_config(request.config)
         task = dict(request.task)
         command, selected_tool = self._select_command(task, request.config)
@@ -397,7 +397,7 @@ class LocalSandboxRunner:
         )
         context_policy = request.config.get("context_policy", {})
         if not isinstance(context_policy, Mapping):
-            raise ValueError("context_policy must be a mapping")
+            raise ValueError("context_policy must be a mapping")  # noqa: TRY004
         input_text, truncated, compressed, chars_before, chars_after = self._context_text(
             task, context_policy
         )
@@ -406,7 +406,7 @@ class LocalSandboxRunner:
         max_attempts = retry_policy.get("max_attempts", 1)
         retry_on_nonzero = retry_policy.get("retry_on_nonzero_exit", False)
         if not isinstance(retry_on_nonzero, bool):
-            raise ValueError("retry_on_nonzero_exit must be boolean")
+            raise ValueError("retry_on_nonzero_exit must be boolean")  # noqa: TRY004
         backoff = float(retry_policy.get("backoff_seconds", 0.0))
 
         # No workspace is created until every safety check above has passed.

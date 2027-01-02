@@ -30,7 +30,7 @@ class OptunaOptimizer:
             if field not in ALLOWED_SEARCH_FIELDS or field in PROTECTED_FIELDS:
                 raise ValueError(f"field is not searchable: {field}")
             if not isinstance(raw_spec, Mapping):
-                raise ValueError("search space entries must be mappings")
+                raise ValueError("search space entries must be mappings")  # noqa: TRY004
             spec = dict(raw_spec)
             kind = spec.get("type")
             if kind == "categorical":

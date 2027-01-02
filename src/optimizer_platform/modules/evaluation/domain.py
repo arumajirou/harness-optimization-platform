@@ -93,7 +93,7 @@ def _score(value: Any) -> float:
     if isinstance(value, bool):
         return float(value)
     if not isinstance(value, (int, float)):
-        raise ValueError("score must be numeric")
+        raise ValueError("score must be numeric")  # noqa: TRY004
     result = float(value)
     if not math.isfinite(result) or not 0.0 <= result <= 1.0:
         raise ValueError("score must be finite and between 0 and 1")
@@ -129,7 +129,7 @@ def _normalise_paired_outcomes(value: Any) -> list[PairedTaskOutcome]:
         if value is None:
             raise ValueError("evaluation mapping does not contain pairs")
     if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
-        raise ValueError("paired outcomes must be a sequence")
+        raise ValueError("paired outcomes must be a sequence")  # noqa: TRY004
     pairs: list[PairedTaskOutcome] = []
     for index, item in enumerate(value):
         if isinstance(item, PairedTaskOutcome):
@@ -157,7 +157,7 @@ def _normalise_side(value: Any, *, strict: bool = False) -> list[TaskScore]:
     if isinstance(value, Mapping) and "baseline" in value:
         value = value["baseline"]
     if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
-        raise ValueError("task outcomes must be a sequence")
+        raise ValueError("task outcomes must be a sequence")  # noqa: TRY004
     result: list[TaskScore] = []
     for index, item in enumerate(value):
         if isinstance(item, TaskScore):

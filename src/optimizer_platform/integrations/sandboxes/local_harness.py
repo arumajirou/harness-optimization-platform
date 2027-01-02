@@ -69,9 +69,8 @@ class LocalHarnessExecutor(LocalSandboxRunner):
                 ):
                     raise ValueError(f"skill {reference} has unsupported trigger conditions")
         memory = config.get("memory_policy")
-        if isinstance(memory, Mapping) and memory.get("enabled", False):
-            if not memory.get("allowed_splits"):
-                raise ValueError("memory_policy requires explicit allowed_splits")
+        if isinstance(memory, Mapping) and memory.get("enabled", False) and not memory.get("allowed_splits"):
+            raise ValueError("memory_policy requires explicit allowed_splits")
         planning = config.get("planning")
         if isinstance(planning, Mapping) and planning.get("enabled", False):
             commands = planning.get("commands")
@@ -226,7 +225,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         commands = spec["commands"]
         worker_command = commands.get("worker", request.task.get("command"))
         if not isinstance(worker_command, (list, tuple)):
-            raise ValueError("supervisor_worker worker command must be an argv array")
+            raise ValueError("supervisor_worker worker command must be an argv array")  # noqa: TRY004
         role_costs = spec.get("role_costs", {})
         role_categories = spec.get("role_categories", {})
         results: list[tuple[str, ExecutionResult]] = []
@@ -468,7 +467,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
         ids: set[str] = set()
         for index, raw in enumerate(raw_steps):
             if not isinstance(raw, Mapping):
-                raise ValueError("every step must be a mapping")
+                raise ValueError("every step must be a mapping")  # noqa: TRY004
             step_id = raw.get("id", f"step-{index + 1}")
             if not isinstance(step_id, str) or not step_id or step_id in ids:
                 raise ValueError("step ids must be unique non-empty strings")
@@ -950,7 +949,7 @@ class LocalHarnessExecutor(LocalSandboxRunner):
 
     def run(self, request: ExecutionRequest) -> ExecutionResult:
         if not isinstance(request.task, Mapping) or not isinstance(request.config, Mapping):
-            raise ValueError("local harness requires request.task and request.config")
+            raise ValueError("local harness requires request.task and request.config")  # noqa: TRY004
         self._validate_config(request.config)
         extended = self._has_steps(request) or self._has_agents(request.config)
         for surface in ("supervisor_worker", "planning", "memory_policy", "skill_policy"):

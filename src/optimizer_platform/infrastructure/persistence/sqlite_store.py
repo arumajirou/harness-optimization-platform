@@ -786,10 +786,13 @@ class SqliteStore:
             evaluation_rows = self._conn.execute(
                 "SELECT report_json FROM evaluations WHERE candidate_hash = ?", (candidate_hash,)
             ).fetchall()
+            def _passes(report):
+                return (report.gate_status == "PASS" and report.candidate_hash == candidate_hash
+                        and bool(report.evidence_id) and bool(report.task_revision)
+                        and bool(report.environment_revision))
+
             has_passing_evaluation = any(
-                (lambda report: report.gate_status == "PASS" and report.candidate_hash == candidate_hash
-                 and bool(report.evidence_id) and bool(report.task_revision)
-                 and bool(report.environment_revision))(_report_from_dict(json.loads(row[0])))
+                _passes(_report_from_dict(json.loads(row[0])))
                 for row in evaluation_rows
             )
             baseline_bootstrap = False

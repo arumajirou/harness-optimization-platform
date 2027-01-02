@@ -4,6 +4,7 @@ import pytest
 
 from optimizer_platform.modules.experiments.domain import (
     Budget,
+    BudgetError,
     Trial,
     TrialError,
     TrialStatus,
@@ -29,14 +30,14 @@ def test_harness_hash_is_stable():
 
 # TDD 2: invalid budgets rejected
 def test_invalid_budget_rejected():
-    with pytest.raises(Exception):
+    with pytest.raises(BudgetError):
         Budget(limit_micro_usd=-1)
-    with pytest.raises(Exception):
+    with pytest.raises(BudgetError):
         Budget(limit_micro_usd=100, currency="JPY")
     b = Budget(limit_micro_usd=100)
-    with pytest.raises(Exception):
+    with pytest.raises(BudgetError):
         b.reserve(101)
-    with pytest.raises(Exception):
+    with pytest.raises(BudgetError):
         b.reserve(0)
 
 

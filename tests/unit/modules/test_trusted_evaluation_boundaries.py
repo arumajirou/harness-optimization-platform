@@ -35,14 +35,14 @@ def _pair(task_id="task-1", revision="r1", baseline=1, candidate=1, **kwargs):
 
 
 def _result(config_hash="candidate", **kwargs):
-    values = dict(
-        config_hash=config_hash,
-        task_revision="r1",
-        environment_revision="env-1",
-        terminal_status="SUCCEEDED",
-        cost_breakdown=_cost(),
-        idempotency_key="evidence-1",
-    )
+    values = {
+        "config_hash": config_hash,
+        "task_revision": "r1",
+        "environment_revision": "env-1",
+        "terminal_status": "SUCCEEDED",
+        "cost_breakdown": _cost(),
+        "idempotency_key": "evidence-1",
+    }
     values.update(kwargs)
     return ExecutionResult(**values)
 

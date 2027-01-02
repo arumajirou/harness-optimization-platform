@@ -165,7 +165,7 @@ class ServiceWatchdog:
         self._event(target.name, "restart_attempt", attempt=state.restarts)
         try:
             self.start(target.start_command)
-        except Exception as exc:  # the command itself may contain secrets; record only the type
+        except Exception as exc:  # the command itself may contain secrets; record only the type  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             self._event(target.name, "start_failed", error=type(exc).__name__)
             return "start_failed"
         return "restarted"

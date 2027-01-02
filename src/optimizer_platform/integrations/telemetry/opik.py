@@ -122,7 +122,7 @@ class OpikTelemetry:
             return TelemetryResult(status="NOT_RUN", reason="disabled")
         try:
             self._client.log_event(event)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             # Exception text can contain credentials or endpoint details.
             return TelemetryResult(status="FAILED", reason=type(exc).__name__)
         return TelemetryResult(status="DELIVERED")

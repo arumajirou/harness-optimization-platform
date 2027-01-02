@@ -18,8 +18,8 @@ def _command(role: str, log: Path | str) -> tuple[str, ...]:
     return (
         sys.executable,
         "-c",
-        "import sys; from pathlib import Path; "
-        "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); print(sys.argv[2])",
+        ("import sys; from pathlib import Path; "
+        "p=Path(sys.argv[1]); p.open('a').write(sys.argv[2]+'\\n'); print(sys.argv[2])"),
         str(log),
         role,
     )

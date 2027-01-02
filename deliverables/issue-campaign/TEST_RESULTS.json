@@ -1,4 +1,12 @@
 {
+ "v12_gap_closure": {
+  "ruff_before": 214, "ruff_after": 0, "pytest_after_ruff": {"tests": 1610, "failures": 0, "rc": 0},
+  "mypy_remaining": 103, "mypy_evidence": "var/runs/issue-campaign-20270103/v12_mypy_remaining.log",
+  "cryptography": {"before": "46.0.7", "after": "51.0.1", "advisories_before": 4, "advisories_after": 0, "pip_audit_rc": 0, "pytest_rc": 0},
+  "sbom": {"file": "var/runs/issue-campaign-20270103/v12_sbom.json", "components": 180, "sha256_16": "695573cb48491245"},
+  "judge_mechanism": "test_independent_verifier exit 0",
+  "date": "2027-01-02"
+ },
  "wave5_final_acceptance": {
   "candidate_sha": "340e9656eb41e05aa57c1d83e141d538004a105d",
   "full_pytest_xdist4": {"tests": 1610, "failures": 1, "errors": 0, "skipped": 3, "rc": 1, "failure_cause": "coverage-overlay .coverage.* untracked artifact tripped porcelain-comparison test; clean single-test rerun EXIT=0", "junit": "var/runs/issue-campaign-20270103/wave5_full.xml"},

@@ -115,8 +115,8 @@ def _map(study: Study, rows: dict[str, Comparison], number: dict[str, int]) -> s
 
     base = rows[study.baseline]
     out = [
-        f'<rect class="zone" x="{left}" y="{top}" width="{x(base.seconds) - left:.1f}" '
-        f'height="{max(0.0, y(base.score) - top):.1f}"/>'
+        (f'<rect class="zone" x="{left}" y="{top}" width="{x(base.seconds) - left:.1f}" '
+        f'height="{max(0.0, y(base.score) - top):.1f}"/>')
     ]
     step = _nice(slowest)
     ticks = [i * step for i in range(int(slowest / step) + 1)]

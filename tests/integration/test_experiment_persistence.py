@@ -18,18 +18,18 @@ def _cost(target):
 
 
 def _create(store: SqliteStore, experiment_id: str = "e1", **overrides) -> None:
-    kwargs = dict(
-        experiment_id=experiment_id,
-        baseline={"model_ref": "base", "prompt_ref": "p1"},
-        candidate={"model_ref": "cheap", "prompt_ref": "p2"},
-        budget_limit=10_000_000,
-        quality_floor=0.8,
-        tolerance=0.0,
-        min_samples=5,
-        baseline_quality=0.9,
-        candidate_quality=0.92,
-        cost_known=True,
-        details={
+    kwargs = {
+        "experiment_id": experiment_id,
+        "baseline": {"model_ref": "base", "prompt_ref": "p1"},
+        "candidate": {"model_ref": "cheap", "prompt_ref": "p2"},
+        "budget_limit": 10_000_000,
+        "quality_floor": 0.8,
+        "tolerance": 0.0,
+        "min_samples": 5,
+        "baseline_quality": 0.9,
+        "candidate_quality": 0.92,
+        "cost_known": True,
+        "details": {
             "paired_outcomes": [
                 {
                     "task_id": str(i),
@@ -54,7 +54,7 @@ def _create(store: SqliteStore, experiment_id: str = "e1", **overrides) -> None:
             "candidate_cost": _cost(500_000),
             "min_cost_reduction": 0.0,
         },
-    )
+    }
     kwargs.update(overrides)
     store.create_experiment(**kwargs)
 

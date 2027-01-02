@@ -122,8 +122,8 @@ def markdown(summary: Record, titles: dict[str, str], meta: Record) -> str:
     count = summary["modes"][base]["problems"]
     out = ["# 思考方式の比較", ""]
     out += [
-        f"モデル: {meta.get('model', '?')}、思考の深さ: {meta.get('effort', '?')}、"
-        f"問題: {count}問、基準: {titles[base]}",
+        (f"モデル: {meta.get('model', '?')}、思考の深さ: {meta.get('effort', '?')}、"
+        f"問題: {count}問、基準: {titles[base]}"),
         "",
     ]
     if count < FEW_PROBLEMS:

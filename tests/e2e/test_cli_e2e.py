@@ -54,7 +54,7 @@ def test_cli_full_flow(tmp_path, capsys):
     code, cmp = _run(capsys, *db, "evaluation", "compare", "--id", "e1")
     assert code == 0 and cmp["gate"] == "PASS"
 
-    code, cand = _run(capsys, *db, "candidate", "show", "--hash", "nope")
+    code, _cand = _run(capsys, *db, "candidate", "show", "--hash", "nope")
     assert code == 1
 
 
