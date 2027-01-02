@@ -59,18 +59,21 @@ class ExperimentRunner:
         store: ExperimentStore,
         runner: HarnessRunner,
         evaluator: Evaluator,
+        budget: BudgetAccounting,
+        registry: CandidateRegistry,
+        events: EventStore,
         optimizer: Optimizer | None = None,
-        budget: BudgetAccounting | None = None,
-        registry: CandidateRegistry | None = None,
-        events: EventStore | None = None,
     ) -> None:
         self.store = store
         self.runner = runner
         self.evaluator = evaluator
         self.optimizer = optimizer
-        self.budget = budget if budget is not None else store  # type: ignore[assignment]
-        self.registry = registry if registry is not None else store  # type: ignore[assignment]
-        self.events = events if events is not None else store  # type: ignore[assignment]
+        # The orchestration ports are mandatory: every assembly site supplies a
+        # concrete adapter (or a store that implements the full port surface).
+        # A partial wiring fails at construction instead of deep in a call.
+        self.budget = budget
+        self.registry = registry
+        self.events = events
 
     def _policy(self, spec: dict[str, Any]) -> GatePolicy:
         return GatePolicy(
@@ -86,14 +89,14 @@ class ExperimentRunner:
         hash_key = f"{side}_hash"
         config = spec.get(f"{side}_config")
         if config is None:
-            version = self.registry.get(spec[hash_key])  # type: ignore[attr-defined]
+            version = self.registry.get(spec[hash_key])
             if version is None:
                 raise ValueError(f"missing {side} candidate configuration")
             return version
         version = CandidateVersion(config=config)
         if version.hash != spec[hash_key]:
             raise ValueError(f"{side} candidate hash does not match stored config")
-        self.registry.register(version)  # type: ignore[attr-defined]
+        self.registry.register(version)
         return version
 
     def _cost(self, value: Any) -> CostBreakdown:
@@ -222,7 +225,7 @@ class ExperimentRunner:
     def _event(self, experiment_id: str, kind: str, payload: dict[str, Any]) -> None:
         # Telemetry is best-effort and must not roll back a business transaction.
         try:
-            self.events.append(Event(experiment_id=experiment_id, kind=kind, payload=payload))  # type: ignore[attr-defined]
+            self.events.append(Event(experiment_id=experiment_id, kind=kind, payload=payload))
         except Exception:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
             return
 
@@ -397,7 +400,7 @@ class ExperimentRunner:
             or not report.environment_revision
         ):
             return False
-        self.registry.promote(  # type: ignore[attr-defined]
+        self.registry.promote(
             candidate.hash, candidate.hash, expected_generation=self._expected_generation()
         )
         self._event(experiment_id, "promotion", {"candidate_hash": candidate.hash})
@@ -572,11 +575,11 @@ class ExperimentRunner:
             settled_reservations = set(snapshot.get("settled_reservations", ()))
             reservation_id = result.reservation_id
             if result.cost_micro_usd is not None and not result.requires_reconciliation:
-                if reservation_id in open_reservations:
+                if isinstance(reservation_id, str) and reservation_id in open_reservations:
                     self.budget.settle(reservation_id, result.cost_micro_usd)
-                elif reservation_id not in settled_reservations:
+                elif not isinstance(reservation_id, str) or reservation_id not in settled_reservations:
                     raise ExecutionReconciliationRequired(key)
-            elif reservation_id in open_reservations:
+            elif isinstance(reservation_id, str) and reservation_id in open_reservations:
                 self.budget.hold_unknown(reservation_id)
             return result
         get_intent = getattr(self.store, "get_execution_intent", None)
@@ -684,16 +687,17 @@ class ExperimentRunner:
         restarting = False
         if spec.get("optimizer_enabled", False):
             if existing_trials:
-                candidate = self.registry.get(existing_trials[-1]["candidate_hash"])  # type: ignore[attr-defined]
-                if candidate is None:
+                persisted_candidate = self.registry.get(existing_trials[-1]["candidate_hash"])
+                if persisted_candidate is None:
                     raise ValueError("missing persisted executable candidate")
+                candidate = persisted_candidate
             else:
                 if self.optimizer is None:
                     raise ValueError("optimizer_enabled requires an Optimizer port")
                 proposal = self.optimizer.ask(baseline, spec.get("optimizer_context", {}))
                 proposal.require_capabilities(self.runner.capabilities())
                 candidate = compose_candidate(baseline, proposal)
-                self.registry.register(candidate)  # type: ignore[attr-defined]
+                self.registry.register(candidate)
                 key = f"{experiment_id}:{candidate.hash}:{task_revision}:{attempt}"
         try:
             baseline_result = self._executable_baseline(
@@ -777,11 +781,13 @@ class ExperimentRunner:
                     try:
                         reservation_reference = self._reservation_reference(existing, persisted)
                         snapshot = self.budget.snapshot(experiment_id)
-                        if reservation_reference in snapshot.get("open_reservations", ()):
+                        if isinstance(reservation_reference, str) and reservation_reference in snapshot.get(
+                            "open_reservations", ()
+                        ):
                             self.budget.settle(
                                 reservation_reference, persisted.cost_micro_usd
                             )
-                        self.store.finalize_trial(  # type: ignore[attr-defined]
+                        self.store.finalize_trial(
                             existing["trial_id"],
                             persisted.terminal_status,
                             persisted.cost_micro_usd,
@@ -984,9 +990,10 @@ class ExperimentRunner:
                 # The trial is the durable record of the proposal already made.
                 # Do not ask the optimizer again while resuming this attempt.
                 persisted_hash = existing_trials[-1]["candidate_hash"]
-                candidate = self.registry.get(persisted_hash)  # type: ignore[attr-defined]
-                if candidate is None:
+                persisted_candidate = self.registry.get(persisted_hash)
+                if persisted_candidate is None:
                     raise ValueError(f"missing persisted candidate {persisted_hash}")
+                candidate = persisted_candidate
                 existing = existing_trials[-1]
             else:
                 if self.optimizer is None:
@@ -994,7 +1001,7 @@ class ExperimentRunner:
                 proposal = self.optimizer.ask(baseline, spec.get("optimizer_context", {}))
                 proposal.require_capabilities(self.runner.capabilities())
                 candidate = compose_candidate(baseline, proposal)
-                self.registry.register(candidate)  # type: ignore[attr-defined]
+                self.registry.register(candidate)
 
         key = f"{experiment_id}:{candidate.hash}:{task_revision}:{attempt}"
         if existing is None:
@@ -1107,10 +1114,9 @@ class ExperimentRunner:
                         )
                     # Never infer a reservation from the open-reservation list.
                     # A missing reference requires operator reconciliation.
-                    can_recover = target_reservation is not None and (
+                    if target_reservation is not None and (
                         target_reservation in open_ids or target_reservation in settled_ids
-                    )
-                    if can_recover:
+                    ):
                         try:
                             if target_reservation in open_ids:
                                 self.budget.settle(target_reservation, persisted.cost_micro_usd)
@@ -1144,8 +1150,13 @@ class ExperimentRunner:
         trial_id = f"{experiment_id}-{candidate.hash[:12]}-t{attempt}"
         reserve_trial = getattr(self.store, "reserve_trial", None)
         if restarting:
+            if existing is None:
+                raise ValueError("restart requires the persisted trial")
+            restart_trial = getattr(self.store, "restart_trial", None)
+            if not callable(restart_trial):
+                raise ExecutionReconciliationRequired(key)
             trial_id = existing["trial_id"]
-            reservation_id = self.store.restart_trial(trial_id, reservation_amount)  # type: ignore[attr-defined]
+            reservation_id = restart_trial(trial_id, reservation_amount)
         elif callable(reserve_trial):
             reservation_id = reserve_trial(
                 experiment_id=experiment_id,

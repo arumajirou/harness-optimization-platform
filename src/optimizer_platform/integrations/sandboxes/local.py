@@ -262,6 +262,19 @@ class LocalSandboxRunner:
             for key, value in task.items()
             if key in {"task_id", "revision", "split", "verifier_ref", "environment_digest"}
         }
+        stdout_value = (
+            exc.stdout
+            if exc is not None
+            else (completed.stdout if completed is not None else None)
+        )
+        stderr_value = (
+            exc.stderr
+            if exc is not None
+            else (completed.stderr if completed is not None else None)
+        )
+        config = request.config
+        if not isinstance(config, Mapping):
+            raise ValueError("local sandbox requires a config mapping")  # noqa: TRY004
         return {
             "schema_version": 1,
             "task": metadata,
@@ -269,8 +282,8 @@ class LocalSandboxRunner:
             "command": [_safe_text(argument) for argument in command],
             "selected_tool": _safe_text(selected_tool),
             "returncode": None if completed is None else completed.returncode,
-            "stdout": _safe_text(exc.stdout if exc is not None else completed.stdout),
-            "stderr": _safe_text(exc.stderr if exc is not None else completed.stderr),
+            "stdout": _safe_text(stdout_value),
+            "stderr": _safe_text(stderr_value),
             "timed_out": exc is not None,
             "attempts": attempts,
             "context_truncated": context_truncated,
@@ -281,9 +294,9 @@ class LocalSandboxRunner:
             "diff_reverted": diff_reverted,
             "verification_order": [
                 _safe_text(str(item))
-                for item in request.config.get("verification_order", ())
+                for item in config.get("verification_order", ())
             ],
-            "applied_surfaces": sorted(request.config),
+            "applied_surfaces": sorted(config),
         }
 
     def _result(
@@ -357,16 +370,16 @@ class LocalSandboxRunner:
                     requested = matches[0] if matches else None
                 priority = [requested] if requested is not None else sorted(candidate_commands)
             for name in priority:
-                candidate_command = candidate_commands.get(name)
-                if candidate_command is None:
+                selected_command = candidate_commands.get(name)
+                if selected_command is None:
                     continue
                 if allowed_tools is not None and name not in allowed_tools:
                     continue
                 if top_level_allowlist is not None and name not in top_level_allowlist:
                     continue
-                if candidate_command not in self._allowed_commands:
+                if selected_command not in self._allowed_commands:
                     continue
-                command = candidate_command
+                command = selected_command
                 selected_tool = name
                 break
             else:

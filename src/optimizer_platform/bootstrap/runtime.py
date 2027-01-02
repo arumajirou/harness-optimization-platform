@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 from optimizer_platform.bootstrap.experiment_runner import ExperimentRunner
 from optimizer_platform.contracts.execution import COST_CATEGORIES, CostBreakdown
-from optimizer_platform.contracts.ports import ModelBackend
+from optimizer_platform.contracts.ports import HarnessRunner, ModelBackend
 from optimizer_platform.integrations.evaluators.independent import IndependentVerifier
 from optimizer_platform.integrations.fakes import FakeOptimizerA, FakeOptimizerB
 from optimizer_platform.integrations.models.model_runner import ModelBackendRunner
@@ -290,7 +290,7 @@ def build_executable_application(
         for item in config["task_registry"]
     }
     if config["executor"] == "local":
-        runner = LocalHarnessExecutor(
+        runner: HarnessRunner = LocalHarnessExecutor(
             workspace_root,
             allowed_commands={
                 _argv(command, "allowed command")

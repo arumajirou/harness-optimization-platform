@@ -107,6 +107,10 @@ class CandidateRegistry(Protocol):
     def register(self, version: CandidateVersion) -> str: ...
     def get(self, content_hash: str) -> CandidateVersion | None: ...
     def active(self) -> str | None: ...
+    def promote(
+        self, candidate_hash: str, evaluated_hash: str, expected_generation: int
+    ) -> Any:
+        """Return type is the domain Deployment object; contracts stay import-free."""
 
 
 @runtime_checkable

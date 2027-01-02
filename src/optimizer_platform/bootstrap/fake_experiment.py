@@ -71,6 +71,15 @@ def _fake_pairs(baseline_quality: float, candidate_quality: float, sample_count:
     return pairs
 
 
+def _content_hash(version: HarnessVersion, side: str) -> str:
+    """Fail closed: promotion and trial records require a concrete identity."""
+
+    content_hash = version.content_hash
+    if not content_hash:
+        raise ValueError(f"{side} candidate requires a content hash")
+    return content_hash
+
+
 def run_fake_experiment(
     baseline: HarnessVersion,
     candidate: HarnessVersion,
@@ -86,17 +95,19 @@ def run_fake_experiment(
     runner = FakeRunner()
     deployment = Deployment()
     # Seed the baseline as the initial active version so rollback has a target.
-    deployment.promote(baseline.content_hash, evaluated_hash=baseline.content_hash, expected_generation=0)
+    baseline_hash = _content_hash(baseline, "baseline")
+    deployment.promote(baseline_hash, evaluated_hash=baseline_hash, expected_generation=0)
 
     pairs = _fake_pairs(baseline_quality, candidate_quality, sample_count)
     reservation = budget.reserve(1_000_000)
+    candidate_hash = _content_hash(candidate, "candidate")
     trial = Trial(
         trial_id="t1",
         experiment_id="e1",
-        candidate_hash=candidate.content_hash,
+        candidate_hash=candidate_hash,
         task_revision="r1",
         attempt=1,
-        idempotency_key=f"e1:{candidate.content_hash}:r1:1",
+        idempotency_key=f"e1:{candidate_hash}:r1:1",
     )
     trial.status = TrialStatus.RESERVED
     trial.reserved_cost = 1_000_000
@@ -128,7 +139,7 @@ def run_fake_experiment(
     if gate.status is not GateStatus.PASS:
         return FakeExperimentResult(gate=gate, deployment=deployment, promoted_hash=None, rolled_back_to=None)
 
-    deployment.promote(candidate.content_hash, candidate.content_hash, expected_generation=deployment.generation)
+    deployment.promote(candidate_hash, candidate_hash, expected_generation=deployment.generation)
     promoted = deployment.active_hash
 
     # Simulate a regression and roll back to the previous healthy version.

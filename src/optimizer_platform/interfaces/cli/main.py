@@ -35,7 +35,7 @@ from optimizer_platform.modules.registry.domain import HarnessVersion
 DEFAULT_DB = Path("var/db/platform.sqlite")
 
 
-def _print(payload: dict[str, Any]) -> None:
+def _print(payload: dict[str, Any] | list[Any]) -> None:
     print(json.dumps(payload, indent=2, ensure_ascii=False))
 
 
@@ -315,6 +315,8 @@ def _fake_demo(db: Path) -> tuple[int, dict[str, Any]]:
         _demo_create(store, "hold", "none", 1, 20)
         if store.active() is None:
             spec = store.get_experiment("optimizer-a")
+            if spec is None:
+                raise RuntimeError("demo fixture experiment is missing")
             store.promote(spec["baseline_hash"], spec["baseline_hash"], store.load_deployment().generation)
 
         optimizer_a = _run(store, "optimizer-a")
@@ -641,9 +643,9 @@ def main(argv: list[str] | None = None) -> int:
                 _print({"error": "unknown experiment"})
                 return 1
             runner = build_experiment_runner(store, args.id)
-            baseline = runner._candidate(spec, "baseline")
-            candidate = runner._candidate(spec, "candidate")
-            report = runner._evaluate_without_call(spec, baseline, candidate)
+            baseline_version = runner._candidate(spec, "baseline")
+            candidate_version = runner._candidate(spec, "candidate")
+            report = runner._evaluate_without_call(spec, baseline_version, candidate_version)
             _print({
                 "experiment_id": args.id,
                 "baseline_hash": spec["baseline_hash"],

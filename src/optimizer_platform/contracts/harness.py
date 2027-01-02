@@ -281,10 +281,10 @@ def validate_harness_config(config: Mapping[str, Any]) -> None:
         }
         for index, agent in enumerate(agents):
             value = _mapping(agent, f"agents[{index}]")
-            role = value.get("role")
-            if not isinstance(role, str) or not role or role in roles:
+            agent_role = value.get("role")
+            if not isinstance(agent_role, str) or not agent_role or agent_role in roles:
                 raise ValueError("agents roles must be unique non-empty strings")
-            roles.add(role)
+            roles.add(agent_role)
             _argv(value.get("command"), f"agents[{index}].command")
             if "cost_micro_usd" in value and (
                 isinstance(value["cost_micro_usd"], bool)

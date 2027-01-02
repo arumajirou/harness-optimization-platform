@@ -317,7 +317,10 @@ def _markdown(report: Mapping[str, object]) -> str:
         "| Candidate | Status | Baseline bytes | Candidate bytes | Reduction % | Retrieval |",
         "|---|---|---:|---:|---:|---|",
     ]
-    for entry in report["candidates"]:  # type: ignore[index]
+    entries = report["candidates"]
+    if not isinstance(entries, list):
+        raise TypeError("audit report candidates must be a list")
+    for entry in entries:
         candidate = entry["candidate"]
         measurement = entry.get("measurement")
         retrieval = entry.get("retrieval") or {}

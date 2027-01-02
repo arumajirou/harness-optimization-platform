@@ -45,7 +45,9 @@ class OptunaOptimizer:
                     or not isinstance(boundary, (int, float))
                     or not math.isfinite(boundary)
                     for boundary in (low, high)
-                ) or low > high:
+                ):
+                    raise ValueError(f"invalid {kind} search space bounds")
+                if isinstance(low, (int, float)) and isinstance(high, (int, float)) and low > high:
                     raise ValueError(f"invalid {kind} search space bounds")
                 if kind == "int" and (
                     not isinstance(low, int) or not isinstance(high, int)

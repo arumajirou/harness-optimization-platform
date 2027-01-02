@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import sys
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -105,6 +106,8 @@ def main(argv: list[str] | None = None) -> int:
         write_report(report, args.output)
         print(json.dumps(report, indent=2, ensure_ascii=False))
         summary = report["summary"]
+        if not isinstance(summary, Mapping):
+            raise TypeError("audit report summary must be a mapping")
         return 0 if summary.get("PASS", 0) > 0 and summary.get("FAIL", 0) == 0 else 1
     except Exception as exc:  # noqa: BLE001  # intentional best-effort guard; failure must not propagate
         # Do not include exception text: subprocess arguments can contain secrets.

@@ -164,7 +164,12 @@ def _normalise_side(value: Any, *, strict: bool = False) -> list[TaskScore]:
             score = item
         elif isinstance(item, Mapping):
             raw_task_id = item.get("task_id")
-            task_id = str(raw_task_id) if raw_task_id is not None else (None if strict else f"task-{index}")
+            if raw_task_id is None:
+                if strict:
+                    raise ValueError("strict task outcomes require a task_id")
+                task_id = f"task-{index}"
+            else:
+                task_id = str(raw_task_id)
             quality = item.get("score", item.get("quality"))
             if quality is None:
                 # ``success`` was accepted as a legacy binary quality score;
@@ -557,7 +562,7 @@ def _validate_evidence_envelope(
     for pair in evidence.pairs:
         if pair.task_revision != candidate.task_revision:
             reasons.append("evidence_identity_mismatch")
-    return _unique_reasons(reasons)
+    return list(_unique_reasons(reasons))
 
 
 def _baseline_side(output: Any) -> list[TaskScore]:
@@ -577,7 +582,7 @@ def _trusted_pairs(baseline: ExecutionResult, candidate: ExecutionResult) -> tup
                 baseline_evidence, baseline, baseline
             )
             if baseline_identity_reasons:
-                return [], baseline_identity_reasons
+                return [], tuple(baseline_identity_reasons)
         if candidate_evidence is not None:
             identity_reasons = _validate_evidence_envelope(
                 candidate_evidence, baseline, candidate
@@ -590,7 +595,7 @@ def _trusted_pairs(baseline: ExecutionResult, candidate: ExecutionResult) -> tup
             if evidence_error is not None:
                 return [], (evidence_error,)
             if identity_reasons:
-                return [], identity_reasons
+                return [], tuple(identity_reasons)
             baseline_side = _baseline_side(baseline.output)
             baseline_by_id = {
                 (score.task_id, score.task_revision): score for score in baseline_side

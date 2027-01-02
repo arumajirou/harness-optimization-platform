@@ -262,8 +262,16 @@ class IndependentVerifier:
                 return self._hold(errors, baseline, candidate)
             if any(check[1] is False for check in baseline_checks):
                 return self._hold(["baseline_verification_failed"], baseline, candidate)
-            baseline_score = sum(check[0] for check in baseline_checks) / len(plan)
-            candidate_score = sum(check[0] for check in candidate_checks) / len(plan)
+            scored_baseline = [
+                score for score, _, _ in baseline_checks if score is not None
+            ]
+            scored_candidate = [
+                score for score, _, _ in candidate_checks if score is not None
+            ]
+            if len(scored_baseline) != len(plan) or len(scored_candidate) != len(plan):
+                return self._hold(["verification_score_missing"], baseline, candidate)
+            baseline_score = sum(scored_baseline) / len(plan)
+            candidate_score = sum(scored_candidate) / len(plan)
             pairs.append(
                 PairedTaskOutcome(
                     task_id=task_id,
@@ -283,7 +291,7 @@ class IndependentVerifier:
             return self._hold(["evaluation_split_mismatch"], baseline, candidate)
         split = splits.pop()
         gate_policy = policy if isinstance(policy, GatePolicy) else GatePolicy(**dict(policy))
-        result = evaluate_gate(
+        gate_result = evaluate_gate(
             gate_policy,
             paired_outcomes=pairs,
             baseline_cost=baseline.cost_breakdown,
@@ -291,7 +299,7 @@ class IndependentVerifier:
             strict_evidence=True,
         )
         return replace(
-            result.to_report(),
+            gate_result.to_report(),
             baseline_hash=baseline.config_hash,
             candidate_hash=candidate.config_hash,
             task_revision=candidate.task_revision,
