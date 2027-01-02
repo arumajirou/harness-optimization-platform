@@ -1,6 +1,6 @@
 {
  "status": "VERIFIED_WITH_RECORDED_FINDINGS",
- "candidate_sha": "340e9656eb41e05aa57c1d83e141d538004a105d",
+ "candidate_sha": "58c4f27976e1787ab85576acf8b1fd12d125f824",
  "date": "2027-01-02",
  "dependency_audit": {
   "tool": "pip-audit 2.8.0 (declared dev dependency) against uv export --frozen requirements (9 top-level packages)",
@@ -24,7 +24,7 @@
  "quality_baselines": {
   "ruff_errors": 0,
   "ruff_note": "214 -> 0 this campaign (safe+unsafe autofixes; manual ISC004/B017/C408/RUF059/EXE001/PLW1510/S110/RUF012/F402/SIM102/SIM117/PLC3002/FLY002/RUF046 fixes; TRY004/BLE001 scoped noqa with rationale for intentional runtime guards/best-effort catches). pytest 1610/0 green.",
-  "mypy_errors": 103,
-  "mypy_note": "PRE-EXISTING deep typing debt (54 union-attr polymorphic-port, 20 arg-type None-narrowing, 10 index, 9 assignment, etc.). Not safely bulk-fixable without behavior-affecting None guards / signature refactors across functions; recorded as remaining baseline debt (exact list: var/runs/issue-campaign-20270103/v12_mypy_remaining.log). mypy is NOT a CI gate (A-07); gate not weakened, no blanket suppression added."
+  "mypy_errors": 0,
+  "mypy_note": "v1.3 root-cause repair COMPLETE: 103 -> 0 (exit 0, 194 source files). Fixes by root cause: None guards (_config_of/_task_of accessors, task_split isinstance, reservation-reference guards), mandatory orchestration ports (removed dead store-fallback union types; CandidateRegistry protocol gained promote), strict task_id fail-closed raise, variable-rename type conflicts, protocol-aligned store calls (finalize_trial/restart_trial via getattr convention). NO blanket type:ignore added, no Any substitution, no unjustified cast, no file exclusion, no strictness reduction (stale ignores removed where protocol now covers). Evidence: var/runs/issue-campaign-20270103/v13_mypy_final.log + v13_mypy_baseline.log (103) -> round2 (38) -> round3 (12) -> final (0)."
  }
 }

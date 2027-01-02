@@ -1,4 +1,15 @@
 {
+ "v13_type_safety_final": {
+  "mypy_before": 103,
+  "mypy_after": 0,
+  "mypy_rc": 0,
+  "mypy_evidence": ["v13_mypy_baseline.log", "v13_mypy_round2.log", "v13_mypy_round3.log", "v13_mypy_final.log"],
+  "ruff_rc": 0,
+  "pytest": {"tests": 1619, "failures": 0, "rc": 0, "workers": 4},
+  "coverage_total_pct": 89,
+  "coverage_isolation": "COVERAGE_FILE=var/runs/issue-campaign-20270103/.coverage_v13 (zero repo pollution)",
+  "pytest_log": "var/runs/issue-campaign-20270103/v13_full_pytest2.log"
+ },
  "v12_gap_closure": {
   "ruff_before": 214, "ruff_after": 0, "pytest_after_ruff": {"tests": 1610, "failures": 0, "rc": 0},
   "mypy_remaining": 103, "mypy_evidence": "var/runs/issue-campaign-20270103/v12_mypy_remaining.log",

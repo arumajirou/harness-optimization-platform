@@ -2,6 +2,7 @@
  "status": "BLOCKED_WITH_REASON",
  "reason": "independent judge requires a separate session/role/permission set; no such session is available in this environment. Per campaign fallback rule, only the judge acceptance gate is BLOCKED; all other implementation/verification continued and completed.",
  "mechanism_check": "repo independent verifier mechanism (src/optimizer_platform/integrations/evaluators/independent.py evaluate(): paired-evidence fail-closed judge) tested green in Wave 4 slice (test_independent_verifier included, 80/0)",
+ "v13_investigation": "2027-01-02: judge availability re-investigated per campaign v1.3 section 6. Paths checked: (1) gh CLI / GitHub API — no judge role or endpoint; (2) scripts/ — no judge tooling; (3) .github/workflows — CI only, no judge dispatch; (4) this environment exposes no sub-agent/session-spawn tool to run a separate judge session; (5) repo verifier (independent.py) is green as a MECHANISM but running it in the implementer session does not satisfy session/role/permission separation — not counted as judge execution (per v1.3: '既存verifierの単体テスト成功を独立Judgeの実行成功とみなさない'). Conclusion: no approved independent-judge path exists in the current environment; BLOCKED_WITH_REASON stands. Type-safety completion (mypy 103->0) does not change judge availability.",
  "date": "2027-01-02",
  "verdicts": "no judge verdicts issued; issues marked PARTIALLY_VERIFIED where the judge gate applies are NOT treated as complete"
 }

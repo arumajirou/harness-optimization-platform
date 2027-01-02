@@ -1,19 +1,19 @@
 {
- "READY_TO_CLOSE": ["60", "61"],
- "READY_TO_MERGE": ["34", "35", "37", "53"],
- "PARTIALLY_VERIFIED": ["33", "36", "38", "62"],
+ "MERGED": ["60", "61"],
+ "READY_TO_MERGE": [],
+ "PARTIALLY_VERIFIED": ["34", "35", "37", "53", "33", "36", "38", "62"],
  "details": {
-  "60": "fix/issue60-crash-restart MERGED to main; RP-04/recovery verified on main (Wave1 352 tests 0 fail)",
-  "61": "fix/issue61-rp03-cwd-allowlist + fix/audit-rp01-rp04 MERGED to main; RP-01..04 verified on main; A-06..A-11 originals integrity-checked, findings appended to issues",
-  "53": "PR #59 (feat/adaptive-executor) NOT merged; feature-branch verified 120/0; main CPU-mock E2E (async arm A 1.0s vs arm D 0.6026s makespan, soak 100 tasks zero duplicate dispatch)",
-  "34": "PR #65 (fix/campaign-safety-slice) NOT merged; benchmark contracts verified on feature branch 84/0 (fixed revision, duplicate rejection, missing->INCONCLUSIVE, tamper rejection, persistence)",
-  "35": "PR #57 NOT merged; capability adapters verified 119/0 (lm-eval/longbench/longmemeval/harness-surfaces pinned)",
-  "36": "offline adapter contract verified 4/0 (B03 4-axis provenance fail-closed); AIPerf/GuideLLM REJECTED (no existing impl/pinned recipe); GPU live measurement BLOCKED (unauthorized GPU)",
-  "37": "PR #57 NOT merged; code/agent/long-context verified 119/0 (evalplus/bfcl/harbor/swebench/livecodebench pinned); RULER/HELMET REJECTED",
-  "38": "verified on main (80/0 + optuna optional rerun 2/0); independent judge gate BLOCKED (no separate-session judge available in environment; repo verifier mechanism tested green)",
+  "60": "MERGED to main (fix/issue60-crash-restart); RP-04/recovery verified on main (Wave1 352 tests 0 fail); issue CLOSE pending user approval — judge gate unmet (see note)",
+  "61": "MERGED to main (fix/issue61-rp03-cwd-allowlist + fix/audit-rp01-rp04); RP-01..04 verified on main; A-06..A-11 originals integrity-checked; issue CLOSE pending user approval",
+  "53": "PARTIALLY_VERIFIED (was READY_TO_MERGE): PR #59 NOT merged; CI SUCCESS on PR branch (gh check, 2027-01-02); integration candidate verified on campaign branch 58c4f27 (full pytest 1619/0, mypy 0, ruff 0); independent review gate UNMET (judge unavailable) -> not READY_TO_MERGE per v1.3 section 9",
+  "34": "PARTIALLY_VERIFIED (was READY_TO_MERGE): PR #65 NOT merged; CI SUCCESS; candidate verified on campaign branch 58c4f27; independent review gate UNMET",
+  "35": "PARTIALLY_VERIFIED (was READY_TO_MERGE): PR #57 NOT merged; CI SUCCESS; candidate verified on campaign branch 58c4f27; independent review gate UNMET; #57 unique benchmark/optimization content NOT in campaign branch (branch is main-based) — preserved on PR branch, must not be lost at merge",
+  "36": "offline adapter contract verified 4/0; GPU live measurement BLOCKED (unauthorized GPU); judge gate BLOCKED",
+  "37": "PARTIALLY_VERIFIED (was READY_TO_MERGE): PR #57 NOT merged; CI SUCCESS; candidate verified; independent review gate UNMET; RULER/HELMET REJECTED (no pinned recipe)",
+  "38": "verified on main (80/0 + optuna 2/0); independent judge gate BLOCKED; campaign-branch type repair (mypy 0) removes the former typing-debt caveat",
   "33": "epic: sub-gates per #35-#38; judge gate BLOCKED",
-  "62": "final acceptance executed on candidate 340e9656eb41e05aa57c1d83e141d538004a105d (full pytest 1610 tests / 1 failure = coverage-overlay artifact, clean rerun pass; coverage 88.91%; ruff 214 + mypy 103 = pre-existing main baseline, campaign diff JSON-only; pip-audit 1 vuln cryptography 46.0.7 recorded; gitleaks 5 findings FP-triaged test fixtures; SBOM 180 components lock-derived; remote readback matches)",
-  "remaining_gates": "judge session BLOCKED (unavailable), merges of PR #57/#59/#65 pending user approval, GPU live measurement unauthorized"
+  "62": "final acceptance re-executed on candidate 58c4f27976e1787ab85576acf8b1fd12d125f824: full pytest -n 4 exit 0 (1619 tests, zero failures), coverage 89% (isolated COVERAGE_FILE, zero repo pollution), mypy exit 0 (103->0 root-cause repair, no suppression), ruff exit 0, pip-audit 0/9, GHSA advisory officially verified (48.0.1 fix < 51.0.1), SBOM lock-bound (uv.lock unchanged since v12), remote readback matches; judge gate BLOCKED",
+  "remaining_gates": "independent judge session (unavailable in environment — investigated, see JUDGE_RESULTS.json v13_investigation), merges of PR #57/#59/#65 (user approval), issue closes (user approval), GPU live measurement (unauthorized)"
  },
- "note": "no issue closed/merged without approval; closure needs judge ACCEPT + full acceptance + readback per issue"
+ "note": "no issue closed/merged without approval; v1.3 section 9 correction applied: issues whose mandatory independent-review/judge gate is unmet are NOT READY_TO_MERGE/READY_TO_CLOSE; #60/#61 are MERGED (code in main) with issue-close approval still pending"
 }
