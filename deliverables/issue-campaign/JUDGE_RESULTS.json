@@ -1,4 +1,7 @@
 {
- "status": "NOT_RUN",
- "reason": "independent judge requires separate authorization; verdicts recorded per-issue as PARTIALLY_VERIFIED pending judge"
+ "status": "BLOCKED_WITH_REASON",
+ "reason": "independent judge requires a separate session/role/permission set; no such session is available in this environment. Per campaign fallback rule, only the judge acceptance gate is BLOCKED; all other implementation/verification continued and completed.",
+ "mechanism_check": "repo independent verifier mechanism (src/optimizer_platform/integrations/evaluators/independent.py evaluate(): paired-evidence fail-closed judge) tested green in Wave 4 slice (test_independent_verifier included, 80/0)",
+ "date": "2027-01-02",
+ "verdicts": "no judge verdicts issued; issues marked PARTIALLY_VERIFIED where the judge gate applies are NOT treated as complete"
 }

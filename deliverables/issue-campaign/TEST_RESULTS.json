@@ -1,4 +1,14 @@
 {
+ "wave5_final_acceptance": {
+  "candidate_sha": "340e9656eb41e05aa57c1d83e141d538004a105d",
+  "full_pytest_xdist4": {"tests": 1610, "failures": 1, "errors": 0, "skipped": 3, "rc": 1, "failure_cause": "coverage-overlay .coverage.* untracked artifact tripped porcelain-comparison test; clean single-test rerun EXIT=0", "junit": "var/runs/issue-campaign-20270103/wave5_full.xml"},
+  "coverage": {"percent": 88.91, "statements": 17145, "file": "var/runs/issue-campaign-20270103/wave5_coverage.json"},
+  "ruff": {"errors": 214, "rc": 1, "note": "pre-existing main baseline; campaign diff JSON-only"},
+  "mypy": {"errors": 103, "files": 13, "rc": 1, "note": "pre-existing main baseline; campaign diff JSON-only"},
+  "optuna_extra_rerun": {"tests": 2, "failures": 0, "rc": 0},
+  "opik_extra_rerun": {"rc": 0},
+  "date": "2027-01-02"
+ },
  "wave4_autonomous_optimization": {
   "slice_main": {
    "tests": 80, "failures": 0, "errors": 0, "skipped": 2, "rc": 0, "date": "2027-01-02",

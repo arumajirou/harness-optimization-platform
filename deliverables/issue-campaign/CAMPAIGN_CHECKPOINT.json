@@ -79,7 +79,16 @@
   "udeo_reuse": "NOT reused (SHA/conditions mismatch with campaign candidate)",
   "issues_commented": ["#38", "#33"]
  },
- "next": [
-  "wave5 #62 final acceptance + judge"
- ]
+ "wave5": {
+  "status": "FINAL_ACCEPTANCE_EXECUTED",
+  "date": "2027-01-02",
+  "candidate_sha": "340e9656eb41e05aa57c1d83e141d538004a105d",
+  "full_pytest": "1610 tests, 1 failure (coverage-overlay .coverage.* artifact — clean rerun of the single test PASSES), 3 skips (2 torch/transformers importorskip, 1 opik resolved via extra rerun 0-fail)",
+  "coverage_percent": 88.91,
+  "ruff_mypy": "214/103 pre-existing main baseline; campaign diff JSON-only (13 files, +530, zero Python)",
+  "audit": "pip-audit 1 vuln cryptography 46.0.7 recorded; gitleaks 5 FP-triaged; SBOM 180 lock-derived",
+  "judge": "BLOCKED_WITH_REASON (no separate-session judge; fallback rule applied)",
+  "readback": "remote == local 340e965; PRs #65/#59/#57 open unmerged; 10 issues open"
+ },
+ "next": []
 }

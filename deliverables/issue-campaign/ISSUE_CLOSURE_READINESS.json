@@ -1,16 +1,19 @@
 {
- "READY_TO_CLOSE": [],
- "PARTIALLY_VERIFIED": [
-  "33",
-  "34",
-  "35",
-  "36",
-  "37",
-  "38",
-  "53",
-  "60",
-  "61",
-  "62"
- ],
+ "READY_TO_CLOSE": ["60", "61"],
+ "READY_TO_MERGE": ["34", "35", "37", "53"],
+ "PARTIALLY_VERIFIED": ["33", "36", "38", "62"],
+ "details": {
+  "60": "fix/issue60-crash-restart MERGED to main; RP-04/recovery verified on main (Wave1 352 tests 0 fail)",
+  "61": "fix/issue61-rp03-cwd-allowlist + fix/audit-rp01-rp04 MERGED to main; RP-01..04 verified on main; A-06..A-11 originals integrity-checked, findings appended to issues",
+  "53": "PR #59 (feat/adaptive-executor) NOT merged; feature-branch verified 120/0; main CPU-mock E2E (async arm A 1.0s vs arm D 0.6026s makespan, soak 100 tasks zero duplicate dispatch)",
+  "34": "PR #65 (fix/campaign-safety-slice) NOT merged; benchmark contracts verified on feature branch 84/0 (fixed revision, duplicate rejection, missing->INCONCLUSIVE, tamper rejection, persistence)",
+  "35": "PR #57 NOT merged; capability adapters verified 119/0 (lm-eval/longbench/longmemeval/harness-surfaces pinned)",
+  "36": "offline adapter contract verified 4/0 (B03 4-axis provenance fail-closed); AIPerf/GuideLLM REJECTED (no existing impl/pinned recipe); GPU live measurement BLOCKED (unauthorized GPU)",
+  "37": "PR #57 NOT merged; code/agent/long-context verified 119/0 (evalplus/bfcl/harbor/swebench/livecodebench pinned); RULER/HELMET REJECTED",
+  "38": "verified on main (80/0 + optuna optional rerun 2/0); independent judge gate BLOCKED (no separate-session judge available in environment; repo verifier mechanism tested green)",
+  "33": "epic: sub-gates per #35-#38; judge gate BLOCKED",
+  "62": "final acceptance executed on candidate 340e9656eb41e05aa57c1d83e141d538004a105d (full pytest 1610 tests / 1 failure = coverage-overlay artifact, clean rerun pass; coverage 88.91%; ruff 214 + mypy 103 = pre-existing main baseline, campaign diff JSON-only; pip-audit 1 vuln cryptography 46.0.7 recorded; gitleaks 5 findings FP-triaged test fixtures; SBOM 180 components lock-derived; remote readback matches)",
+  "remaining_gates": "judge session BLOCKED (unavailable), merges of PR #57/#59/#65 pending user approval, GPU live measurement unauthorized"
+ },
  "note": "no issue closed/merged without approval; closure needs judge ACCEPT + full acceptance + readback per issue"
 }

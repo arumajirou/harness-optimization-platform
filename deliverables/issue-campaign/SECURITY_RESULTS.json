@@ -1,4 +1,29 @@
 {
- "status": "PARTIALLY_VERIFIED",
- "note": "existing quality gates in main (quality_gate_hardening); scanner re-run + secret scan before any merge = separate gate; no secrets committed by this campaign"
+ "status": "VERIFIED_WITH_RECORDED_FINDINGS",
+ "candidate_sha": "340e9656eb41e05aa57c1d83e141d538004a105d",
+ "date": "2027-01-02",
+ "dependency_audit": {
+  "tool": "pip-audit 2.8.0 (declared dev dependency) against uv export --frozen requirements (9 top-level packages)",
+  "rc": 1,
+  "vulnerable": [{"name": "cryptography", "version": "46.0.7", "advisories": ["PYSEC-2026-3552", "PYSEC-2026-3553", "PYSEC-2026-3554", "GHSA-537c-gmf6-5ccf"]}],
+  "disposition": "recorded; upgrade requires uv.lock change (PR#57 recorded lock digest depends on current pins) — pending approval",
+  "evidence": "var/runs/issue-campaign-20270103/wave5_pip_audit.json"
+ },
+ "secret_scan": {
+  "tool": "gitleaks (real secret scanner, /home/az/.local/bin/gitleaks)",
+  "findings": 5,
+  "disposition": "FP-triaged: test fixtures (test_model_gateway_domain.py:54 test-key-do-not-use, test_model_gateway_syncplan.py:181 fake sk-live..., catalog/oss_adapters.yaml:79 YAML key pattern); no real secrets; no secrets committed by campaign",
+  "evidence": "var/runs/issue-campaign-20270103/wave5_gitleaks.json"
+ },
+ "sbom": {
+  "file": "var/runs/issue-campaign-20270103/wave5_sbom.json",
+  "components": 180,
+  "sha256_16": "b0a1e7fb6f18af2c",
+  "note": "lock-derived (uv.lock frozen); no cyclonedx/syft tool in environment — honestly labeled, not tool-generated"
+ },
+ "quality_baselines": {
+  "ruff_errors": 214,
+  "mypy_errors": 103,
+  "disposition": "pre-existing main baseline (A-07: ruff/mypy undeclared/unpinned, CI runs neither); campaign diff vs main is JSON-only (13 files, 530 insertions, zero Python) — campaign introduced no lint/type regression; gate not weakened"
+ }
 }
