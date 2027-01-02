@@ -1,4 +1,19 @@
 {
+ "wave4_autonomous_optimization": {
+  "slice_main": {
+   "tests": 80, "failures": 0, "errors": 0, "skipped": 2, "rc": 0, "date": "2027-01-02",
+   "junit": "var/runs/issue-campaign-20270103/wave4_optimization.xml",
+   "files": "optuna contract/adapter/registry + candidate integrity + budget accounting + paired evaluation + independent verifier + verification order + executable experiment + experiment persistence + pipeline runtime mock + port orchestration + optuna CLI e2e + cli e2e"
+  },
+  "optuna_optional_rerun": {
+   "tests": 2, "failures": 0, "skipped": 0, "rc": 0, "date": "2027-01-02",
+   "note": "optuna==5.1.0 extra installed (declared dependency); previously-skipped optuna tests now pass",
+   "junit": "var/runs/issue-campaign-20270103/wave4_optuna_optional.xml"
+  },
+  "items_covered": ["candidate generation (optuna adapter/optimizer)", "budget management (test_budget_accounting)", "stop conditions (optuna optimizer contract)", "quality non-inferiority (test_paired_evaluation)", "performance comparison (test_evaluation_execution_optimization)", "unknown-cost rejection (soak BILLING_UNCERTAIN + budget)", "candidate dedup + hash (test_candidate_integrity)", "cache correctness (optuna adapter contract)", "resume (experiment persistence + pipeline runtime mock + soak)", "promotion (port orchestration + executable experiment)", "rollback (soak rollback + Wave1 cp09/cp10)", "independent judge (test_independent_verifier; full judge at Wave 5)", "CLI comparison (test_optuna_executable_cli + test_cli_e2e)", "existing UI connection (test_cli_e2e)"],
+  "udeo_reuse": "NOT reused — UDEO performance results live on udeo branches whose target SHA/conditions do not match this campaign candidate SHA (reuse condition SHA+conditions+evidence match NOT satisfied)",
+  "issues_commented": ["#38", "#33"]
+ },
  "wave3_benchmark_integrations": {
   "pr57_benchmark_slice": {
    "branch": "origin/feat/all-benchmark-integrations (PR #57, NOT merged; 245 files +36607 vs main)",

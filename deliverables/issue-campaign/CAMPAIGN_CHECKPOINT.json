@@ -72,8 +72,14 @@
   "adoption": "adopted: evalplus/bfcl/lm-eval/harbor/swebench + pinned git-rev longbench/longmemeval/livecodebench; rejected (no existing impl/pinned recipe): evalscope/lighteval/evalhub/aiperf/guidellm/ruler/helmet/inspect_ai; GPU live measurement BLOCKED",
   "issues_commented": ["#35", "#36", "#37"]
  },
+ "wave4": {
+  "status": "VERIFIED_ON_FEATURE_BRANCH",
+  "date": "2027-01-02",
+  "slice": "80 tests 0 fail (2 optuna skips resolved: optuna==5.1.0 extra installed, rerun 2/0)",
+  "udeo_reuse": "NOT reused (SHA/conditions mismatch with campaign candidate)",
+  "issues_commented": ["#38", "#33"]
+ },
  "next": [
-  "wave4 #38/#33 autonomous optimization",
   "wave5 #62 final acceptance + judge"
  ]
 }
