@@ -21,6 +21,7 @@ import os
 import shlex
 import signal
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,10 +58,16 @@ class Task:
     max_retries: int = 2
     deadline_s: float = 300.0
     failed_isolated: bool = False
+    # R06: optional structured worker (adapter path).  Returns a WorkerResponse
+    # (or raises); the supervisor consumes its termination fields, never guesses.
+    worker: Callable[[Task], object] | None = None
+    # V5-06: manifest-declared AHE argv; wired to worker_bridge in main().
+    ahe_argv: tuple[str, ...] = ()
 
 
 def _graph_hash(tasks: dict[str, Task]) -> str:
-    spec = sorted((t.task_id, list(t.deps), t.executor, t.command, t.approval) for t in tasks.values())
+    spec = sorted((t.task_id, list(t.deps), t.executor, t.command, t.approval,
+                   list(t.ahe_argv)) for t in tasks.values())
     return hashlib.sha256(json.dumps(spec).encode()).hexdigest()
 
 
@@ -88,6 +95,10 @@ class Supervisor:
     manifest_sha256: str = ""
     graph_sha256: str = ""
     repo_sha: str = ""
+    failure_signature: str = ""
+    approval_state: str = ""
+    events_path: Path | None = None
+    run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     started_at: float = field(default_factory=time.time)
     _idle_sweeps: int = 0
     goal: GoalRun = field(default_factory=lambda: GoalRun(
@@ -104,11 +115,16 @@ class Supervisor:
                    "manifest_sha256": self.manifest_sha256, "graph_sha256": self.graph_sha256,
                    "repo_sha": self.repo_sha, "completed": sorted(self.completed),
                    "blocked": self.blocked, "idle_sweeps": self._idle_sweeps,
+                   "denominator": len(self.tasks),
+                   "failure_signature": self.failure_signature,
+                   "approval_state": self.approval_state,
+                   "run_id": self.run_id,
                    "max_wall_time_s": self.max_wall_time_s,
                    "goal": {"turns": self.goal.turns, "no_progress": self.goal.no_progress,
                             "recoveries": self.goal.recoveries},
                    "tasks": {tid: {"deps": list(t.deps), "retries": t.retries, "approval": t.approval,
-                                   "executor": t.executor, "command": t.command, "max_retries": t.max_retries}
+                                   "executor": t.executor, "command": t.command, "max_retries": t.max_retries,
+                                   "ahe_argv": list(t.ahe_argv)}
                              for tid, t in self.tasks.items()}}
         tmp = self.checkpoint_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8")
@@ -132,6 +148,12 @@ class Supervisor:
         g = data.get("goal", {})
         sup.goal.turns, sup.goal.no_progress = int(g.get("turns", 0)), int(g.get("no_progress", 0))
         sup.goal.recoveries = int(g.get("recoveries", 0))
+        sup.failure_signature = str(data.get("failure_signature", ""))
+        sup.approval_state = str(data.get("approval_state", ""))
+        sup.run_id = str(data.get("run_id", sup.run_id))
+        denom = data.get("denominator")
+        if denom is not None and int(denom) != len(data["tasks"]):
+            raise SupervisorError(f"denominator changed: {denom} != {len(data['tasks'])}")
         # RP-02/A-02: validate the CALLER-provided graph against the checkpoint
         # identity BEFORE any checkpoint data is merged — tampered deps,
         # approval, executor or command can no longer be silently reverted.
@@ -147,12 +169,17 @@ class Supervisor:
             base = (tasks or {}).get(tid)
             if base is not None:
                 # defense in depth: identity fields must equal the verified graph
+                approval_cleared = (td.get("approval") is None and base.approval
+                                    and sup.approval_state.startswith(f"approved:{tid}:"))
                 if (tuple(td.get("deps", ())) != base.deps
-                        or td.get("approval") != base.approval
+                        or (td.get("approval") != base.approval and not approval_cleared)
                         or td.get("executor", "evidence") != base.executor
-                        or td.get("command") != base.command):
+                        or td.get("command") != base.command
+                        or tuple(td.get("ahe_argv", ())) != base.ahe_argv):
                     raise SupervisorError(f"checkpoint task fields for {tid!r} differ from verified graph")
                 t = copy.deepcopy(base)  # restore into copies; caller objects stay immutable
+                if approval_cleared:
+                    t.approval = None
             else:
                 t = Task(task_id=tid, executor=td.get("executor", "evidence"),
                          command=td.get("command"), approval=td.get("approval"))
@@ -166,13 +193,35 @@ class Supervisor:
                 if t.task_id not in self.completed and not t.approval
                 and all(d in self.completed for d in t.deps)]
 
+    def remaining_task_ids(self) -> list[str]:
+        return [tid for tid in self.tasks if tid not in self.completed]
+
+    def _emit(self, event: str, task_id: str = "", **extra: object) -> None:
+        """§4 structured control-path event; only written when events_path is set."""
+        if self.events_path is None:
+            return
+        rec: dict[str, object] = {"event": event, "run_id": self.run_id, "task_id": task_id,
+               "session_id": f"session-{task_id}" if task_id else "",
+               "request_id": uuid.uuid4().hex, "model_id": "", "provider_id": "",
+               "finish_reason": "", "tool_status": "", "exit_code": None,
+               "timeout": False, "cancellation": self.stop_flag.exists(),
+               "context_compaction": False,
+               "remaining_tasks": len(self.remaining_task_ids()),
+               "checkpoint_id": self.graph_sha256}
+        rec.update(extra)
+        with self.events_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, sort_keys=True) + "\n")
+
     def status(self) -> dict:
         return {"turns": self.goal.turns, "no_progress": self.goal.no_progress,
                 "recoveries": self.goal.recoveries, "completed": sorted(self.completed),
                 "blocked": {tid: t.approval for tid, t in self.tasks.items() if t.approval},
                 "isolated_failures": sorted(tid for tid, t in self.tasks.items() if t.failed_isolated),
                 "ready": [t.task_id for t in self.ready_tasks()],
-                "remaining": [tid for tid in self.tasks if tid not in self.completed]}
+                "remaining": [tid for tid in self.tasks if tid not in self.completed],
+                "failure_signature": self.failure_signature,
+                "approval_state": self.approval_state,
+                "run_id": self.run_id}
 
 
 def _validate_command(command: str) -> list[str]:
@@ -227,11 +276,13 @@ def bind_tasks(manifest: dict, run_dir: Path) -> dict[str, Task]:
         criteria = tuple(_evidence_criterion(f, run_dir, tuple(e.get("required", ())),
                                              expected_sha=t_expected, producer=t_producer)
                          for f in e.get("evidence", ()))
-        if not criteria and ex == "evidence" and not e.get("approval"):
+        if not criteria and ex == "evidence" and not e.get("approval") and command is None and not e.get("ahe_argv"):
             raise SupervisorError(f"task {tid} has no acceptance criteria")
         tasks[tid] = Task(task_id=tid, deps=tuple(e.get("deps", ())), criteria=criteria, executor=ex,
                           command=command, approval=e.get("approval"),
-                          max_retries=int(e.get("max_retries", 2)))
+                          max_retries=int(e.get("max_retries", 2)),
+                          ahe_argv=tuple(str(a) for a in e.get("ahe_argv", ())))
+    validate_graph(tasks)  # §3 T06: cycles and unknown deps rejected at bind
     return tasks
 
 
@@ -316,12 +367,15 @@ def validate_provider_candidates(sidecar: str, run_dir: Path, provider: str,
 def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65536,
                         *, cwd=None, cwd_allowlist=()) -> bool:
     """RP-03/A-03: argv-only (shell=False), sanitized env, killpg on timeout,
-    bounded output. Invalid commands are refused even when bind was bypassed.
+    R04: output drained through a bounded pump (memory cap enforced DURING the
+    read, not after), whole process group reaped.  Invalid commands are refused
+    even when bind was bypassed.
 
     RP-03 residual: when ``cwd_allowlist`` is given, the child cwd is pinned to
     an allowlisted directory (resolved, so traversal/symlinks cannot escape);
     a missing or disallowed cwd is refused before spawn."""
     import subprocess
+    import threading
     try:
         argv = _validate_command(command)
     except SupervisorError:
@@ -334,84 +388,185 @@ def _bounded_subprocess(command: str, timeout: float, max_output_bytes: int = 65
                    for root in (Path(a).resolve() for a in cwd_allowlist)):
             return False
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"}
+    if os.environ.get("PYTHONPATH"):
+        env["PYTHONPATH"] = os.environ["PYTHONPATH"]
     try:
         proc = subprocess.Popen(argv, shell=False, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, env=env, start_new_session=True,
                                 cwd=cwd)
     except (OSError, ValueError):
         return False
+
+    total = [0]
+    over = [False]
+
+    def _pump(fd: int) -> None:
+        try:
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    return
+                total[0] += len(chunk)
+                if total[0] > max_output_bytes:
+                    over[0] = True
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)  # cap exceeded: reap the group
+                    except OSError:
+                        pass
+                    return
+        except OSError:
+            return
+
+    threads = [threading.Thread(target=_pump, args=(proc.stdout.fileno(),)),  # type: ignore[union-attr]
+               threading.Thread(target=_pump, args=(proc.stderr.fileno(),))]  # type: ignore[union-attr]
+    for t in threads:
+        t.start()
     try:
-        out, err = proc.communicate(timeout=timeout)
+        rc = proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)  # reap the whole process group
         except (OSError, ProcessLookupError):
             pass
         try:
-            proc.communicate(timeout=5)
-        except (subprocess.TimeoutExpired, OSError, ValueError):
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
             pass
+        for t in threads:
+            t.join(timeout=5)
         return False
     except (OSError, ValueError):
         try:
             proc.kill()
         except (OSError, ValueError):
             pass
+        for t in threads:
+            t.join(timeout=5)
         return False
-    return proc.returncode == 0 and len(out) + len(err) <= max_output_bytes
+    for t in threads:
+        t.join(timeout=5)
+    return rc == 0 and not over[0]
 
 
-async def _run_task(sup: Supervisor, task: Task) -> bool:
-    """§5/§8: executor success AND evidence; bounded deadline, cancellation on timeout."""
-    async def body() -> bool:
+async def _run_task(sup: Supervisor, task: Task) -> tuple[bool, object]:
+    """§5/§8: executor success AND evidence; bounded deadline, cancellation on timeout.
+    R06: returns (ok, WorkerResponse-like) so run_async emits the adapter's real
+    termination fields; exceptions are isolated (§9), never fatal."""
+    from optimizer_platform.modules.operations.goal_run import WorkerResponse
+
+    async def body() -> tuple[bool, object]:
         if task.executor == "validate_provider_candidates":
             provider = "hermes" if "hermes" in task.task_id else "opencode"
             ok = await asyncio.to_thread(validate_provider_candidates,
                                          f"{provider}-provider-candidates-verified.json", sup.run_dir, provider)
-        elif task.command:
+            return ok, WorkerResponse(exit_code=0 if ok else 1,
+                                      finish_reason="OK" if ok else "ERROR",
+                                      provider_id=provider)
+        if task.worker is not None:
+            resp = await asyncio.to_thread(task.worker, task)
+            if not isinstance(resp, WorkerResponse):
+                resp = WorkerResponse(exit_code=0, finish_reason="OK") if resp is True else \
+                    WorkerResponse(exit_code=1, finish_reason="ERROR")
+            ok = resp.exit_code == 0 and not resp.timeout and not resp.cancellation
+            return (ok and all(c() for c in task.criteria)), resp
+        if task.command:
             # RP-03 residual: pin the child cwd to the allowlisted run_dir/repo_root
             ok = await asyncio.to_thread(_bounded_subprocess, task.command, task.deadline_s,
                                          cwd=sup.run_dir,
                                          cwd_allowlist=(sup.run_dir, sup.repo_root))
-        else:
-            ok = True
-        return ok and all(c() for c in task.criteria)
+            return (ok and all(c() for c in task.criteria)), WorkerResponse(
+                exit_code=0 if ok else 1, finish_reason="OK" if ok else "ERROR")
+        crit = all(c() for c in task.criteria)
+        return crit, WorkerResponse(exit_code=0 if crit else 1,
+                                    finish_reason="OK" if crit else "ERROR")
+
     try:
         async with sup._sem:
             return await asyncio.wait_for(body(), timeout=task.deadline_s)
     except (TimeoutError, OSError, ValueError, RuntimeError, AttributeError, KeyError, TypeError):
-        return False  # §9: a broken task is isolated, never fatal to the supervisor
+        # §9: a broken task is isolated, never fatal to the supervisor
+        return False, WorkerResponse(exit_code=1, finish_reason="ERROR", timeout=False)
+
+
+def validate_graph(tasks: dict[str, Task]) -> None:
+    """§5.2: reject cycles and unknown deps before any task starts."""
+    unknown = {d for t in tasks.values() for d in t.deps if d not in tasks}
+    if unknown:
+        raise SupervisorError(f"unknown dependencies: {sorted(unknown)}")
+    indeg = {tid: 0 for tid in tasks}
+    for t in tasks.values():
+        for d in t.deps:
+            indeg[t.task_id] += 1
+    queue = [tid for tid, n in indeg.items() if n == 0]
+    seen = 0
+    while queue:
+        tid = queue.pop()
+        seen += 1
+        for t in tasks.values():
+            if tid in t.deps:
+                indeg[t.task_id] -= 1
+                if indeg[t.task_id] == 0:
+                    queue.append(t.task_id)
+    if seen != len(tasks):
+        cyclic = sorted(tid for tid, n in indeg.items() if n > 0)
+        raise SupervisorError(f"task graph has a cycle involving: {cyclic}")
+
+
 
 
 async def run_async(sup: Supervisor) -> str:
     """Dependency-aware async loop; failed tasks isolated; cooperative stop."""
+    if sup.tasks:
+        validate_graph(sup.tasks)
+
+    def stop(reason: str) -> str:
+        sup._emit("run_stopped", reason=reason)
+        return reason
+
     while True:
         if sup.stop_flag.exists():
             sup.stop_flag.unlink()
-            return "STOP_REQUESTED"
+            return stop("STOP_REQUESTED")
         if time.time() - sup.started_at > sup.max_wall_time_s:
-            return "STOP_WALL_TIME"
+            return stop("STOP_WALL_TIME")
         if sup.goal.turns >= sup.goal.max_turns:
-            return "STOP_BUDGET"
+            return stop("STOP_BUDGET")
         ready = [t for t in sup.ready_tasks() if t.retries < t.max_retries]
         if not ready:
-            if not [tid for tid in sup.tasks if tid not in sup.completed]:
-                return "STOP_COMPLETE"
+            remaining = [tid for tid in sup.tasks if tid not in sup.completed]
+            if not remaining:
+                return stop("STOP_COMPLETE")
+            non_approval = [tid for tid in remaining if not sup.tasks[tid].approval]
+            if not non_approval:
+                # every runnable task is done; only operator-gated tasks remain
+                return stop("STOP_APPROVAL_PENDING")
             sup._idle_sweeps += 1
             if sup._idle_sweeps >= sup.goal.max_no_progress:
-                return "STOP_STAGNATION"
+                return stop("STOP_STAGNATION")
             await asyncio.sleep(0.2)
             continue
         sup._idle_sweeps = 0
+        for t in ready:
+            sup._emit("task_started", task_id=t.task_id, tool_status="running")
         results = await asyncio.gather(*(_run_task(sup, t) for t in ready))
-        for task, ok in zip(ready, results, strict=True):
+        for task, (ok, resp) in zip(ready, results, strict=True):
             sup.goal.turns += 1
+            extra = {}
+            if resp is not None:
+                extra = {"finish_reason": getattr(resp, "finish_reason", ""),
+                         "exit_code": getattr(resp, "exit_code", None),
+                         "timeout": bool(getattr(resp, "timeout", False)),
+                         "cancellation": bool(getattr(resp, "cancellation", False)),
+                         "provider_id": getattr(resp, "provider_id", ""),
+                         "model_id": getattr(resp, "model_id", "")}
             if ok:
                 sup.completed.add(task.task_id)
                 sup.goal.no_progress = 0
+                sup._emit("task_verified", task_id=task.task_id, tool_status="completed", **extra)
             else:
                 task.retries += 1
                 task.failed_isolated = True  # §9 isolated, never global stagnation
+                sup._emit("task_failed", task_id=task.task_id, tool_status="failed", **extra)
         sup.save()
 
 
@@ -429,12 +584,14 @@ def request_stop(sup: Supervisor) -> bool:
 def main(argv: list[str] | None = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(prog="python -m optimizer_platform.modules.operations.supervisor")
-    parser.add_argument("command", choices=("status", "resume", "dry-run", "stop", "approval-report"))
+    parser.add_argument("command", choices=("start", "status", "resume", "dry-run", "stop", "approval-report", "approve"))
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--run-dir", type=Path, default=Path("."))
     parser.add_argument("--repo-root", type=Path, default=Path("."))
     parser.add_argument("--allow-foreign-pid", action="store_true")
+    parser.add_argument("--task-id", default=None)
+    parser.add_argument("--approver", default=None)
     args = parser.parse_args(argv)
 
     def load(tasks: dict[str, Task] | None, msha: str | None) -> Supervisor:
@@ -448,8 +605,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "stop":
         return 0 if request_stop(load(None, None)) else 1
+    if args.command == "approve":
+        if not args.task_id or not args.approver or args.manifest is None:
+            parser.error("approve requires --manifest --task-id --approver")
+        raw_a = args.manifest.read_bytes()
+        tasks_a = bind_tasks(json.loads(raw_a), args.run_dir)
+        sup_a = load(tasks_a, hashlib.sha256(raw_a).hexdigest())
+        task_a = sup_a.tasks.get(args.task_id)
+        if task_a is None or not task_a.approval:
+            print(json.dumps({"result": "BLOCKED", "reason": "task does not require approval"}))
+            return 2
+        # Persisted, auditable approval event — the only path that clears a gate.
+        task_a.approval = None
+        sup_a.approval_state = f"approved:{args.task_id}:{args.approver}"
+        sup_a.save()
+        print(json.dumps({"result": "APPROVED", "task_id": args.task_id, "approver": args.approver}))
+        return 0
     if args.manifest is None:
-        parser.error("--manifest is required for resume/dry-run")
+        parser.error("--manifest is required for start/resume/dry-run")
+    if args.command == "start" and args.checkpoint.exists():
+        parser.error("checkpoint exists — use 'resume' (start refuses to clobber)")
     raw = args.manifest.read_bytes()
     msha = hashlib.sha256(raw).hexdigest()
     tasks = bind_tasks(json.loads(raw), args.run_dir)
@@ -476,6 +651,23 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, subprocess.TimeoutExpired):
             sup.repo_sha = "unknown"
         sup.save()
+    # V5-06: wire manifest-declared AHE tasks through worker_bridge.
+    if any(t.ahe_argv for t in sup.tasks.values()):
+        from optimizer_platform.modules.operations import worker_bridge as _wb
+        try:
+            bridge = _wb.build_bridge(args.run_dir)
+        except _wb.AHEBlockedError as exc:
+            print(json.dumps({"result": "BLOCKED", "reason": str(exc)}))
+            return 2
+        for _t in sup.tasks.values():
+            if _t.ahe_argv:
+                def _make(tid: str, argv: tuple[str, ...]):
+                    def _worker(_task, _tid=tid, _argv=argv):
+                        return _wb.execute_via_ahe(
+                            bridge, _wb.BridgeTask(task_id=_tid, argv=list(_argv)),
+                            run_id=sup.run_id, workspace=args.run_dir)
+                    return _worker
+                _t.worker = _make(_t.task_id, _t.ahe_argv)
     result = asyncio.run(run_async(sup))
     print(json.dumps({"result": result, **sup.status()}, indent=1))
     return 0 if result in ("STOP_COMPLETE", "STOP_REQUESTED") else 2

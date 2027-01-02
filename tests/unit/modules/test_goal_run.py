@@ -153,5 +153,12 @@ def test_a_failed_send_is_a_failed_turn_not_a_stop():
 
 
 def test_permission_marker_in_reply_is_surfaced():
-    turn = make_turn(lambda prompt: "NEED_PERMISSION: push to remote", lambda: "same")
+    from optimizer_platform.modules.operations.approval_ledger import ApprovalLedger
+    from pathlib import Path as _P
+    led = ApprovalLedger(_P("/nonexistent-ledger.json"))  # no approval entry
+    turn = make_turn(lambda prompt: "NEED_PERMISSION: push to remote", lambda: "same",
+                     ledger=led, operation="push", scope="remote", target_sha="sha1")
     assert turn("p").needs_permission is True
+    # without a ledger, body text alone never decides approval (§3 T04)
+    turn2 = make_turn(lambda prompt: "NEED_PERMISSION: push to remote", lambda: "same")
+    assert turn2("p").needs_permission is False

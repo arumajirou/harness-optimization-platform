@@ -41,7 +41,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
-
 # Optional extras are runtime-guarded; mypy cannot resolve them when not installed.
 [[tool.mypy.overrides]]
 module = ["torch.*", "transformers.*", "optuna.*", "opik.*"]
