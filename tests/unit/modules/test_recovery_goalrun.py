@@ -159,7 +159,11 @@ def test_checkpoint_roundtrip_restores_context(tmp_path, repo):
 
 
 def test_permission_marker_stops_for_approval(tmp_path, repo):
+    from optimizer_platform.modules.operations.approval_ledger import ApprovalLedger
     ctx, _d = _ctx(tmp_path, repo)
     run = rg.build_recovery_goal(ctx, criteria=(("needs-approval", lambda: False),))
-    decision = rg.drive_with_transport(run, lambda _p: "NEED_PERMISSION: exporter replacement", ctx.fingerprint)
+    led = ApprovalLedger(tmp_path / "ledger.json")  # no approval entry
+    decision = rg.drive_with_transport(run, lambda _p: "NEED_PERMISSION: exporter replacement",
+                                       ctx.fingerprint, ledger=led, operation="impl",
+                                       scope="repo", target_sha="sha1")
     assert decision is Decision.ASK_PERMISSION

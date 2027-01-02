@@ -1,0 +1,18 @@
+{
+  "denominator": 10,
+  "tasks": [
+    {"id": "V5-01", "status": "VERIFIED", "deps": []},
+    {"id": "V5-02", "status": "VERIFIED", "deps": ["V5-01"]},
+    {"id": "V5-03", "status": "VERIFIED", "deps": ["V5-01"]},
+    {"id": "V5-04", "status": "VERIFIED", "deps": ["V5-02", "V5-03"]},
+    {"id": "V5-05", "status": "VERIFIED", "deps": []},
+    {"id": "V5-06", "status": "VERIFIED", "deps": ["V5-05"]},
+    {"id": "V5-07", "status": "PARTIALLY_VERIFIED", "deps": ["V5-06"], "note": "checkpoint new-process resume VERIFIED in V5-08 test; live compaction event NOT_RUN"},
+    {"id": "V5-08", "status": "VERIFIED", "deps": ["V5-04", "V5-06", "V5-07"]},
+    {"id": "V5-09", "status": "PARTIALLY_VERIFIED", "deps": ["V5-08"], "note": "targeted 60 passed + ruff clean; independent judge NOT_RUN; full regression recorded separately"},
+    {"id": "V5-10", "status": "IN_PROGRESS", "deps": ["V5-09"]}
+  ],
+  "pinned_ahe_revision": "f61cb148fb4068677a16e45a973f29ce197d95ad",
+  "baseline_head": "4d52e40192786719b6f5f3baa815dd6a0557f8ee",
+  "pr": 67
+}

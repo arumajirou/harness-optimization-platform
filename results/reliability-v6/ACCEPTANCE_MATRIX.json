@@ -1,0 +1,29 @@
+{
+  "directive": "MASTER DIRECTIVE v6.1",
+  "fixed_denominator_tasks": 7,
+  "rates": {
+    "implementation": "3/3 VERIFIED (T3, T4 + hook_bridge mypy fix)",
+    "cpu_verification": "2/2 VERIFIED (T5, T6)",
+    "real_event": "1/1 VERIFIED (T1 real compaction + new-process restore)",
+    "independent_judge": "1/1 VERIFIED (T2 separate agent)"
+  },
+  "t1_real_compaction": "VERIFIED (STOP_COMPLETE 20/20, 14/14 items, new process)",
+  "t2_judge_overall": "PASS (concerns D1-D6 recorded, no blocking defects)",
+  "t3_threads_reconciled": "4/4 documented, none resolved on reviewer's behalf",
+  "t4_mypy": "gate 111=111; scoped 1=1 pre-existing; hook_bridge 3 new fixed",
+  "t5_full_regression": "RC=0 (PYTHONPATH=src, --ignore=tests/e2e, after hook_bridge fix)",
+  "t5_test_f405_baseline": "maintained: fails identically on unmodified baseline without PYTHONPATH (pre-existing, environment-dependent)",
+  "t6_perf": "see perf-baseline.json (new baseline, CPU-only)",
+  "cpu_20_task_wall_s": 0.286,
+  "checkpoint_load_s": 0.00021,
+  "evidence_replay_s": 0.0003,
+  "hook_replay_wall_s": 0.0614,
+  "retries_total": 1,
+  "duplicate_invocations": 0,
+  "live_model_e2e": "NOT_RUN (not approved)",
+  "gpu": "NOT_RUN (not approved)",
+  "production_hook_e2e": "NOT_RUN (production config untouched)",
+  "pip_audit": "mcp 1.29.0 (CVE-2026-59951/116685/116684/116686/115563, fixed 1.30.0/2.2.0), wcmatch 8.5.2 (CVE-2026-132276/141598, fixed 11.2/13.0.0) — pre-existing venv deps, not introduced by this branch; recorded, not silently upgraded",
+  "gitleaks": "5 findings, all pre-existing old-commit fixtures (test_model_gateway_*, catalog/oss_adapters.yaml)",
+  "bandit": "Medium=2 same as baseline; Low 53 vs baseline 47 (+6 in new v5/v6 files, recorded)"
+}

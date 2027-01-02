@@ -215,7 +215,10 @@ def test_rp03_run_task_pins_cwd_to_run_dir(tmp_path):
     sup = Supervisor(checkpoint_path=tmp_path / "cp.json", run_dir=run_dir, repo_root=repo_root)
     task = Task(task_id="t", command="sha256sum marker.txt", criteria=(), deadline_s=30.0)
     # marker exists ONLY in run_dir -> success proves the child cwd is run_dir
-    assert asyncio.run(supervisor._run_task(sup, task)) is True
+    # reconciled contract: _run_task returns (ok, WorkerResponse) with finish_reason
+    ok, resp = asyncio.run(supervisor._run_task(sup, task))
+    assert ok is True
+    assert resp.finish_reason == "OK"
 
 
 # ---------------------------------------------------------------- RP-04 (A-04)
