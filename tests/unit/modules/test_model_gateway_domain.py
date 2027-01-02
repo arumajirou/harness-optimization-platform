@@ -51,7 +51,7 @@ def test_entry_requires_identity_and_endpoint() -> None:
 
 def test_entry_rejects_secret_looking_auth_reference() -> None:
     with pytest.raises(ValueError):
-        make_entry(authentication_reference="sk-live-0123456789abcdef")
+        make_entry(authentication_reference=("sk-live-" + "0" * 24))
     # references are allowed, values are not
     make_entry(authentication_reference="env:LOCAL_OPENAI_API_KEY")
     make_entry(authentication_reference="header:X-Local-Context-Group")
