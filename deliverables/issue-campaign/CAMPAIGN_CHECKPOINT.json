@@ -1,0 +1,12 @@
+{
+ "wave0_complete": true,
+ "main_sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142",
+ "branch": "chore/issue-campaign-20270103",
+ "next": [
+  "wave1 RP-01/02/04 verification slices",
+  "PR#65 review",
+  "#53 CPU-mock E2E",
+  "#35-37 CPU fixtures",
+  "judge authorization"
+ ]
+}

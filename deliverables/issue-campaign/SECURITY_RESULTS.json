@@ -1,0 +1,4 @@
+{
+ "status": "PARTIALLY_VERIFIED",
+ "note": "existing quality gates in main (quality_gate_hardening); scanner re-run + secret scan before any merge = separate gate; no secrets committed by this campaign"
+}

@@ -1,0 +1,21 @@
+{
+ "main_in": [
+  "f01b4f4 (F4 proofs #60/#53)",
+  "7b98934 (PR#57 core)",
+  "a46bac6 (PR#68 RP-03)",
+  "327dd9f (PR#58 gateway)"
+ ],
+ "pr_heads": {
+  "65": "35f3a049",
+  "59": "21ff0702",
+  "57": "41367cb1"
+ },
+ "not_in_main": [
+  "d250bc1",
+  "9627d6d",
+  "4fb2438",
+  "9d7f54b",
+  "cd8f492 (#53 pipeline, PR#59)",
+  "a76b6cb (PR#57 sync)"
+ ]
+}

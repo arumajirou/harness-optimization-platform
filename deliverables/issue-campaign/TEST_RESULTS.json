@@ -1,0 +1,20 @@
+{
+ "residency_subset": {
+  "command": "pytest tests -k 'residency or gpu_lease or model_affinity'",
+  "passed_dots": 48,
+  "failures": 0,
+  "rc": 0,
+  "date": "2027-01-03"
+ },
+ "benchmark_subset": {
+  "command": "pytest tests -k 'benchmark or spec'",
+  "passed_dots": 92,
+  "failures": 0,
+  "rc": 0,
+  "date": "2027-01-03"
+ },
+ "udeo_v3": {
+  "passed": 20,
+  "rc": 0
+ }
+}

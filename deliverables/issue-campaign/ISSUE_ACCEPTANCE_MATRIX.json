@@ -1,0 +1,52 @@
+{
+ "62": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 5,
+  "evidence": "wave0 inventory/DAG/reconciliation delivered this campaign; merge/deploy = separate gate"
+ },
+ "61": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 1,
+  "evidence": "RP-03 cwd allowlist merged in main (PR#68 a46bac6); F4 acceptance proofs f01b4f4 in main; RP-01/02/04 + A-06..A-11 full re-audit not rerun"
+ },
+ "60": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 1,
+  "evidence": "modules/operations/model_residency.py + gpu_lease_store.py in main; targeted subset 48 passed rc=0 (2027-01-03, issue-campaign worktree); GPU exclusivity real-hardware = separate approval"
+ },
+ "53": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 2,
+  "evidence": "F4 proofs f01b4f4 in main; async pipeline slices (d250bc1..cd8f492) on draft PR#59 (21ff0702, 18 commits) unmerged; OpenCode 2.6.5 API capability unconfirmed"
+ },
+ "38": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 4,
+  "evidence": "Optuna/ExperimentRunner/GatePolicy offline adapters verified (README); deps B01-B04 partial; independent judge acceptance not run"
+ },
+ "37": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 3,
+  "evidence": "contracts/schemas present; EvalPlus/Inspect/Harbor/BFCL/RULER/HELMET integration not executed (CPU mock possible, not run this campaign)"
+ },
+ "36": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 3,
+  "evidence": "AIPerf/GuideLLM contract adapters not connected; TTFT/ITL/TPS real measurement = GPU separate approval; CPU mock not run this campaign"
+ },
+ "35": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 3,
+  "evidence": "EvalScope contract comparison not executed; fixed-dataset offline fixture not run this campaign"
+ },
+ "34": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 2,
+  "evidence": "BenchmarkSpec/Run/Observation/ArtifactRef contracts in main; targeted subset 92 passed rc=0 (2027-01-03); full TDD acceptance list not rerun"
+ },
+ "33": {
+  "status": "PARTIALLY_VERIFIED",
+  "wave": 4,
+  "evidence": "epic; B01-B05 partial per children; design docs saved per issue"
+ }
+}

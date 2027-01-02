@@ -1,0 +1,16 @@
+{
+ "READY_TO_CLOSE": [],
+ "PARTIALLY_VERIFIED": [
+  "33",
+  "34",
+  "35",
+  "36",
+  "37",
+  "38",
+  "53",
+  "60",
+  "61",
+  "62"
+ ],
+ "note": "no issue closed/merged without approval; closure needs judge ACCEPT + full acceptance + readback per issue"
+}

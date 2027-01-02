@@ -1,0 +1,11 @@
+issue_id,task_ids,impl_sha,test_cmds,exit_codes,evidence_hashes,judge,outstanding,closure
+62,wave5,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+61,wave1,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+60,wave1,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+53,wave2,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+38,wave4,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+37,wave3,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+36,wave3,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+35,wave3,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+34,wave2,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED
+33,wave4,2d68dde,targeted_subset,0,see TEST_RESULTS,NOT_RUN,full_acceptance+judge,PARTIALLY_VERIFIED

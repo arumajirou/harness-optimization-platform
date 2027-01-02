@@ -1,0 +1,126 @@
+{
+ "main_sha": "2d68dde9779a7a6b1a42ab7275b9f28f29ba3142",
+ "fetched": "2027-01-03",
+ "open_issues": 10,
+ "open_prs": 3,
+ "issues": {
+  "62": {
+   "title": "[RELEASE EPIC] 全未解決Issue・既存PRの統合と最終製品化",
+   "wave": 5,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "wave0 inventory/DAG/reconciliation delivered this campaign; merge/deploy = separate gate",
+   "deps": [
+    "61",
+    "60",
+    "53",
+    "38",
+    "37",
+    "36",
+    "35",
+    "34",
+    "33"
+   ]
+  },
+  "61": {
+   "title": "[AUDIT v1.0][RP-01–04] 受入・証跡SHA束縛・Supervisor・Recovery修復",
+   "wave": 1,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "RP-03 cwd allowlist merged in main (PR#68 a46bac6); F4 acceptance proofs f01b4f4 in main; RP-01/02/04 + A-06..A-11 full re-audit not rerun",
+   "deps": []
+  },
+  "60": {
+   "title": "P0: model residency fail-closed + GPU/request-path exclusivity",
+   "wave": 1,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "modules/operations/model_residency.py + gpu_lease_store.py in main; targeted subset 48 passed rc=0 (2027-01-03, issue-campaign worktree); GPU exclusivity real-hardware = separate approval",
+   "deps": []
+  },
+  "53": {
+   "title": "[ASYNC] GPU推論・非同期ツール実行のDAG統合",
+   "wave": 2,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "F4 proofs f01b4f4 in main; async pipeline slices (d250bc1..cd8f492) on draft PR#59 (21ff0702, 18 commits) unmerged; OpenCode 2.6.5 API capability unconfirmed",
+   "deps": []
+  },
+  "38": {
+   "title": "[B05] 自動最適化・比較UI・独立受入",
+   "wave": 4,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "Optuna/ExperimentRunner/GatePolicy offline adapters verified (README); deps B01-B04 partial; independent judge acceptance not run",
+   "deps": [
+    "34",
+    "35",
+    "36",
+    "37"
+   ]
+  },
+  "37": {
+   "title": "[B04] コード・エージェント・長文評価",
+   "wave": 3,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "contracts/schemas present; EvalPlus/Inspect/Harbor/BFCL/RULER/HELMET integration not executed (CPU mock possible, not run this campaign)",
+   "deps": [
+    "34"
+   ]
+  },
+  "36": {
+   "title": "[B03] 推論速度・負荷・GPU計測",
+   "wave": 3,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "AIPerf/GuideLLM contract adapters not connected; TTFT/ITL/TPS real measurement = GPU separate approval; CPU mock not run this campaign",
+   "deps": [
+    "34"
+   ]
+  },
+  "35": {
+   "title": "[B02] 標準LLM能力評価アダプター",
+   "wave": 3,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "EvalScope contract comparison not executed; fixed-dataset offline fixture not run this campaign",
+   "deps": [
+    "34"
+   ]
+  },
+  "34": {
+   "title": "[B01] 共通ベンチマーク契約・カタログ・永続化",
+   "wave": 2,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "BenchmarkSpec/Run/Observation/ArtifactRef contracts in main; targeted subset 92 passed rc=0 (2027-01-03); full TDD acceptance list not rerun",
+   "deps": []
+  },
+  "33": {
+   "title": "[Epic] LLM標準ベンチマーク統合・性能計測・自動最適化",
+   "wave": 4,
+   "status": "PARTIALLY_VERIFIED",
+   "evidence": "epic; B01-B05 partial per children; design docs saved per issue",
+   "deps": [
+    "34",
+    "35",
+    "36",
+    "37",
+    "38"
+   ]
+  }
+ },
+ "prs": {
+  "65": {
+   "branch": "fix/campaign-safety-slice",
+   "head": "35f3a049",
+   "commits": 4,
+   "role": "replaces PR#57 safety slice (R01-R12 recovery-hardened worker + verifiable stop/restore/evidence + F11 surface)"
+  },
+  "59": {
+   "branch": "feat/adaptive-executor",
+   "head": "21ff0702",
+   "commits": 18,
+   "draft": true,
+   "role": "adaptive shell/agent execution + #53 async pipeline slices; draft, integration into real path unverified"
+  },
+  "57": {
+   "branch": "feat/all-benchmark-integrations",
+   "head": "41367cb1",
+   "commits": 49,
+   "role": "large benchmark integrations; core stop/restore/evidence content already in main via 7b98934; remainder = diff vs main"
+  }
+ }
+}
